@@ -1,0 +1,6 @@
+engineStrict: true
+saveExact: true
+allowBuilds:
+  elm: false
+  elm-format: false
+preferSymlinkedExecutables: true
