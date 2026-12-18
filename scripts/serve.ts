@@ -1,4 +1,3 @@
-// Minimal static file server for end-to-end tests: node scripts/serve.ts <dir> <port>
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
