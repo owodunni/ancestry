@@ -4,7 +4,7 @@ An Elm website, deployed to GitHub Pages.
 
 ## Development
 
-Requires Node.js 22.18 or later.
+Requires Node.js 26 or later (see `.nvmrc`).
 
 ```sh
 npm ci            # install tools (Elm, elm-test, elm-review, Playwright, ...)
