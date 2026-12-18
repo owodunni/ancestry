@@ -19,6 +19,11 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 - [ ] Pan and zoom; focus on a person; choose ancestors, descendants or both.
 - [ ] Visual style: palette, typography, ornaments, house shields
       (CK3-inspired, original art).
+- [ ] Importance levels (title holder, notable, other, married in), set
+      automatically from titles and editable per person.
+- [ ] Highlight a bloodline, a house or the title holders; fade the rest.
+- [ ] Line styles: descent, marriage, born outside marriage; marks for
+      killed or murdered.
 - [ ] More chart styles: ancestor fan, hourglass, lifetime timeline, lineage
       scroll.
 - [ ] Right-to-left names and layout; patronymic names; non-Gregorian
