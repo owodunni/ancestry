@@ -10,7 +10,8 @@
   },
   "scripts": {
     "setup": "pnpm install --frozen-lockfile && playwright install --with-deps chromium",
-    "build": "rm -rf dist && elm make src/Main.elm --optimize --output=dist/elm.js && cp public/index.html dist/",
+    "dev": "vite",
+    "build": "vite build",
     "format": "elm-format --yes src tests review/src && eslint --flag unstable_native_nodejs_ts_config --fix . && prettier --write .",
     "lint": "run-s lint:*",
     "lint:elm-format": "elm-format --validate src tests review/src",
@@ -18,7 +19,7 @@
     "lint:prettier": "prettier --check .",
     "lint:types": "tsc --project tsconfig.json",
     "lint:eslint": "eslint --flag unstable_native_nodejs_ts_config --max-warnings 0 .",
-    "lint:html": "html-validate public",
+    "lint:html": "html-validate index.html",
     "lint:shell": "shellcheck --severity=style .claude/hooks/*.sh",
     "lint:actions": "go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12",
     "lint:unused": "knip",
@@ -42,7 +43,9 @@
     "npm-run-all2": "9.1.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0"
+    "typescript-eslint": "8.76.0",
+    "vite": "8.4.4",
+    "vite-plugin-elm": "4.0.0"
   },
   "packageManager": "pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9"
 }
