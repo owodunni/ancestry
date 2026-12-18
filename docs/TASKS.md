@@ -19,6 +19,10 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 - [ ] Pan and zoom; focus on a person; choose ancestors, descendants or both.
 - [ ] Visual style: palette, typography, ornaments, house shields
       (CK3-inspired, original art).
+- [ ] More chart styles: ancestor fan, hourglass, lifetime timeline, lineage
+      scroll.
+- [ ] Right-to-left names and layout; patronymic names; non-Gregorian
+      calendars.
 - [ ] Print: print stylesheet, page size choice, multi-page split, SVG/PDF
       export.
 

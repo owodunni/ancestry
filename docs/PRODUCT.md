@@ -12,18 +12,26 @@ frame and hang on a wall.
    parchment backgrounds; clear generational rows with marriages and children
    joined by elegant connectors. The art is our own; we take the feel, not
    the assets.
-2. **Printable.** Every view prints well: print stylesheets, page sizes from
+2. **Many chart styles.** The same family can be drawn in different styles,
+   each a separate look over the same data and layout code: dynasty tree, ancestor
+   fan, hourglass, lifetime timeline, and a vertical lineage scroll inspired by
+   illuminated Ottoman and Persian genealogy scrolls (silsilename), with one
+   main line of medallions running down an ornamented page.
+3. **Every culture's names and dates.** Names in any script, including
+   right-to-left Arabic and Hebrew; patronymic name chains (ibn, bin, ap,
+   -son); Julian, Hebrew, Hijri and other calendars alongside Gregorian.
+4. **Printable.** Every view prints well: print stylesheets, page sizes from
    A4 to poster, large trees split across pages or exported as one SVG/PDF,
    legible in black and white.
-3. **Editable.** Add, edit and remove people, relationships, events and
+5. **Editable.** Add, edit and remove people, relationships, events and
    sources directly on the tree, with undo.
-4. **Many formats.** Open and save the common genealogy formats without losing
+6. **Many formats.** Open and save the common genealogy formats without losing
    data we do not understand:
    - GEDCOM 5.5.1 and GEDCOM 7 (including GEDZIP)
    - GEDCOM X (JSON and XML)
    - Gramps XML
    - our own JSON (lossless, includes layout and style choices)
-5. **Your files, your storage.** No account and no server-side storage. Upload
+7. **Your files, your storage.** No account and no server-side storage. Upload
    a file or drag it onto the page; save it back to your computer or to Google
    Drive.
 
