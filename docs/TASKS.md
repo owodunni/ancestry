@@ -5,25 +5,30 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 
 ## Foundations
 
-- [ ] Data model: people, families, events, places, sources, plus a bag for
+- [x] Data model, first cut: people, families, birth, death, occupation,
+      marriage year, photo, story, source count (`src/Tree.elm`).
+- [ ] Data model, full: events, places, sources as records, plus a bag for
       unknown records so round-trips are lossless.
-- [ ] Sample tree (three or four generations) bundled for development and
-      tests.
-- [ ] Layout: place generations in rows, couples side by side, children
-      centred under parents; handle multiple marriages and pedigree collapse.
+- [x] Sample tree (five generations) bundled for development and tests
+      (`src/Sample.elm`).
+- [x] Layout: generations in rows, couples side by side, children centred
+      under parents (`src/Layout.elm`).
+- [ ] Layout: multiple marriages, pedigree collapse, keeping wide trees
+      compact.
 
 ## Rendering
 
-- [ ] Person card: portrait frame, name, dates, places.
-- [ ] Connectors for marriages and descent, drawn in SVG.
+- [x] Person card: photo, name, née, dates, places, occupation, story.
+- [x] Connectors for marriages and descent.
 - [ ] Pan and zoom; focus on a person; choose ancestors, descendants or both.
 - [ ] Visual style: palette, typography, ornaments, optional family shields
       (CK3-inspired, original art).
-- [ ] Importance levels from how much is known (facts, photo, story,
-      sources), plus a "feature" checkbox per person.
-- [ ] Highlight a direct line, a surname or people needing research; fade
+- [x] Importance levels from how much is known (dates, places, occupation,
+      marriage, photo, story, sources), plus a "feature" checkbox per person
+      (`src/Knowledge.elm`).
+- [x] Highlight a direct line, a surname or people needing research; fade
       the rest.
-- [ ] Line styles: descent, marriage, born outside marriage.
+- [ ] Line style for children born outside marriage.
 - [ ] More chart styles: ancestor fan, hourglass, lifetime timeline, lineage
       scroll.
 - [ ] Right-to-left names and layout; patronymic names; non-Gregorian
