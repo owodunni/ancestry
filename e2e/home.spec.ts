@@ -24,6 +24,7 @@ test("shows the sample family without errors or accessibility problems", async (
     "Lily Chen’s family",
   );
   await expect(page.locator(".card")).toHaveCount(15);
+  await expect(page.locator("svg.connectors path")).toHaveCount(14);
   await expect(
     page.getByRole("heading", { level: 2, name: "William Hartley" }),
   ).toBeVisible();

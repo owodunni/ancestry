@@ -19,7 +19,7 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 ## Rendering
 
 - [x] Person card: photo, name, née, dates, places, occupation, story.
-- [x] Connectors for marriages and descent.
+- [x] Connectors for marriages and descent, drawn in SVG.
 - [ ] Pan and zoom; focus on a person; choose ancestors, descendants or both.
 - [ ] Visual style: palette, typography, ornaments, optional family shields
       (CK3-inspired, original art).

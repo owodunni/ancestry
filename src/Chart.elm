@@ -11,6 +11,8 @@ import Html.Events as Events
 import Knowledge exposing (Level(..))
 import Layout exposing (Box, Layout, Segment, Size)
 import Set exposing (Set)
+import Svg
+import Svg.Attributes as SvgAttr
 import Tree exposing (Death(..), Person, Tree)
 
 
@@ -192,12 +194,8 @@ view config =
         , Attr.style "width" (px config.layout.width)
         , Attr.style "height" (px config.layout.height)
         ]
-        (List.concatMap
-            (\connector ->
-                List.map (viewSegment (List.all isLit connector.people)) connector.segments
-            )
-            config.layout.connectors
-            ++ (config.tree.people
+        (viewConnectors isLit config.layout
+            :: (config.tree.people
                     |> Dict.values
                     |> List.filterMap
                         (\p ->
@@ -208,33 +206,49 @@ view config =
         )
 
 
-viewSegment : Bool -> Segment -> Html msg
-viewSegment lit segment =
-    Html.div
-        [ Attr.classList [ ( "connector", True ), ( "is-dimmed", not lit ) ]
+{-| All the lines, as one SVG drawing behind the cards: one path for each
+marriage and each line of descent.
+-}
+viewConnectors : (String -> Bool) -> Layout -> Html msg
+viewConnectors isLit layout =
+    Svg.svg
+        [ SvgAttr.class "connectors"
+        , SvgAttr.width (String.fromFloat layout.width)
+        , SvgAttr.height (String.fromFloat layout.height)
+        , SvgAttr.viewBox ("0 0 " ++ String.fromFloat layout.width ++ " " ++ String.fromFloat layout.height)
         , Attr.attribute "aria-hidden" "true"
-        , Attr.style "left" (px (segment.x - 1))
-        , Attr.style "top" (px (segment.y - 1))
-        , Attr.style "width"
-            (px
-                (if segment.horizontal then
-                    segment.length + 2
-
-                 else
-                    2
-                )
-            )
-        , Attr.style "height"
-            (px
-                (if segment.horizontal then
-                    2
-
-                 else
-                    segment.length + 2
-                )
-            )
         ]
-        []
+        (List.map
+            (\connector ->
+                Svg.path
+                    [ SvgAttr.d (String.join " " (List.map pathOf connector.segments))
+                    , SvgAttr.class
+                        (if List.all isLit connector.people then
+                            "connector"
+
+                         else
+                            "connector is-dimmed"
+                        )
+                    ]
+                    []
+            )
+            layout.connectors
+        )
+
+
+pathOf : Segment -> String
+pathOf segment =
+    "M"
+        ++ String.fromFloat segment.x
+        ++ " "
+        ++ String.fromFloat segment.y
+        ++ (if segment.horizontal then
+                " h"
+
+            else
+                " v"
+           )
+        ++ String.fromFloat segment.length
 
 
 viewCard : Config msg -> Bool -> Person -> Box -> Html msg

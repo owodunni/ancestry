@@ -135,9 +135,15 @@ h1 {
   position: relative;
 }
 
-.connector {
+.connectors {
   position: absolute;
-  background: var(--line);
+  inset: 0;
+}
+
+.connector {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
 }
 
 .card {
