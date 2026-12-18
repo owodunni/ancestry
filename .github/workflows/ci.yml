@@ -15,68 +15,20 @@ concurrency:
 
 jobs:
   check:
-    name: Lint, build and test
+    name: npm run check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: npm run check
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
+      - name: Fail if the checks changed or created files
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
 
-      - name: Cache Elm packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.elm
-          key: elm-${{ runner.os }}-${{ hashFiles('elm.json', 'review/elm.json', 'package-lock.json') }}
-          restore-keys: elm-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint GitHub Actions workflows (actionlint)
-        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
-        with:
-          args: -color
-
-      - name: Check Elm formatting (elm-format)
-        run: npm run lint:elm-format
-
-      - name: Review Elm code (elm-review)
-        run: npm run lint:elm-review
-
-      - name: Check other formatting (prettier)
-        run: npm run lint:prettier
-
-      - name: Type-check TypeScript (tsc)
-        run: npm run lint:types
-
-      - name: Lint TypeScript (eslint)
-        run: npm run lint:eslint
-
-      - name: Validate HTML (html-validate)
-        run: npm run lint:html
-
-      - name: Build (elm make --optimize)
-        run: npm run build
-
-      - name: Unit tests (elm-test)
-        run: npm test
-
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
-
-      - name: End-to-end tests (playwright)
-        run: npx playwright test
-
-      - name: Fail if any step changed tracked files
-        run: git diff --exit-code
-
-      - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
 
@@ -98,30 +50,17 @@ jobs:
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy
-        id: deployment
+      - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-  smoke:
-    name: Test the deployed site
+  e2e-live:
+    name: End-to-end tests against the live site
     needs: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
-
-      - name: End-to-end tests against the live site
-        run: npx playwright test
+      - uses: ./.github/actions/setup
+      - run: npm run test:e2e
         env:
           BASE_URL: ${{ needs.deploy.outputs.page_url }}

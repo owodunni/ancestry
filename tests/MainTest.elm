@@ -9,21 +9,12 @@ import Test.Html.Selector as Selector
 
 suite : Test
 suite =
-    Test.describe "Main"
-        [ Test.test "greeting says hello to the world" <|
-            \() ->
-                Main.greeting
-                    |> Expect.equal "Hello, World!"
-        , Test.test "view renders the greeting as the only h1" <|
-            \() ->
-                Main.view
-                    |> Query.fromHtml
-                    |> Query.findAll [ Selector.tag "h1" ]
-                    |> Query.each (Query.has [ Selector.text Main.greeting ])
-        , Test.test "view renders exactly one h1" <|
-            \() ->
-                Main.view
-                    |> Query.fromHtml
-                    |> Query.findAll [ Selector.tag "h1" ]
-                    |> Query.count (Expect.equal 1)
-        ]
+    Test.test "view has exactly one h1, saying hello to the world" <|
+        \() ->
+            Main.view
+                |> Query.fromHtml
+                |> Query.findAll [ Selector.tag "h1" ]
+                |> Expect.all
+                    [ Query.count (Expect.equal 1)
+                    , Query.each (Query.has [ Selector.text "Hello, World!" ])
+                    ]

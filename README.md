@@ -2,6 +2,8 @@
 
 An Elm website, deployed to GitHub Pages on every push to `main`.
 
+Needs Node (version in `.nvmrc`), Go and ShellCheck.
+
 ```sh
-npm ci && npm run check
+npm run setup && npm run check
 ```

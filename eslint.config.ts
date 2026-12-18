@@ -1,18 +1,11 @@
 import js from "@eslint/js";
 import playwright from "eslint-plugin-playwright";
-import { defineConfig } from "eslint/config";
+import { defineConfig, includeIgnoreFile } from "eslint/config";
+import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  {
-    ignores: [
-      "dist/",
-      "elm-stuff/",
-      "review/elm-stuff/",
-      "playwright-report/",
-      "test-results/",
-    ],
-  },
+  includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url))),
   {
     linterOptions: {
       reportUnusedDisableDirectives: "error",

@@ -1,9 +1,2 @@
-dist
-elm-stuff
-node_modules
-playwright-report
-test-results
 package-lock.json
-*.elm
 elm.json
-review/elm.json

@@ -1,6 +1,6 @@
 # Agent guide
 
-- Run `npm run check` before every commit; it must pass. CI runs the same checks.
+- Run `npm run check` before every commit; it must pass. CI runs exactly this.
   `npm run format` fixes formatting.
 - Never weaken a check to get green (disabling a rule, adding an ignore,
   loosening a config, skipping a test). Fix the code.
