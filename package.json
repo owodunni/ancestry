@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26"
   },
   "scripts": {
     "build": "scripts/build.sh",
@@ -23,12 +23,16 @@
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
-    "@types/node": "22.20.8",
+    "@types/node": "26.6.12",
     "elm": "0.19.3-0",
     "elm-format": "0.8.8",
     "elm-review": "2.13.5",
     "elm-test": "0.19.3-0",
     "prettier": "3.10.3",
     "typescript": "7.1.2"
+  },
+  "allowScripts": {
+    "elm": false,
+    "elm-format": false
   }
 }

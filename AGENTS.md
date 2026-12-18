@@ -18,7 +18,7 @@ merge if any fail. `npm run check:fast` skips the browser tests.
 | Elm formatting   | `npm run lint:elm-format` | `elm-format` output, byte for byte                           |
 | Elm review       | `npm run lint:elm-review` | No unused code, no `Debug`, docs, type annotations, simplify |
 | Other formatting | `npm run lint:prettier`   | Prettier for HTML, TS, JSON, YAML, Markdown                  |
-| TypeScript       | `npm run lint:types`      | `tsc` in its strictest settings                              |
+| TypeScript       | `npm run lint:types`      | strictest `tsc` over `e2e/`, `scripts/`, Playwright config   |
 | Build            | `npm run build`           | `elm make --optimize` (also rejects any `Debug` use)         |
 | Unit tests       | `npm test`                | `elm-test`                                                   |
 | End-to-end tests | `npm run test:e2e`        | Playwright: page renders, no console errors or warnings      |
