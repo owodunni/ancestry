@@ -11,25 +11,30 @@
   "scripts": {
     "build": "scripts/build.sh",
     "format": "elm-format --yes src tests review/src && prettier --write .",
-    "lint": "npm run lint:elm-format && npm run lint:elm-review && npm run lint:prettier && npm run lint:types",
+    "lint": "npm run lint:elm-format && npm run lint:elm-review && npm run lint:prettier && npm run lint:types && npm run lint:eslint",
     "lint:elm-format": "elm-format --validate src tests review/src",
     "lint:elm-review": "elm-review",
     "lint:prettier": "prettier --check .",
     "lint:types": "tsc --project tsconfig.json",
+    "lint:eslint": "eslint --flag unstable_native_nodejs_ts_config --max-warnings 0 .",
     "test": "elm-test",
     "test:e2e": "npm run build && playwright test --trace off",
     "check:fast": "npm run lint && npm run build && npm run test",
     "check": "npm run check:fast && npm run test:e2e"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@playwright/test": "1.63.0",
     "@types/node": "26.6.12",
     "elm": "0.19.3-0",
     "elm-format": "0.8.8",
     "elm-review": "2.13.5",
     "elm-test": "0.19.3-0",
+    "eslint": "10.17.0",
+    "eslint-plugin-playwright": "2.12.3",
     "prettier": "3.10.3",
-    "typescript": "7.1.2"
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
   },
   "allowScripts": {
     "elm": false,
