@@ -15,13 +15,13 @@ concurrency:
 
 jobs:
   check:
-    name: npm run check
+    name: pnpm run check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: npm run check
+      - run: pnpm run check
 
       - name: Fail if the checks changed or created files
         run: |
@@ -61,6 +61,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: npm run test:e2e
+      - run: pnpm run test:e2e
         env:
           BASE_URL: ${{ needs.deploy.outputs.page_url }}

@@ -2,8 +2,8 @@
 
 An Elm website, deployed to GitHub Pages on every push to `main`.
 
-Needs Node (version in `.nvmrc`), Go and ShellCheck.
+Needs Node (version in `.nvmrc`), pnpm (`corepack enable pnpm`), Go and ShellCheck.
 
 ```sh
-npm run setup && npm run check
+pnpm run setup && pnpm run check
 ```
