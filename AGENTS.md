@@ -13,15 +13,16 @@ npm run check
 Run it before every commit. It must pass. CI runs the same steps and blocks the
 merge if any fail. `npm run check:fast` skips the browser tests.
 
-| Step             | Command                   | What it enforces                                             |
-| ---------------- | ------------------------- | ------------------------------------------------------------ |
-| Elm formatting   | `npm run lint:elm-format` | `elm-format` output, byte for byte                           |
-| Elm review       | `npm run lint:elm-review` | No unused code, no `Debug`, docs, type annotations, simplify |
-| Other formatting | `npm run lint:prettier`   | Prettier for HTML, TS, JSON, YAML, Markdown                  |
-| TypeScript       | `npm run lint:types`      | strictest `tsc` over `e2e/`, `scripts/`, Playwright config   |
-| Build            | `npm run build`           | `elm make --optimize` (also rejects any `Debug` use)         |
-| Unit tests       | `npm test`                | `elm-test`                                                   |
-| End-to-end tests | `npm run test:e2e`        | Playwright: page renders, no console errors or warnings      |
+| Step             | Command                   | What it enforces                                                                   |
+| ---------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| Elm formatting   | `npm run lint:elm-format` | `elm-format` output, byte for byte                                                 |
+| Elm review       | `npm run lint:elm-review` | No unused code, no `Debug`, docs, type annotations, simplify                       |
+| Other formatting | `npm run lint:prettier`   | Prettier for HTML, TS, JSON, YAML, Markdown                                        |
+| TypeScript types | `npm run lint:types`      | strictest `tsc` over every `.ts` file                                              |
+| TypeScript lint  | `npm run lint:eslint`     | typescript-eslint strict + stylistic (type-aware), Playwright rules, zero warnings |
+| Build            | `npm run build`           | `elm make --optimize` (also rejects any `Debug` use)                               |
+| Unit tests       | `npm test`                | `elm-test`                                                                         |
+| End-to-end tests | `npm run test:e2e`        | Playwright: page renders, no console errors or warnings                            |
 
 `npm run format` fixes formatting. `npx elm-review --fix-all` applies the
 automatic fixes elm-review offers; read the diff afterwards.

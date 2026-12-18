@@ -53,6 +53,9 @@ jobs:
       - name: Type-check TypeScript (tsc)
         run: npm run lint:types
 
+      - name: Lint TypeScript (eslint)
+        run: npm run lint:eslint
+
       - name: Build (elm make --optimize)
         run: npm run build
 
