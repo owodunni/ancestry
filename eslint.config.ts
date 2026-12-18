@@ -1,6 +1,3 @@
-// ESLint for the TypeScript files (e2e tests, scripts, configs). Deliberately
-// strict: every rule is an error and `npm run lint:eslint` allows no warnings.
-// Fix the code rather than disabling a rule; unused disable comments are errors.
 import js from "@eslint/js";
 import playwright from "eslint-plugin-playwright";
 import { defineConfig } from "eslint/config";

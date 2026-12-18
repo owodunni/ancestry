@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# After Claude edits an .elm file, format it and report compile errors right away.
+# Formats an edited .elm file and reports compile errors.
 set -uo pipefail
 cd "$CLAUDE_PROJECT_DIR" || exit 0
 file=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write(j.tool_input?.file_path??"")})')

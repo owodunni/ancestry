@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Before Claude finishes a turn, run the fast checks; on failure, Claude must fix them.
+# Blocks the end of a turn until the fast checks pass.
 set -uo pipefail
 cd "$CLAUDE_PROJECT_DIR" || exit 0
 [ -d node_modules ] || exit 0
-# Nothing changed since the last commit on the remote branch: nothing to check.
 if [ -z "$(git status --porcelain)" ] && git diff --quiet '@{upstream}' HEAD 2>/dev/null; then
   exit 0
 fi
