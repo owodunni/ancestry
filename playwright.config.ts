@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Set BASE_URL to test a deployed site; otherwise dist/ is served locally.
+// Set BASE_URL to test a deployed site; otherwise `vite preview` serves dist/.
 const deployedUrl = process.env["BASE_URL"];
 const port = 4173;
 const localUrl = `http://127.0.0.1:${String(port)}/`;
@@ -13,7 +13,7 @@ export default defineConfig({
   use: { baseURL: deployedUrl ?? localUrl, trace: "off" },
   ...(deployedUrl === undefined && {
     webServer: {
-      command: `node scripts/serve.ts dist ${String(port)}`,
+      command: `vite preview --port ${String(port)} --strictPort`,
       url: localUrl,
     },
   }),
