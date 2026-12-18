@@ -9,7 +9,8 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "scripts/build.sh",
+    "setup": "npm ci && playwright install --with-deps chromium",
+    "build": "rm -rf dist && elm make src/Main.elm --optimize --output=dist/elm.js && cp public/index.html dist/",
     "format": "elm-format --yes src tests review/src && prettier --write .",
     "lint": "run-s lint:*",
     "lint:elm-format": "elm-format --validate src tests review/src",
@@ -18,10 +19,13 @@
     "lint:types": "tsc --project tsconfig.json",
     "lint:eslint": "eslint --flag unstable_native_nodejs_ts_config --max-warnings 0 .",
     "lint:html": "html-validate public",
+    "lint:shell": "shellcheck --severity=style .claude/hooks/*.sh",
+    "lint:actions": "go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12",
+    "lint:unused": "knip",
     "test": "elm-test",
-    "test:e2e": "npm run build && playwright test",
+    "test:e2e": "playwright test",
     "check:fast": "run-s lint build test",
-    "check": "run-s lint test test:e2e"
+    "check": "run-s check:fast test:e2e"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -35,6 +39,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-playwright": "2.12.3",
     "html-validate": "11.29.0",
+    "knip": "6.56.2",
     "npm-run-all2": "9.1.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
