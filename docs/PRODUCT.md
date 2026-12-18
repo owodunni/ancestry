@@ -7,8 +7,8 @@ frame and hang on a wall.
 ## Goals
 
 1. **Beautiful trees.** Visual style inspired by the dynasty trees in Crusader
-   Kings III: each person a framed portrait card with name, dates and title;
-   a heraldic shield for each house; gold rules and ornaments on dark or
+   Kings III: each person a framed portrait card with name and dates;
+   an optional shield per family; gold rules and ornaments on dark or
    parchment backgrounds; clear generational rows with marriages and children
    joined by elegant connectors. The art is our own; we take the feel, not
    the assets.
@@ -17,11 +17,15 @@ frame and hang on a wall.
    fan, hourglass, lifetime timeline, and a vertical lineage scroll inspired by
    illuminated Ottoman and Persian genealogy scrolls (silsilename), with one
    main line of medallions running down an ornamented page.
-3. **Importance and highlighting.** Not everyone is drawn the same: title
-   holders get a full card with a portrait, notable people a bold name,
-   everyone else a small one, and people who married in are marked. Houses
-   have their own colour. Readers can highlight a person's bloodline, a house
-   or all title holders, and everything else fades.
+3. **Importance from what we know.** Most family trees are about ordinary
+   people, not titles. Each person is drawn according to how much is known
+   about them (dates, places, photo, story, sources): a full card with
+   photo for the well documented, name, dates and places for the middle, a
+   small name for the sparse. A "feature" checkbox puts anyone on a full card
+   with their story. Surnames keep their colour as they pass down and change
+   by marriage. Readers can highlight a direct line, everyone who bore a
+   surname, or the people who need more research, and everything else fades.
+   Titles and coats of arms are optional extras for families that have them.
 4. **Every culture's names and dates.** Names in any script, including
    right-to-left Arabic and Hebrew; patronymic name chains (ibn, bin, ap,
    -son); Julian, Hebrew, Hijri and other calendars alongside Gregorian.
