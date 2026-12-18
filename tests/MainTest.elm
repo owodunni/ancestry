@@ -71,6 +71,20 @@ suite =
                         , card "Thomas" >> Query.hasNot [ Selector.class "is-dimmed" ]
                         , Query.find [ Selector.class "status" ] >> Query.has [ Selector.text "Direct ancestors of Lily · 11 people" ]
                         ]
+        , Test.test "lines are drawn as one SVG path per marriage and per child" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
+                    |> Query.findAll [ Selector.tag "path" ]
+                    |> Query.count (Expect.equal (5 + 9))
+        , Test.test "highlighting fades the lines to people who are not lit" <|
+            \() ->
+                Main.view (Main.update (ToggleHighlight DirectLine) Main.init)
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.tag "path", Selector.class "is-dimmed" ]
+                    -- William, Rose, Peter and Samuel's lines from their parents
+                    |> Query.count (Expect.equal 4)
         , Test.test "choosing a highlight again turns it off" <|
             \() ->
                 Main.init
