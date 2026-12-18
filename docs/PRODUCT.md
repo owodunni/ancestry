@@ -52,6 +52,9 @@ frame and hang on a wall.
 - Elm for the model, parsing, layout and views. Small TypeScript ports for the
   browser APIs Elm lacks: file pickers, the File System Access API and Google
   Drive.
+- Plain CSS with custom properties for colours and type, no framework.
+  Each chart style is a stylesheet over the same markup, and fonts are
+  served from the site itself.
 - One internal data model. Each format has a parser into it and a writer out
   of it. Records and tags we do not model are kept and written back.
 - Layout is a pure function from the model to positions, so it can be tested
