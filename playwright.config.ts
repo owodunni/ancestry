@@ -13,7 +13,7 @@ export default defineConfig({
   use: { baseURL: deployedUrl ?? localUrl, trace: "off" },
   ...(deployedUrl === undefined && {
     webServer: {
-      command: `vite preview --port ${String(port)} --strictPort`,
+      command: `vite preview --host 127.0.0.1 --port ${String(port)} --strictPort`,
       url: localUrl,
     },
   }),
