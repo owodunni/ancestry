@@ -2,3 +2,13 @@
 elm-stuff
 # elm-repl generated files
 repl-temp-*
+
+# build output
+dist
+
+# node
+node_modules
+
+# playwright
+playwright-report
+test-results
