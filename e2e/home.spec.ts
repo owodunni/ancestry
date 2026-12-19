@@ -152,3 +152,33 @@ test("the theme switches to dark colours", async ({ page }) => {
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 });
+
+test("imports a GEDCOM file and exports it as our own JSON", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, {
+    name: "trad.ged",
+    mimeType: "application/octet-stream",
+    // ANSEL: the byte 0xE8 puts an umlaut on the letter after it.
+    buffer: Buffer.from(
+      "0 HEAD\r\n1 CHAR ANSEL\r\n1 FILE trad.ged\r\n0 @1@ INDI\r\n1 NAME Nils /Str\xe8om/\r\n0 TRLR\r\n",
+      "latin1",
+    ),
+  });
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("trad");
+  await expect(page.getByRole("button", { name: /^Nils Ström/ })).toBeVisible();
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  const saved = await download;
+
+  expect(saved.suggestedFilename()).toBe("trad.json");
+  const exported = JSON.parse(await readFile(await saved.path(), "utf8")) as {
+    format: string;
+    people: { surname: string }[];
+  };
+  expect(exported.format).toBe("ancestry");
+  expect(exported.people.map((person) => person.surname)).toEqual(["Ström"]);
+});

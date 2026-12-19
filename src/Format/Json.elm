@@ -1,4 +1,4 @@
-module TreeFile exposing (decode, encode)
+module Format.Json exposing (decode, encode)
 
 {-| Our own JSON file format for a family tree.
 
