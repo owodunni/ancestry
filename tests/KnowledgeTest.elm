@@ -20,7 +20,7 @@ suite =
         , Test.test "the details leave out photo and story" <|
             \() ->
                 personOf "thomas"
-                    |> Maybe.map (Knowledge.details Sample.tree >> List.map .label)
+                    |> Maybe.map (Knowledge.factsExceptPhotoAndStory Sample.tree >> List.map .label)
                     |> Expect.equal (Just [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Marriage year", "Sources" ])
         , Test.test "a marriage without a year is unknown" <|
             \() ->
@@ -39,14 +39,14 @@ suite =
         , Test.test "a well documented person without photo or story is not a full card" <|
             \() ->
                 personOf "thomas"
-                    |> Maybe.map (\p -> ( Knowledge.knownCount (Knowledge.facts Sample.tree p), Knowledge.level Sample.tree p ))
+                    |> Maybe.map (\p -> ( Knowledge.knownCount (Knowledge.factsIncludingPhotoAndStory Sample.tree p), Knowledge.featuredOrLevelFromFactsKnown Sample.tree p ))
                     |> Expect.equal (Just ( 7, Middle ))
         , Test.test "featuring overrides what is known, and unfeaturing restores it" <|
             \() ->
                 ( Tree.setFeatured "maria" True Sample.tree, Tree.setFeatured "william" False Sample.tree )
                     |> (\( featured, unfeatured ) ->
-                            ( Tree.person "maria" featured |> Maybe.map (Knowledge.level featured)
-                            , Tree.person "william" unfeatured |> Maybe.map (Knowledge.level unfeatured)
+                            ( Tree.person "maria" featured |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown featured)
+                            , Tree.person "william" unfeatured |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown unfeatured)
                             )
                        )
                     |> Expect.equal ( Just Featured, Just Full )
@@ -60,17 +60,17 @@ personOf id =
 
 labels : String -> List String
 labels id =
-    personOf id |> Maybe.map (Knowledge.facts Sample.tree >> List.map .label) |> Maybe.withDefault []
+    personOf id |> Maybe.map (Knowledge.factsIncludingPhotoAndStory Sample.tree >> List.map .label) |> Maybe.withDefault []
 
 
 factValue : String -> String -> Maybe ( String, Bool )
 factValue id label =
     personOf id
-        |> Maybe.map (Knowledge.facts Sample.tree)
+        |> Maybe.map (Knowledge.factsIncludingPhotoAndStory Sample.tree)
         |> Maybe.andThen (List.filter (\fact -> fact.label == label) >> List.head)
         |> Maybe.map (\fact -> ( fact.value, fact.known ))
 
 
 levelOf : String -> Maybe Level
 levelOf id =
-    personOf id |> Maybe.map (Knowledge.level Sample.tree)
+    personOf id |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown Sample.tree)

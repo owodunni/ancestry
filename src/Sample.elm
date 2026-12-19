@@ -5,12 +5,12 @@ surnames, some people well documented and some barely known.
 -}
 
 import Dict
-import Tree exposing (Death(..), Person, Tree)
+import Tree exposing (Death(..), Person, PersonId, Tree)
 
 
 tree : Tree
 tree =
-    { home = "lily"
+    { name = "The Hartley family"
     , people = Dict.fromList (List.map (\p -> ( p.id, p )) people)
     , families =
         [ { partners = [ "thomas", "ellen" ], married = Just 1889, children = [ "william", "albert", "rose" ] }
@@ -34,7 +34,7 @@ people =
       , birthPlace = Just "Gothenburg"
       , death = Died { year = Just 1944, place = Just "Hull" }
       , occupation = Just "Ship’s carpenter"
-      , hasPhoto = True
+      , photoUrl = Just silhouette
       , story = Just "Sailed from Gothenburg to Hull in 1896 as a ship’s carpenter and stayed."
       , sources = 5
       , featured = False
@@ -48,7 +48,7 @@ people =
       , birthPlace = Just "Leeds"
       , death = Died { year = Just 1917, place = Just "Passchendaele" }
       , occupation = Just "Soldier"
-      , hasPhoto = True
+      , photoUrl = Just silhouette
       , story = Just "Killed at Passchendaele, aged 26. His letters home survive."
       , sources = 6
       , featured = True
@@ -64,7 +64,7 @@ people =
       , birthPlace = Just "Hull"
       , death = Died { year = Just 2011, place = Just "London" }
       , occupation = Just "Nurse"
-      , hasPhoto = True
+      , photoUrl = Just silhouette
       , story = Just "Trained as a nurse in London, where she met Raymond."
       , sources = 5
       , featured = False
@@ -82,7 +82,7 @@ people =
       , birthPlace = Just "London"
       , death = Living
       , occupation = Just "Architect"
-      , hasPhoto = True
+      , photoUrl = Just silhouette
       , story = Just "Started this tree in 2024 from her grandmother’s photo albums."
       , sources = 2
       , featured = True
@@ -90,7 +90,7 @@ people =
     ]
 
 
-died : String -> String -> String -> String -> ( Maybe Int, Maybe String ) -> ( Maybe Int, Maybe String ) -> Maybe String -> Int -> Person
+died : PersonId -> String -> String -> String -> ( Maybe Int, Maybe String ) -> ( Maybe Int, Maybe String ) -> Maybe String -> Int -> Person
 died id given surname birthSurname ( born, birthPlace ) ( deathYear, deathPlace ) occupation sources =
     { id = id
     , given = given
@@ -100,14 +100,14 @@ died id given surname birthSurname ( born, birthPlace ) ( deathYear, deathPlace 
     , birthPlace = birthPlace
     , death = Died { year = deathYear, place = deathPlace }
     , occupation = occupation
-    , hasPhoto = False
+    , photoUrl = Nothing
     , story = Nothing
     , sources = sources
     , featured = False
     }
 
 
-living : String -> String -> String -> String -> ( Int, String ) -> Maybe String -> Int -> Person
+living : PersonId -> String -> String -> String -> ( Int, String ) -> Maybe String -> Int -> Person
 living id given surname birthSurname ( born, birthPlace ) occupation sources =
     { id = id
     , given = given
@@ -117,7 +117,7 @@ living id given surname birthSurname ( born, birthPlace ) occupation sources =
     , birthPlace = Just birthPlace
     , death = Living
     , occupation = occupation
-    , hasPhoto = False
+    , photoUrl = Nothing
     , story = Nothing
     , sources = sources
     , featured = False
@@ -126,4 +126,12 @@ living id given surname birthSurname ( born, birthPlace ) occupation sources =
 
 withPhoto : Person -> Person
 withPhoto p =
-    { p | hasPhoto = True }
+    { p | photoUrl = Just silhouette }
+
+
+{-| Nobody in the sample is real, so everyone with a photo shares this
+outline of a head and shoulders.
+-}
+silhouette : String
+silhouette =
+    "photos/silhouette.svg"

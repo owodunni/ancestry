@@ -18,7 +18,7 @@ browser and used for both screen and print.
 
 import Dict exposing (Dict)
 import Set exposing (Set)
-import Tree exposing (Family, Person, Tree)
+import Tree exposing (Family, Person, PersonId, Tree)
 
 
 type alias Size =
@@ -48,13 +48,13 @@ type alias Segment =
 {-| The lines joining some people: two partners, or parents and a child.
 -}
 type alias Connector =
-    { people : List String
+    { people : List PersonId
     , segments : List Segment
     }
 
 
 type alias Layout =
-    { boxes : Dict String Box
+    { boxes : Dict PersonId Box
     , connectors : List Connector
     , width : Float
     , height : Float
@@ -103,31 +103,31 @@ busRise =
 layout : (Person -> Size) -> Tree -> Layout
 layout sizeOf tree =
     let
-        sizes : Dict String Size
+        sizes : Dict PersonId Size
         sizes =
             Dict.map (\_ p -> sizeOf p) tree.people
 
-        widthOf : String -> Float
+        widthOf : PersonId -> Float
         widthOf id =
             Dict.get id sizes |> Maybe.map .width |> Maybe.withDefault 0
 
-        gens : Dict String Int
+        gens : Dict PersonId Int
         gens =
             generations tree
 
-        rows : List (List String)
+        rows : List (List PersonId)
         rows =
             rowsOf gens (visitOrder tree gens)
 
-        pack : List ( String, Float ) -> Dict String Float -> Dict String Float
+        pack : List ( PersonId, Float ) -> Dict PersonId Float -> Dict PersonId Float
         pack =
             packRow tree widthOf
 
-        start : Dict String Float
+        start : Dict PersonId Float
         start =
             List.foldl (\row placed -> pack (List.map (\id -> ( id, 0 )) row) placed) Dict.empty rows
 
-        xs : Dict String Float
+        xs : Dict PersonId Float
         xs =
             start
                 |> topDown tree widthOf pack rows
@@ -135,7 +135,7 @@ layout sizeOf tree =
                 |> topDown tree widthOf pack rows
                 |> normalise
 
-        boxes : Dict String Box
+        boxes : Dict PersonId Box
         boxes =
             rows
                 |> List.foldl
@@ -180,15 +180,15 @@ layout sizeOf tree =
 {-| Each person's generation, counting down from 0 at the top. Partners
 share a generation, and children are always below their parents.
 -}
-generations : Tree -> Dict String Int
+generations : Tree -> Dict PersonId Int
 generations tree =
     relax (2 * Dict.size tree.people + 2) tree (Dict.map (\_ _ -> 0) tree.people)
 
 
-relax : Int -> Tree -> Dict String Int -> Dict String Int
+relax : Int -> Tree -> Dict PersonId Int -> Dict PersonId Int
 relax fuel tree gens =
     let
-        next : Dict String Int
+        next : Dict PersonId Int
         next =
             gens |> pushDown tree |> pullFounders tree
     in
@@ -199,19 +199,19 @@ relax fuel tree gens =
         relax (fuel - 1) tree next
 
 
-generationOf : Dict String Int -> String -> Int
+generationOf : Dict PersonId Int -> PersonId -> Int
 generationOf gens id =
     Dict.get id gens |> Maybe.withDefault 0
 
 
 {-| Moves someone down to at least this generation.
 -}
-lower : Int -> String -> Dict String Int -> Dict String Int
+lower : Int -> PersonId -> Dict PersonId Int -> Dict PersonId Int
 lower generation id =
     Dict.update id (Maybe.map (max generation))
 
 
-pushDown : Tree -> Dict String Int -> Dict String Int
+pushDown : Tree -> Dict PersonId Int -> Dict PersonId Int
 pushDown tree gens =
     List.foldl
         (\family acc ->
@@ -230,7 +230,7 @@ pushDown tree gens =
 {-| Brings people with no known parents down to just above their children,
 so someone who married into the family sits beside their partner.
 -}
-pullFounders : Tree -> Dict String Int -> Dict String Int
+pullFounders : Tree -> Dict PersonId Int -> Dict PersonId Int
 pullFounders tree gens =
     List.foldl
         (\family acc ->
@@ -256,10 +256,10 @@ pullFounders tree gens =
 {-| Everyone, in the order they should appear left to right within their
 row: each person, then their partners, then their children's families.
 -}
-visitOrder : Tree -> Dict String Int -> List String
+visitOrder : Tree -> Dict PersonId Int -> List PersonId
 visitOrder tree gens =
     let
-        roots : List String
+        roots : List PersonId
         roots =
             Dict.values tree.people
                 |> List.sortBy (\p -> ( generationOf gens p.id, Maybe.withDefault 9999 p.born, p.id ))
@@ -268,7 +268,7 @@ visitOrder tree gens =
     visit tree roots Set.empty []
 
 
-visit : Tree -> List String -> Set String -> List String -> List String
+visit : Tree -> List PersonId -> Set PersonId -> List PersonId -> List PersonId
 visit tree stack seen acc =
     case stack of
         [] ->
@@ -296,7 +296,7 @@ visit tree stack seen acc =
 {-| Siblings by birth, but those with partners last, so a partner who
 married in sits at the end of the row instead of splitting the siblings.
 -}
-siblingOrder : Tree -> List String -> List String
+siblingOrder : Tree -> List PersonId -> List PersonId
 siblingOrder tree =
     List.sortBy
         (\id ->
@@ -310,7 +310,7 @@ siblingOrder tree =
         )
 
 
-rowsOf : Dict String Int -> List String -> List (List String)
+rowsOf : Dict PersonId Int -> List PersonId -> List (List PersonId)
 rowsOf gens order =
     let
         deepest : Int
@@ -329,7 +329,7 @@ rowsOf gens order =
 {-| Places a row left to right, each person as near as possible to where
 they want to be without overlapping the one before.
 -}
-packRow : Tree -> (String -> Float) -> List ( String, Float ) -> Dict String Float -> Dict String Float
+packRow : Tree -> (PersonId -> Float) -> List ( PersonId, Float ) -> Dict PersonId Float -> Dict PersonId Float
 packRow tree widthOf wanted xs =
     List.foldl
         (\( id, want ) ( previous, acc ) ->
@@ -350,7 +350,7 @@ packRow tree widthOf wanted xs =
         |> Tuple.second
 
 
-gapBetween : Tree -> String -> String -> Float
+gapBetween : Tree -> PersonId -> PersonId -> Float
 gapBetween tree a b =
     if arePartners tree a b then
         partnerGap
@@ -362,12 +362,12 @@ gapBetween tree a b =
         otherGap
 
 
-arePartners : Tree -> String -> String -> Bool
+arePartners : Tree -> PersonId -> PersonId -> Bool
 arePartners tree a b =
     List.any (\family -> List.member b family.partners) (Tree.familiesOf a tree)
 
 
-current : Dict String Float -> String -> Float
+current : Dict PersonId Float -> PersonId -> Float
 current xs id =
     Dict.get id xs |> Maybe.withDefault 0
 
@@ -375,15 +375,15 @@ current xs id =
 {-| Centres each group of siblings under their parents, working down.
 A partner who married in stays beside their partner.
 -}
-topDown : Tree -> (String -> Float) -> (List ( String, Float ) -> Dict String Float -> Dict String Float) -> List (List String) -> Dict String Float -> Dict String Float
+topDown : Tree -> (PersonId -> Float) -> (List ( PersonId, Float ) -> Dict PersonId Float -> Dict PersonId Float) -> List (List PersonId) -> Dict PersonId Float -> Dict PersonId Float
 topDown tree widthOf pack rows start =
     List.foldl
         (\row xs ->
             let
-                wanted : Int -> String -> ( String, Float )
+                wanted : Int -> PersonId -> ( PersonId, Float )
                 wanted index id =
                     let
-                        previous : Maybe String
+                        previous : Maybe PersonId
                         previous =
                             List.head (List.drop (index - 1) row)
                     in
@@ -399,11 +399,11 @@ topDown tree widthOf pack rows start =
                         of
                             Just ( family, centre ) ->
                                 let
-                                    siblings : List String
+                                    siblings : List PersonId
                                     siblings =
                                         List.filter (\s -> List.member s family.children) row
 
-                                    before : List String
+                                    before : List PersonId
                                     before =
                                         takeWhile ((/=) id) siblings
                                 in
@@ -420,12 +420,12 @@ topDown tree widthOf pack rows start =
 
 {-| Centres each set of partners over their children, working up.
 -}
-bottomUp : Tree -> (String -> Float) -> (List ( String, Float ) -> Dict String Float -> Dict String Float) -> List (List String) -> Dict String Float -> Dict String Float
+bottomUp : Tree -> (PersonId -> Float) -> (List ( PersonId, Float ) -> Dict PersonId Float -> Dict PersonId Float) -> List (List PersonId) -> Dict PersonId Float -> Dict PersonId Float
 bottomUp tree widthOf pack rows start =
     List.foldr
         (\row xs ->
             let
-                wanted : String -> ( String, Float )
+                wanted : PersonId -> ( PersonId, Float )
                 wanted id =
                     case
                         Tree.familiesOf id tree
@@ -434,11 +434,11 @@ bottomUp tree widthOf pack rows start =
                     of
                         Just ( family, centre ) ->
                             let
-                                partners : List String
+                                partners : List PersonId
                                 partners =
                                     List.filter (\p -> List.member p family.partners) row
 
-                                before : List String
+                                before : List PersonId
                                 before =
                                     takeWhile ((/=) id) partners
                             in
@@ -455,7 +455,7 @@ bottomUp tree widthOf pack rows start =
 
 {-| How far into a group someone starts, given who comes before them.
 -}
-offsetWithin : (String -> Float) -> Float -> List String -> Float
+offsetWithin : (PersonId -> Float) -> Float -> List PersonId -> Float
 offsetWithin widthOf gap before =
     if List.isEmpty before then
         0
@@ -464,7 +464,7 @@ offsetWithin widthOf gap before =
         spanOf widthOf gap before + gap
 
 
-spanOf : (String -> Float) -> Float -> List String -> Float
+spanOf : (PersonId -> Float) -> Float -> List PersonId -> Float
 spanOf widthOf gap ids =
     List.sum (List.map widthOf ids) + gap * toFloat (max 0 (List.length ids - 1))
 
@@ -491,7 +491,7 @@ takeWhileHelp keep items acc =
 {-| Where a family's line of descent starts across: between two partners,
 or under a single one.
 -}
-anchorX : (String -> Float) -> Dict String Float -> Family -> Maybe Float
+anchorX : (PersonId -> Float) -> Dict PersonId Float -> Family -> Maybe Float
 anchorX widthOf xs family =
     case family.partners |> List.filterMap (\p -> Dict.get p xs |> Maybe.map (Tuple.pair p)) |> List.sortBy Tuple.second of
         [] ->
@@ -504,10 +504,10 @@ anchorX widthOf xs family =
             Just ((x + widthOf first + nextX) / 2)
 
 
-childrenCentre : (String -> Float) -> Dict String Float -> Family -> Maybe Float
+childrenCentre : (PersonId -> Float) -> Dict PersonId Float -> Family -> Maybe Float
 childrenCentre widthOf xs family =
     let
-        placed : List ( String, Float )
+        placed : List ( PersonId, Float )
         placed =
             List.filterMap (\c -> Dict.get c xs |> Maybe.map (Tuple.pair c)) family.children
     in
@@ -516,7 +516,7 @@ childrenCentre widthOf xs family =
         (placed |> List.map (\( c, x ) -> x + widthOf c) |> List.maximum)
 
 
-normalise : Dict String Float -> Dict String Float
+normalise : Dict PersonId Float -> Dict PersonId Float
 normalise xs =
     let
         leftmost : Float
@@ -530,7 +530,7 @@ normalise xs =
 -- LINES
 
 
-connectorsFor : Dict String Box -> Family -> List Connector
+connectorsFor : Dict PersonId Box -> Family -> List Connector
 connectorsFor boxes family =
     let
         partners : List Box

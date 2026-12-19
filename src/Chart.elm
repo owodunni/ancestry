@@ -13,7 +13,7 @@ import Knowledge exposing (Level(..))
 import Layout exposing (Box, Layout, Segment, Size)
 import Svg
 import Svg.Attributes as SvgAttr
-import Tree exposing (Death(..), Person, Tree)
+import Tree exposing (Death(..), Person, PersonId, Tree)
 
 
 
@@ -23,8 +23,8 @@ import Tree exposing (Death(..), Person, Tree)
 type alias Config msg =
     { tree : Tree
     , layout : Layout
-    , selected : Maybe String
-    , onSelect : String -> msg
+    , selected : Maybe PersonId
+    , onSelect : PersonId -> msg
     }
 
 
@@ -34,7 +34,7 @@ one everything we have.
 -}
 type alias CardContent =
     { level : Level
-    , photo : Bool
+    , photoUrl : Maybe String
     , nee : Maybe String
     , places : Maybe String
     , occupation : Maybe String
@@ -138,11 +138,12 @@ viewCard config p box =
         , Attr.style "height" (px box.height)
         , Events.onClick (config.onSelect p.id)
         ]
-        ((if shown.photo then
-            [ Html.span [ Attr.class "photo", Attr.attribute "aria-hidden" "true" ] [] ]
+        ((case shown.photoUrl of
+            Just url ->
+                [ Html.img [ Attr.class "photo", Attr.src url, Attr.alt "" ] [] ]
 
-          else
-            []
+            Nothing ->
+                []
          )
             ++ [ Html.span [ Attr.class "flex min-w-0 flex-1 flex-col" ]
                     (Html.span [ Attr.class "card-line card-name" ] (Html.text (p.given ++ " ") :: surname p.surname :: star)
@@ -204,7 +205,7 @@ sizeOf tree p =
         textWidth =
             width
                 - 28
-                - (if shown.photo then
+                - (if shown.photoUrl /= Nothing then
                     62
 
                    else
@@ -252,7 +253,7 @@ sizeOf tree p =
     in
     Size width
         (frame
-            + (if shown.photo then
+            + (if shown.photoUrl /= Nothing then
                 max 64 textHeight
 
                else
@@ -270,7 +271,7 @@ cardContent tree p =
     let
         level : Level
         level =
-            Knowledge.level tree p
+            Knowledge.featuredOrLevelFromFactsKnown tree p
 
         detailed : Bool
         detailed =
@@ -285,7 +286,7 @@ cardContent tree p =
                 Nothing
     in
     { level = level
-    , photo = p.hasPhoto && (level == Featured || level == Full)
+    , photoUrl = only (level == Featured || level == Full) p.photoUrl
     , nee = only (p.birthSurname /= p.surname) (Just p.birthSurname)
     , places = only detailed (birthAndDeathPlaces p)
     , occupation = only detailed p.occupation

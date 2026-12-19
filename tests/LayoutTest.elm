@@ -79,7 +79,7 @@ suite =
                     |> Expect.equal 2
         , Test.test "an empty tree lays out to nothing" <|
             \() ->
-                Layout.layout (\_ -> { width = 100, height = 50 }) { home = "", people = Dict.empty, families = [] }
+                Layout.layout (\_ -> { width = 100, height = 50 }) { name = "", people = Dict.empty, families = [] }
                     |> .boxes
                     |> Expect.equal Dict.empty
         ]
@@ -112,13 +112,13 @@ loop =
             , birthPlace = Nothing
             , death = Living
             , occupation = Nothing
-            , hasPhoto = False
+            , photoUrl = Nothing
             , story = Nothing
             , sources = 0
             , featured = False
             }
     in
-    { home = "a"
+    { name = "Loop"
     , people = Dict.fromList [ ( "a", somebody "a" ), ( "b", somebody "b" ) ]
     , families =
         [ { partners = [ "a" ], married = Nothing, children = [ "b" ] }

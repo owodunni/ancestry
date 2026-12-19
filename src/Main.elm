@@ -10,7 +10,7 @@ import Knowledge
 import Layout
 import Sample
 import Set
-import Tree exposing (Person, Tree)
+import Tree exposing (Person, PersonId, Tree)
 
 
 main : Program () Model Msg
@@ -26,7 +26,7 @@ type alias Model =
     { tree : Tree
 
     -- Whose details are open in the side panel, if anyone's.
-    , selected : Maybe String
+    , selected : Maybe PersonId
     }
 
 
@@ -42,8 +42,8 @@ init =
 
 
 type Msg
-    = Select String
-    | SetFeatured String Bool
+    = Select PersonId
+    | SetFeatured PersonId Bool
 
 
 update : Msg -> Model -> Model
@@ -69,15 +69,10 @@ update msg model =
 
 view : Model -> Html Msg
 view model =
-    let
-        home : Maybe Person
-        home =
-            Tree.person model.tree.home model.tree
-    in
     Html.div [ Attr.class "flex min-h-screen flex-col" ]
         [ Html.header [ Attr.class "border-b border-rule px-8 pt-6 pb-4" ]
             [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ]
-                [ Html.text (home |> Maybe.map (\p -> p.given ++ " " ++ p.surname ++ "’s family") |> Maybe.withDefault "Family tree") ]
+                [ Html.text model.tree.name ]
             , Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text (summary model.tree) ]
             ]
         , Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
@@ -94,7 +89,6 @@ view model =
                 |> Maybe.map (viewPanel model.tree)
                 |> Maybe.withDefault (Html.text "")
             ]
-        , viewLegend
         ]
 
 
@@ -123,21 +117,28 @@ viewPanel tree p =
         , Attr.attribute "aria-label" "Selected person"
         ]
         [ Html.div [ Attr.class "flex items-center gap-4" ]
-            [ Html.span [ Attr.class "photo photo--large", Attr.attribute "aria-hidden" "true" ] []
-            , Html.div [ Attr.class "text-ink-soft" ]
-                [ Html.h2 [ Attr.class "mb-1 font-serif text-[28px]/tight font-bold text-ink" ] [ Html.text (p.given ++ " " ++ p.surname) ]
-                , Html.p [] [ Html.text (Chart.lifespan p) ]
-                , Html.p []
-                    [ Html.text
-                        (if p.birthSurname == p.surname then
-                            "Born " ++ p.birthSurname
+            ((case p.photoUrl of
+                Just url ->
+                    [ Html.img [ Attr.class "photo photo--large", Attr.src url, Attr.alt "" ] [] ]
 
-                         else
-                            "Born " ++ p.birthSurname ++ ", " ++ p.surname ++ " by marriage"
-                        )
-                    ]
-                ]
-            ]
+                Nothing ->
+                    []
+             )
+                ++ [ Html.div [ Attr.class "text-ink-soft" ]
+                        [ Html.h2 [ Attr.class "mb-1 font-serif text-[28px]/tight font-bold text-ink" ] [ Html.text (p.given ++ " " ++ p.surname) ]
+                        , Html.p [] [ Html.text (Chart.lifespan p) ]
+                        , Html.p []
+                            [ Html.text
+                                (if p.birthSurname == p.surname then
+                                    "Born " ++ p.birthSurname
+
+                                 else
+                                    "Born " ++ p.birthSurname ++ ", " ++ p.surname ++ " by marriage"
+                                )
+                            ]
+                        ]
+                   ]
+            )
         , Html.label [ Attr.class "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-rule bg-card px-3.5 font-medium" ]
             [ Html.input
                 [ Attr.type_ "checkbox"
@@ -161,7 +162,7 @@ viewPanel tree p =
                         [ Html.text fact.value ]
                     ]
                 )
-                (Knowledge.details tree p)
+                (Knowledge.factsExceptPhotoAndStory tree p)
             )
         , case p.story of
             Just story ->
@@ -172,15 +173,4 @@ viewPanel tree p =
 
             Nothing ->
                 Html.text ""
-        ]
-
-
-viewLegend : Html msg
-viewLegend =
-    Html.footer [ Attr.class "flex flex-wrap gap-x-6 gap-y-2 border-t border-rule px-8 py-3.5 font-sans text-[13px] text-ink-soft print:hidden" ]
-        [ Html.p [] [ Html.text "Photo or story and 70% of facts: full card" ]
-        , Html.p [] [ Html.text "Half the facts: dates, places and work" ]
-        , Html.p [] [ Html.text "Fewer: name and dates" ]
-        , Html.p [] [ Html.text "★ Featured" ]
-        , Html.p [] [ Html.text "Surnames keep their colour as they pass on" ]
         ]
