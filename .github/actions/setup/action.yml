@@ -1,5 +1,5 @@
 name: Setup
-description: Install Node, pnpm, dependencies, the Playwright browser and cached Elm and Go packages.
+description: Install Node, pnpm, dependencies, the Playwright headless shell, and cached Elm and Go packages.
 runs:
   using: composite
   steps:
@@ -28,18 +28,9 @@ runs:
     - run: pnpm install --frozen-lockfile
       shell: bash
 
-    - id: playwright
-      run: echo "version=$(pnpm exec playwright --version)" >> "$GITHUB_OUTPUT"
-      shell: bash
-
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-
     # Headless tests run in Chromium's headless shell, so the full browser is
     # not needed. The runner image already has the shared libraries it links
-    # against, so `--with-deps` (a slow apt-get) is not needed either. With a
-    # cache hit this finds the browser in place and downloads nothing.
+    # against, so `--with-deps` (a slow apt-get) is not needed either. The
+    # shell downloads in about as long as a cache would take to restore it.
     - run: pnpm exec playwright install --only-shell chromium
       shell: bash
