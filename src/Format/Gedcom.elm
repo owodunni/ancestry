@@ -1,4 +1,4 @@
-module Gedcom exposing (parse)
+module Format.Gedcom exposing (parse)
 
 {-| Reads a GEDCOM 5.5 file into a `Tree`.
 
