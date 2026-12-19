@@ -9,6 +9,7 @@ import File.Select
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Json.Decode as Decode
 import Knowledge
 import Layout
 import Set
@@ -67,6 +68,7 @@ type Msg
     | Export
     | Select PersonId
     | SetFeatured PersonId Bool
+    | NoOp
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -112,6 +114,9 @@ update msg model =
         SetFeatured id featured ->
             ( mapFile (\file -> { file | tree = Tree.setFeatured id featured file.tree }) model, Cmd.none )
 
+        NoOp ->
+            ( model, Cmd.none )
+
 
 mapFile : (OpenFile -> OpenFile) -> Model -> Model
 mapFile f model =
@@ -124,7 +129,11 @@ mapFile f model =
 
 view : Model -> Html Msg
 view model =
-    Html.div [ Attr.class "flex min-h-screen flex-col" ]
+    Html.div
+        [ Attr.class "flex min-h-screen flex-col"
+        , Events.preventDefaultOn "dragover" (Decode.succeed ( NoOp, True ))
+        , Events.preventDefaultOn "drop" (Decode.map (\file -> ( Imported file, True )) droppedFile)
+        ]
         [ viewHeader model
         , case model.file of
             Just file ->
@@ -147,7 +156,7 @@ viewHeader model =
                     ( file.tree.name, summary file.tree )
 
                 Nothing ->
-                    ( "No family tree open", "Import a family tree file from your computer to see it here." )
+                    ( "No family tree open", "Import a family tree file from your computer, or drop one on the page, to see it here." )
     in
     Html.header [ Attr.class "flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-rule px-8 pt-6 pb-4" ]
         [ Html.div [ Attr.class "mr-auto" ]
@@ -165,6 +174,13 @@ viewHeader model =
             , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
             ]
         ]
+
+
+{-| The first file dropped on the page; a drop with no file is ignored.
+-}
+droppedFile : Decode.Decoder File
+droppedFile =
+    Decode.at [ "dataTransfer", "files" ] (Decode.index 0 File.decoder)
 
 
 fileButton : List (Html.Attribute Msg) -> String -> Html Msg

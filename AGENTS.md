@@ -8,3 +8,8 @@
   `e2e/` (Playwright) for what a visitor sees.
 - Add Elm packages with `pnpm exec elm install <package>`; never edit `elm.json` by
   hand.
+- Work comes from `docs/TASKS.md`; tick a task off in the same commit that
+  finishes it. `docs/PRODUCT.md` has the goals.
+- If Elm fails with "PROBLEM DOWNLOADING PACKAGE" (sandboxes that block
+  GitHub zipballs), `git clone --depth 1 --branch <version>` the package's
+  repo into `~/.elm/0.19.3/packages/<author>/<name>/<version>` instead.
