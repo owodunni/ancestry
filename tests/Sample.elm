@@ -1,6 +1,6 @@
 module Sample exposing (tree)
 
-{-| A made-up family to develop and test with: five generations and four
+{-| A made-up family to test with: five generations and four
 surnames, some people well documented and some barely known.
 -}
 
