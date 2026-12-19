@@ -14,29 +14,29 @@ import TreeFile
 suite : Test
 suite =
     Test.describe "Main"
-        [ Test.test "nothing is open at first, and there is nothing to save" <|
+        [ Test.test "nothing is open at first, and there is nothing to export" <|
             \() ->
                 Main.view Main.init
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "No family tree open" ]
                         , Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 0)
-                        , button "Save" >> Query.has [ Selector.disabled True ]
+                        , button "Export" >> Query.has [ Selector.disabled True ]
                         ]
-        , Test.test "the top bar opens a file" <|
+        , Test.test "the header imports a file" <|
             \() ->
                 Main.view Main.init
                     |> Query.fromHtml
-                    |> button "Open…"
+                    |> button "Import…"
                     |> Event.simulate Event.click
-                    |> Event.expect Open
-        , Test.test "the top bar saves the open tree" <|
+                    |> Event.expect Import
+        , Test.test "the header exports the open tree" <|
             \() ->
                 Main.view opened
                     |> Query.fromHtml
-                    |> button "Save"
+                    |> button "Export"
                     |> Event.simulate Event.click
-                    |> Event.expect Save
+                    |> Event.expect Export
         , Test.test "a tree opens with nobody selected" <|
             \() ->
                 Main.view opened

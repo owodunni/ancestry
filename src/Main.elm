@@ -63,10 +63,10 @@ init =
 
 
 type Msg
-    = Open
-    | Opened File
+    = Import
+    | Imported File
     | Read String String
-    | Save
+    | Export
     | Select PersonId
     | SetFeatured PersonId Bool
 
@@ -74,10 +74,10 @@ type Msg
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        Open ->
-            ( model, File.Select.file [ "application/json", ".json" ] Opened )
+        Import ->
+            ( model, File.Select.file [ "application/json", ".json" ] Imported )
 
-        Opened file ->
+        Imported file ->
             ( model, Task.perform (Read (File.name file)) (File.toString file) )
 
         Read name text ->
@@ -88,7 +88,7 @@ update msg model =
                 Err problem ->
                     ( { model | problem = Just (name ++ ": " ++ problem) }, Cmd.none )
 
-        Save ->
+        Export ->
             ( model
             , model.file
                 |> Maybe.map (\file -> File.Download.string file.name "application/json" (TreeFile.encode file.tree))
@@ -127,36 +127,50 @@ mapFile f model =
 view : Model -> Html Msg
 view model =
     Html.div [ Attr.class "flex min-h-screen flex-col" ]
-        (viewTopBar model
-            :: (case model.file of
-                    Just file ->
-                        viewTree file
-
-                    Nothing ->
-                        viewNothingOpen
-               )
-        )
-
-
-viewTopBar : Model -> Html Msg
-viewTopBar model =
-    Html.header [ Attr.class "flex flex-wrap items-center gap-3 border-b border-rule bg-panel px-8 py-2 font-sans text-[15px] print:hidden" ]
-        [ Html.p [ Attr.class "mr-auto font-serif text-xl font-semibold" ] [ Html.text "Ancestry" ]
-        , case model.problem of
-            Just problem ->
-                Html.p [ Attr.class "text-unknown", Attr.attribute "role" "alert" ] [ Html.text problem ]
+        [ viewHeader model
+        , case model.file of
+            Just file ->
+                viewTree file
 
             Nothing ->
-                Html.text ""
-        , Html.nav [ Attr.class "flex gap-2", Attr.attribute "aria-label" "File" ]
-            [ topBarButton [ Events.onClick Open ] "Open…"
-            , topBarButton [ Events.onClick Save, Attr.disabled (model.file == Nothing) ] "Save"
+                Html.main_ [ Attr.class "flex-1" ] []
+        ]
+
+
+{-| The family's name and summary, with the file buttons on the right, above
+where the side panel opens.
+-}
+viewHeader : Model -> Html Msg
+viewHeader model =
+    let
+        ( title, subtitle ) =
+            case model.file of
+                Just file ->
+                    ( file.tree.name, summary file.tree )
+
+                Nothing ->
+                    ( "No family tree open", "Import a family tree file from your computer to see it here." )
+    in
+    Html.header [ Attr.class "flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-rule px-8 pt-6 pb-4" ]
+        [ Html.div [ Attr.class "mr-auto" ]
+            [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ] [ Html.text title ]
+            , Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text subtitle ]
+            , case model.problem of
+                Just problem ->
+                    Html.p [ Attr.class "mt-2 font-sans text-[15px] text-unknown", Attr.attribute "role" "alert" ] [ Html.text problem ]
+
+                Nothing ->
+                    Html.text ""
+            ]
+        , Html.nav [ Attr.class "flex gap-2 font-sans text-[15px] print:hidden", Attr.attribute "aria-label" "File" ]
+            [ fileButton [ Events.onClick Import ] "Import…"
+            , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
             ]
         ]
 
 
-topBarButton : List (Html.Attribute Msg) -> String -> Html Msg
-topBarButton attributes label =
+fileButton : List (Html.Attribute Msg) -> String -> Html Msg
+fileButton attributes label =
     Html.button
         (Attr.type_ "button"
             :: Attr.class "min-h-11 cursor-pointer rounded-lg border border-rule bg-card px-4 font-medium disabled:cursor-default disabled:opacity-50"
@@ -165,39 +179,22 @@ topBarButton attributes label =
         [ Html.text label ]
 
 
-viewNothingOpen : List (Html Msg)
-viewNothingOpen =
-    [ Html.main_ [ Attr.class "flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center" ]
-        [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ] [ Html.text "No family tree open" ]
-        , Html.p [ Attr.class "text-lg text-ink-soft italic" ] [ Html.text "Open a family tree file from your computer to see it here." ]
-        ]
-    ]
-
-
-viewTree : OpenFile -> List (Html Msg)
+viewTree : OpenFile -> Html Msg
 viewTree { tree, selected } =
-    [ Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-col" ]
-        [ Html.div [ Attr.class "border-b border-rule px-8 pt-6 pb-4" ]
-            [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ]
-                [ Html.text tree.name ]
-            , Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text (summary tree) ]
+    Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
+        [ Html.section [ Attr.class "min-w-0 flex-[999_1_560px] overflow-auto print:overflow-visible", Attr.attribute "aria-label" "Family tree" ]
+            [ Chart.view
+                { tree = tree
+                , layout = Layout.layout (Chart.sizeOf tree) tree
+                , selected = selected
+                , onSelect = Select
+                }
             ]
-        , Html.div [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
-            [ Html.section [ Attr.class "min-w-0 flex-[999_1_560px] overflow-auto print:overflow-visible", Attr.attribute "aria-label" "Family tree" ]
-                [ Chart.view
-                    { tree = tree
-                    , layout = Layout.layout (Chart.sizeOf tree) tree
-                    , selected = selected
-                    , onSelect = Select
-                    }
-                ]
-            , selected
-                |> Maybe.andThen (\id -> Tree.person id tree)
-                |> Maybe.map (viewPanel tree)
-                |> Maybe.withDefault (Html.text "")
-            ]
+        , selected
+            |> Maybe.andThen (\id -> Tree.person id tree)
+            |> Maybe.map (viewPanel tree)
+            |> Maybe.withDefault (Html.text "")
         ]
-    ]
 
 
 summary : Tree -> String

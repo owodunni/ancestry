@@ -39,9 +39,9 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 
 ## Files
 
-- [x] Top bar with Open and Save: open a file by picker, save it back as a
-      download under the same name.
-- [ ] Open a file by drag and drop.
+- [x] Import and Export in the family header: import a file by picker,
+      export it back as a download under the same name.
+- [ ] Import a file by drag and drop.
 - [ ] Save in place with the File System Access API.
 - [ ] GEDCOM 5.5.1 read and write.
 - [ ] GEDCOM 7 and GEDZIP read and write.
