@@ -1,434 +1,133 @@
-/* Card sizes in Chart.sizeOf depend on the line heights here: change both
-   together. */
+@import "tailwindcss";
 
-:root {
-  --paper: #f7f3ea;
-  --card: #fdfbf6;
-  --panel: #efe8da;
-  --ink: #2b2620;
-  --ink-soft: #4f463b;
-  --rule: #d6cab4;
-  --line: #8a7c66;
-  --known: #3b6b4a;
-  --gold: #8a6212;
-  --serif: "EB Garamond", Georgia, serif;
-  --sans: Inter, system-ui, sans-serif;
+@source "./**/*.elm";
+
+/* The theme: every colour and font the page uses. Utilities such as
+   bg-paper, text-ink and font-serif come from these. Change a colour here
+   and it changes everywhere, dark mode included. */
+@theme {
+  --color-paper: #f7f3ea;
+  --color-card: #fdfbf6;
+  --color-card-featured: #fffaf0;
+  --color-panel: #efe8da;
+  --color-ink: #2b2620;
+  --color-ink-soft: #4f463b;
+  --color-rule: #d6cab4;
+  --color-line: #8a7c66;
+  --color-gold: #8a6212;
+  --color-unknown: #9a3f1c;
+  --color-photo: #d9cfbd;
+  --color-photo-figure: #8a7c66;
+
+  /* Each surname keeps one of these wherever it appears. */
+  --color-surname-1: #a0522d;
+  --color-surname-2: #1f6f7a;
+  --color-surname-3: #3d6aa8;
+  --color-surname-4: #2f7a4b;
+  --color-surname-5: #7a3e6e;
+  --color-surname-6: #6b6b1f;
+
+  --font-serif: "EB Garamond", Georgia, serif;
+  --font-sans: Inter, system-ui, sans-serif;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--serif);
-}
-
-button {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-:focus-visible {
-  outline: 3px solid var(--gold);
-  outline-offset: 2px;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* Page */
-
-.app {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-}
-
-.app-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 16px 32px;
-  padding: 24px 32px 16px;
-  border-bottom: 1px solid var(--rule);
-}
-
-h1 {
-  margin: 0;
-  font-size: 36px;
-  font-weight: 600;
-  line-height: 1.1;
-}
-
-.subtitle {
-  margin: 4px 0 0;
-  font-size: 18px;
-  font-style: italic;
-  color: var(--ink-soft);
-}
-
-.highlights {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  font-family: var(--sans);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.chip {
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1.5px solid var(--ink);
-  border-radius: 22px;
-  background: transparent;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.chip[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.status {
-  margin: 0;
-  font-size: 14px;
-  color: var(--ink-soft);
-}
-
-.workspace {
-  display: flex;
-  flex-wrap: wrap;
-  flex: 1;
-  min-height: 0;
-}
-
-.chart-scroll {
-  flex: 999 1 560px;
-  min-width: 0;
-  overflow: auto;
-}
-
-/* Chart */
-
-.chart {
-  position: relative;
-}
-
-.connectors {
-  position: absolute;
-  inset: 0;
-}
-
-.connector {
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 2;
-}
-
-.card {
-  position: absolute;
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  overflow: hidden;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--card);
-  text-align: left;
-  font-size: 14px;
-  line-height: 18px;
-}
-
-.card--featured {
-  border: 2px solid var(--gold);
-  background: #fffaf0;
-}
-
-.card--sparse {
-  padding: 6px 10px;
-  border-color: transparent;
-  background: transparent;
-}
-
-.card.is-selected {
-  box-shadow:
-    0 0 0 3px var(--paper),
-    0 0 0 5px var(--ink);
-}
-
-.is-dimmed {
-  opacity: 0.25;
-}
-
-.card-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-
-.card-text > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card-name {
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 21px;
-}
-
-.card--sparse .card-name {
-  font-size: 16px;
-}
-
-.star {
-  color: var(--gold);
-}
-
-.card-nee,
-.card-detail {
-  color: var(--ink-soft);
-}
-
-.card-nee {
-  font-style: italic;
-}
-
-.card-text > .card-story {
-  display: -webkit-box;
-  margin-top: 4px;
-  font-style: italic;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-.dots {
-  display: flex;
-  gap: 3px;
-  margin-top: 5px;
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--rule);
-}
-
-.dot--known {
-  background: var(--known);
-}
-
-/* A stand-in until people have real photos. */
-.photo {
-  position: relative;
-  flex: none;
-  width: 52px;
-  height: 64px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: #d9cfbd;
-}
-
-.photo::before,
-.photo::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  background: #8a7c66;
-  transform: translateX(-50%);
-}
-
-.photo::before {
-  top: 22%;
-  width: 34%;
-  height: 28%;
-  border-radius: 50%;
-}
-
-.photo::after {
-  bottom: -18%;
-  width: 70%;
-  height: 46%;
-  border-radius: 50% 50% 0 0;
-}
-
-.photo--large {
-  width: 76px;
-  height: 94px;
-}
-
-/* Selected person */
-
-.panel {
-  flex: 1 1 340px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  max-width: 420px;
-  padding: 28px;
-  border-left: 1px solid var(--rule);
-  background: var(--panel);
-  font-family: var(--sans);
-  font-size: 15px;
-}
-
-.panel-head {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-}
-
-.panel h2 {
-  margin: 0 0 4px;
-  font-family: var(--serif);
-  font-size: 28px;
-  line-height: 1.1;
-}
-
-.panel-head p {
-  margin: 2px 0 0;
-  color: var(--ink-soft);
-}
-
-.feature {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--card);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.feature input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--gold);
-}
-
-.hint {
-  margin: -6px 0 0;
-  font-size: 13px;
-  color: var(--ink-soft);
-}
-
-.panel h3 {
-  margin: 8px 0 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  margin: 0;
-}
-
-.facts dt,
-.facts dd {
-  margin: 0;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.facts dt {
-  color: var(--ink-soft);
-}
-
-.facts dd {
-  text-align: right;
-  font-weight: 500;
-}
-
-.facts .is-unknown {
-  color: #9a3f1c;
-}
-
-.story {
-  margin: 4px 0 0;
-  font-family: var(--serif);
-  font-size: 18px;
-  line-height: 1.4;
-}
-
-/* Legend */
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  padding: 14px 32px;
-  border-top: 1px solid var(--rule);
-  font-family: var(--sans);
-  font-size: 13px;
-  color: var(--ink-soft);
-}
-
-.legend p {
-  display: flex;
-  align-items: center;
-  margin: 0;
-}
-
-.legend .dots {
-  margin: 0 6px 0 0;
-}
-
-@media (max-width: 760px) {
-  .highlights,
-  .chips {
-    align-items: flex-start;
-    justify-content: flex-start;
-  }
-
-  .panel {
-    max-width: none;
-    border-left: 0;
-    border-top: 1px solid var(--rule);
+/* Print stays on paper colours. */
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #1d1a16;
+    --color-card: #29251f;
+    --color-card-featured: #312a1d;
+    --color-panel: #24201b;
+    --color-ink: #efe8da;
+    --color-ink-soft: #c2b8a6;
+    --color-rule: #4a4236;
+    --color-line: #8a7c66;
+    --color-gold: #d9a94a;
+    --color-unknown: #e38a63;
+    --color-photo: #4a4236;
+    --color-photo-figure: #8a7c66;
+    --color-surname-1: #e09a72;
+    --color-surname-2: #6cc0cb;
+    --color-surname-3: #8fb2e6;
+    --color-surname-4: #7dc597;
+    --color-surname-5: #d08cc2;
+    --color-surname-6: #c4c46a;
   }
 }
 
-@media print {
-  .highlights,
-  .panel,
-  .legend {
-    display: none;
+@layer base {
+  body {
+    @apply bg-paper font-serif text-ink;
   }
 
-  .chart-scroll {
-    overflow: visible;
+  :focus-visible {
+    @apply outline-3 outline-offset-2 outline-gold;
+  }
+}
+
+/* The chart's cards. Chart.sizeOf works out each card's height from the
+   padding and line heights here: change both together. */
+@layer components {
+  .connector {
+    fill: none;
+    stroke: var(--color-line);
+    stroke-width: 2;
+  }
+
+  .card {
+    @apply absolute flex items-start gap-2.5 overflow-hidden rounded-md border border-rule bg-card px-3 py-2.5 text-left text-sm/[18px];
+  }
+
+  .card--featured {
+    @apply border-2 border-gold bg-card-featured;
+  }
+
+  .card--sparse {
+    @apply border-transparent bg-transparent px-2.5 py-1.5;
+  }
+
+  .card.is-selected {
+    box-shadow:
+      0 0 0 3px var(--color-paper),
+      0 0 0 5px var(--color-ink);
+  }
+
+  .card-line {
+    @apply truncate;
+  }
+
+  .card-name {
+    @apply text-lg/[21px] font-bold;
+  }
+
+  .card--sparse .card-name {
+    @apply text-base/[21px];
+  }
+
+  .card-story {
+    @apply mt-1 line-clamp-3 italic;
+  }
+
+  /* A stand-in until people have real photos. */
+  .photo {
+    @apply relative h-16 w-[52px] flex-none overflow-hidden rounded bg-photo;
+  }
+
+  .photo::before,
+  .photo::after {
+    content: "";
+    @apply absolute left-1/2 -translate-x-1/2 bg-photo-figure;
+  }
+
+  .photo::before {
+    @apply top-[22%] h-[28%] w-[34%] rounded-full;
+  }
+
+  .photo::after {
+    @apply -bottom-[18%] h-[46%] w-[70%] rounded-t-full;
+  }
+
+  .photo--large {
+    @apply h-[94px] w-[76px];
   }
 }

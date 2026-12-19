@@ -1,7 +1,7 @@
 module MainTest exposing (suite)
 
 import Expect
-import Main exposing (Highlight(..), Msg(..))
+import Main exposing (Msg(..))
 import Test exposing (Test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -62,15 +62,6 @@ suite =
                     |> Query.fromHtml
                     |> card "Rose"
                     |> Query.has [ Selector.class "card--featured" ]
-        , Test.test "highlighting a direct line dims everyone else" <|
-            \() ->
-                Main.view (Main.update (ToggleHighlight DirectLine) Main.init)
-                    |> Query.fromHtml
-                    |> Expect.all
-                        [ card "William" >> Query.has [ Selector.class "is-dimmed" ]
-                        , card "Thomas" >> Query.hasNot [ Selector.class "is-dimmed" ]
-                        , Query.find [ Selector.class "status" ] >> Query.has [ Selector.text "Direct ancestors of Lily · 11 people" ]
-                        ]
         , Test.test "lines are drawn as one SVG path per marriage and per child" <|
             \() ->
                 Main.view Main.init
@@ -78,26 +69,52 @@ suite =
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
                     |> Query.findAll [ Selector.tag "path" ]
                     |> Query.count (Expect.equal (5 + 9))
-        , Test.test "highlighting fades the lines to people who are not lit" <|
-            \() ->
-                Main.view (Main.update (ToggleHighlight DirectLine) Main.init)
-                    |> Query.fromHtml
-                    |> Query.findAll [ Selector.tag "path", Selector.class "is-dimmed" ]
-                    -- William, Rose, Peter and Samuel's lines from their parents
-                    |> Query.count (Expect.equal 4)
-        , Test.test "choosing a highlight again turns it off" <|
+        , Test.test "clicking the open person again closes the panel" <|
             \() ->
                 Main.init
-                    |> Main.update (ToggleHighlight (Surname "Okafor"))
-                    |> Main.update (ToggleHighlight (Surname "Okafor"))
-                    |> .highlight
-                    |> Expect.equal Everyone
-        , Test.test "needs research lights only the little known" <|
-            \() ->
-                Main.view (Main.update (ToggleHighlight NeedsResearch) Main.init)
+                    |> Main.update (Select "rose")
+                    |> Main.update (Select "rose")
+                    |> Main.view
                     |> Query.fromHtml
-                    |> Query.findAll [ Selector.class "card", Selector.class "is-dimmed" ]
-                    |> Query.count (Expect.equal 12)
+                    |> Query.hasNot [ Selector.tag "aside" ]
+        , Test.test "clicking someone else while the panel is open shows them instead" <|
+            \() ->
+                Main.init
+                    |> Main.update (Select "rose")
+                    |> Main.update (Select "thomas")
+                    |> .selected
+                    |> Expect.equal (Just "thomas")
+        , Test.test "the panel lists the details but not photo or story" <|
+            \() ->
+                Main.view (Main.update (Select "johan") Main.init)
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "dl" ]
+                    |> Expect.all
+                        [ Query.has [ Selector.text "Birthplace" ]
+                        , Query.hasNot [ Selector.text "Photo" ]
+                        , Query.hasNot [ Selector.text "Story" ]
+                        ]
+        , Test.test "the panel has no what-we-know header or feature hint" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "aside" ]
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.text "What we know" ]
+                        , Query.hasNot [ Selector.text "Featured people get" ]
+                        ]
+        , Test.test "cards carry no fact dots" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.class "dot" ]
+                    |> Query.count (Expect.equal 0)
+        , Test.test "surnames are coloured from the theme" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> card "Lily"
+                    |> Query.has [ Selector.class "text-surname-2" ]
         ]
 
 

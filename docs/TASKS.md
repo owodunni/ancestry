@@ -26,8 +26,9 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 - [x] Importance levels from how much is known (dates, places, occupation,
       marriage, photo, story, sources), plus a "feature" checkbox per person
       (`src/Knowledge.elm`).
-- [x] Highlight a direct line, a surname or people needing research; fade
-      the rest.
+- [x] Theme in Tailwind (`@theme` in `src/style.css`), with dark mode.
+- [ ] Highlight a direct line, a surname or people needing research; fade
+      the rest. Tried and taken out for now; revisit once the chart settles.
 - [ ] Line style for children born outside marriage.
 - [ ] More chart styles: ancestor fan, hourglass, lifetime timeline, lineage
       scroll.

@@ -3,8 +3,6 @@ module Tree exposing
     , Family
     , Person
     , Tree
-    , ancestors
-    , bearersOfSurname
     , familiesOf
     , parentsOf
     , person
@@ -20,7 +18,7 @@ parents are not known simply has no family listing them as a child.
 -}
 
 import Dict exposing (Dict)
-import Set exposing (Set)
+import Set
 
 
 type alias Person =
@@ -77,37 +75,6 @@ parentsOf id tree =
     tree.families
         |> List.filter (\family -> List.member id family.children)
         |> List.concatMap .partners
-
-
-{-| Everyone this person descends from, not counting themselves.
--}
-ancestors : String -> Tree -> Set String
-ancestors id tree =
-    collectAncestors tree (parentsOf id tree) Set.empty
-
-
-collectAncestors : Tree -> List String -> Set String -> Set String
-collectAncestors tree toVisit found =
-    case toVisit of
-        [] ->
-            found
-
-        next :: rest ->
-            if Set.member next found then
-                collectAncestors tree rest found
-
-            else
-                collectAncestors tree (parentsOf next tree ++ rest) (Set.insert next found)
-
-
-{-| Everyone who was born with this surname or took it by marriage.
--}
-bearersOfSurname : String -> Tree -> Set String
-bearersOfSurname name tree =
-    tree.people
-        |> Dict.filter (\_ p -> p.surname == name || p.birthSurname == name)
-        |> Dict.keys
-        |> Set.fromList
 
 
 {-| Every surname in the tree, birth names included, in alphabetical order.

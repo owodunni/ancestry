@@ -1,7 +1,7 @@
 module Knowledge exposing
     ( Fact
     , Level(..)
-    , documentedLevel
+    , details
     , facts
     , knownCount
     , level
@@ -32,11 +32,30 @@ type Level
     | Sparse
 
 
-{-| The facts we look for. Marriage only counts for people who married;
-death year and place count as known for the living.
+{-| Everything we look for: the details, and whether there is a photo
+and a story.
 -}
 facts : Tree -> Person -> List Fact
 facts tree p =
+    details tree p
+        ++ [ Fact "Photo"
+                (if p.hasPhoto then
+                    "Yes"
+
+                 else
+                    "None yet"
+                )
+                p.hasPhoto
+           , Fact "Story" (Maybe.withDefault "None yet" (Maybe.map (always "Written") p.story)) (p.story /= Nothing)
+           ]
+
+
+{-| The written record of a life: dates, places, work, marriage and
+sources. Marriage only counts for people who married; death year and place
+count as known for the living.
+-}
+details : Tree -> Person -> List Fact
+details tree p =
     let
         fromMaybe : String -> Maybe String -> Fact
         fromMaybe label value =
@@ -83,17 +102,7 @@ facts tree p =
     , fromMaybe "Occupation" p.occupation
     ]
         ++ marriage
-        ++ [ Fact "Photo"
-                (if p.hasPhoto then
-                    "Yes"
-
-                 else
-                    "None yet"
-                )
-                p.hasPhoto
-           , fromMaybe "Story" (Maybe.map (always "Written") p.story)
-           , Fact "Sources" (String.fromInt p.sources) (p.sources >= 2)
-           ]
+        ++ [ Fact "Sources" (String.fromInt p.sources) (p.sources >= 2) ]
 
 
 knownCount : List Fact -> Int

@@ -50,23 +50,29 @@ test("selecting someone and featuring them gives them a full card", async ({
   await expect(rose).toContainText("(featured)");
 });
 
-test("highlighting a direct line fades everyone else", async ({ page }) => {
+test("clicking the open person again closes the panel", async ({ page }) => {
   await page.goto("./");
-  const directLine = page.getByRole("button", { name: "Lily’s direct line" });
+  const william = page.getByRole("button", { name: /^William Hartley/ });
+  const panel = page.getByRole("complementary", { name: "Selected person" });
+  await expect(panel).toBeVisible();
+  await expect(panel).not.toContainText("What we know");
+  await expect(panel).not.toContainText("Photo");
 
-  await directLine.click();
+  await william.click();
+  await expect(panel).toBeHidden();
+  await expect(william).toHaveAttribute("aria-pressed", "false");
 
-  await expect(directLine).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    page.getByText("Direct ancestors of Lily · 11 people"),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /^William Hartley/ }),
-  ).toHaveClass(/is-dimmed/);
-  await expect(
-    page.getByRole("button", { name: /^Thomas Hartley/ }),
-  ).not.toHaveClass(/is-dimmed/);
+  await william.click();
+  await expect(panel).toBeVisible();
+});
 
-  await directLine.click();
-  await expect(page.locator(".card.is-dimmed")).toHaveCount(0);
+test("the theme switches to dark colours", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("./");
+  const background = await page
+    .locator("body")
+    .evaluate((body) => getComputedStyle(body).backgroundColor);
+  expect(background).toBe("rgb(29, 26, 22)");
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
 });
