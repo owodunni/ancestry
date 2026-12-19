@@ -14,7 +14,35 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 - [x] Layout: generations in rows, couples side by side, children centred
       under parents (`src/Layout.elm`).
 - [ ] Layout: multiple marriages, pedigree collapse, keeping wide trees
-      compact.
+      compact. Done by the layered layout below, which replaces
+      `Layout.layout` but keeps its output (boxes and connectors).
+
+### Layered layout
+
+A layered (Sugiyama-style) layout that knows about families, so trees of
+20+ generations and linked houses read like a hand-drawn dynasty chart.
+
+- [ ] Family graph: a node for each family as well as each person;
+      partners join at the family node, children hang from it. A person
+      with several marriages sits between their partners.
+- [ ] Layers: generations as now, with an option to place rows by birth
+      year so houses with different generation lengths line up.
+- [ ] Pass-through points: a line that skips generations gets a point in
+      each row it crosses, so it routes around cards instead of through
+      them.
+- [ ] Fewer crossings: order each row by the median position of
+      relatives above and below, sweeping up and down; move couples as one
+      block and keep each house together.
+- [ ] Positions: Brandes–Köpf coordinate assignment, so main lines run
+      straight down and wide trees stay compact.
+- [ ] Row heights: let small cards sit close to large ones instead of
+      every row being as tall as its tallest card.
+- [ ] Line routing: each family's line across at its own height between
+      rows, small hops where lines cross, rounded corners.
+- [ ] Manual adjustments: pin a card, choose which house goes left or
+      right, collapse side branches; saved in the native JSON.
+- [ ] Reference: compare against elkjs's layered layout on a large real
+      GEDCOM to judge the result.
 
 ## Rendering
 
