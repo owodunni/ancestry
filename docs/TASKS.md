@@ -49,7 +49,7 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 - [ ] GEDCOM 7 and GEDZIP read and write.
 - [ ] GEDCOM X (JSON, XML) read and write.
 - [ ] Gramps XML read and write.
-- [x] Native JSON, first cut (`src/TreeFile.elm`).
+- [x] Native JSON, first cut (`src/Format/Json.elm`).
 - [ ] Native JSON with layout and style.
 - [ ] Round-trip tests for every format against real-world sample files.
 

@@ -1,5 +1,6 @@
 module Format.GedcomTest exposing (suite)
 
+import Bytes.Encode
 import Dict
 import Expect
 import Format.Gedcom as Gedcom
@@ -92,4 +93,12 @@ suite =
                 Gedcom.parse "hello"
                     |> Result.toMaybe
                     |> Expect.equal Nothing
+        , Test.test "reads a file's bytes as one character each, ready for ANSEL" <|
+            \() ->
+                [ 0x53, 0x74, 0x72, 0xE8, 0x6F, 0x6D ]
+                    |> List.map Bytes.Encode.unsignedInt8
+                    |> Bytes.Encode.sequence
+                    |> Bytes.Encode.encode
+                    |> Gedcom.latin1
+                    |> Expect.equal "Strèom"
         ]

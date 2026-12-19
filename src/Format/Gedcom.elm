@@ -1,4 +1,4 @@
-module Format.Gedcom exposing (parse)
+module Format.Gedcom exposing (latin1, parse)
 
 {-| Reads a GEDCOM 5.5 file into a `Tree`.
 
@@ -8,6 +8,8 @@ birth or christening, death, occupation, notes, sources) and families
 
 -}
 
+import Bytes exposing (Bytes)
+import Bytes.Decode
 import Dict exposing (Dict)
 import Tree exposing (Death(..), Family, Person, Tree)
 
@@ -77,6 +79,24 @@ parse file =
 
         [] ->
             Err "This is not a GEDCOM file: it does not start with a header."
+
+
+{-| The bytes of a file as text, one character per byte, ready for `parse`.
+-}
+latin1 : Bytes -> String
+latin1 bytes =
+    Bytes.Decode.decode
+        (Bytes.Decode.loop ( Bytes.width bytes, [] )
+            (\( left, chars ) ->
+                if left == 0 then
+                    Bytes.Decode.succeed (Bytes.Decode.Done (String.fromList (List.reverse chars)))
+
+                else
+                    Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, Char.fromCode byte :: chars )) Bytes.Decode.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.withDefault ""
 
 
 parseLine : String -> Maybe Line

@@ -1,6 +1,7 @@
 module MainTest exposing (suite)
 
 import Expect
+import Format.Json as Json
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Main exposing (Model, Msg(..))
@@ -9,7 +10,6 @@ import Test exposing (Test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
-import TreeFile
 
 
 suite : Test
@@ -64,9 +64,17 @@ suite =
             \() ->
                 Main.init
                     |> step (Read "notes.txt" "hello")
-                    |> step (Read "hartley.json" (TreeFile.encode Sample.tree))
+                    |> step (Read "hartley.json" (Json.encode Sample.tree))
                     |> .importError
                     |> Expect.equal Nothing
+        , Test.test "a GEDCOM file opens too" <|
+            \() ->
+                Main.init
+                    |> step (Read "trad.ged" "0 HEAD\n1 FILE trad.ged\n0 @1@ INDI\n1 NAME Ann /Moss/\n0 TRLR")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "h1" ]
+                    |> Query.has [ Selector.text "trad" ]
         , Test.test "the page is titled after the tree" <|
             \() ->
                 Main.view opened
@@ -192,7 +200,7 @@ suite =
 -}
 opened : Model
 opened =
-    step (Read "hartley.json" (TreeFile.encode Sample.tree)) Main.init
+    step (Read "hartley.json" (Json.encode Sample.tree)) Main.init
 
 
 step : Msg -> Model -> Model

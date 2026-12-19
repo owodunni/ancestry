@@ -6,6 +6,8 @@ import Dict
 import File exposing (File)
 import File.Download
 import File.Select
+import Format.Gedcom as Gedcom
+import Format.Json as Json
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -15,7 +17,6 @@ import Layout
 import Set
 import Task
 import Tree exposing (Person, PersonId, Tree)
-import TreeFile
 
 
 main : Program () Model Msg
@@ -39,7 +40,7 @@ type alias Model =
 
 
 {-| A tree imported from a file, kept under the file's name so that exporting
-it writes a file of the same name.
+it writes a file of the same name, as our own JSON.
 -}
 type alias OpenFile =
     { name : String
@@ -75,13 +76,27 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Import ->
-            ( model, File.Select.file [ "application/json", ".json" ] Imported )
+            ( model, File.Select.file [ "application/json", ".json", ".ged" ] Imported )
 
         Imported file ->
-            ( model, Task.perform (Read (File.name file)) (File.toString file) )
+            ( model
+            , Task.perform (Read (File.name file))
+                (if isGedcom (File.name file) then
+                    Task.map Gedcom.latin1 (File.toBytes file)
+
+                 else
+                    File.toString file
+                )
+            )
 
         Read name text ->
-            case TreeFile.decode text of
+            case
+                if isGedcom name then
+                    Gedcom.parse text
+
+                else
+                    Json.decode text
+            of
                 Ok tree ->
                     ( { file = Just { name = name, tree = tree, selected = Nothing }, importError = Nothing }, Cmd.none )
 
@@ -91,7 +106,7 @@ update msg model =
         Export ->
             ( model
             , model.file
-                |> Maybe.map (\file -> File.Download.string file.name "application/json" (TreeFile.encode file.tree))
+                |> Maybe.map (\file -> File.Download.string (jsonName file.name) "application/json" (Json.encode file.tree))
                 |> Maybe.withDefault Cmd.none
             )
 
@@ -116,6 +131,22 @@ update msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+
+isGedcom : String -> Bool
+isGedcom name =
+    String.endsWith ".ged" (String.toLower name)
+
+
+{-| "trad.ged" is exported as "trad.json".
+-}
+jsonName : String -> String
+jsonName name =
+    if isGedcom name then
+        String.dropRight 4 name ++ ".json"
+
+    else
+        name
 
 
 mapFile : (OpenFile -> OpenFile) -> Model -> Model
