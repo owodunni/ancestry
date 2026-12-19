@@ -72,6 +72,82 @@ suite =
                         [ Expect.equal []
                         , \_ -> Dict.size result.boxes |> Expect.equal (Dict.size Sample.tree.people)
                         ]
+        , Test.test "people born later sit lower, even in lines that are not joined" <|
+            \() ->
+                let
+                    tree : Tree
+                    tree =
+                        { name = "Two lines"
+                        , people = Dict.fromList (List.map (\( id, born ) -> ( id, bornIn born id )) [ ( "old", 1700 ), ( "oldChild", 1730 ), ( "new", 1900 ), ( "newChild", 1930 ) ])
+                        , families =
+                            [ { partners = [ "old" ], married = Nothing, children = [ "oldChild" ] }
+                            , { partners = [ "new" ], married = Nothing, children = [ "newChild" ] }
+                            ]
+                        }
+                in
+                Layout.generations tree
+                    |> (\gens -> Maybe.map2 (<) (Dict.get "oldChild" gens) (Dict.get "new" gens))
+                    |> Expect.equal (Just True)
+        , Test.test "a family not joined to the rest sits below it" <|
+            \() ->
+                let
+                    tree : Tree
+                    tree =
+                        { name = "Hartleys and a stranger"
+                        , people = Dict.insert "stranger" (bornIn 1900 "stranger") Sample.tree.people
+                        , families = Sample.tree.families
+                        }
+
+                    result : Layout
+                    result =
+                        Layout.layout (Chart.sizeOf tree) tree
+                in
+                Maybe.map2 (\stranger lowestHartley -> stranger.y > lowestHartley)
+                    (Dict.get "stranger" result.boxes)
+                    (Dict.remove "stranger" result.boxes |> Dict.values |> List.map (\b -> b.y + b.height) |> List.maximum)
+                    |> Expect.equal (Just True)
+        , Test.test "siblings sit together, with only their partners between them" <|
+            \() ->
+                let
+                    boxes : Dict String Box
+                    boxes =
+                        sampleBoxes ()
+
+                    between : String -> String -> List String
+                    between a b =
+                        Maybe.map2
+                            (\boxA boxB ->
+                                boxes
+                                    |> Dict.filter (\_ box -> box.y == boxA.y && box.x > min boxA.x boxB.x && box.x < max boxA.x boxB.x)
+                                    |> Dict.keys
+                            )
+                            (Dict.get a boxes)
+                            (Dict.get b boxes)
+                            |> Maybe.withDefault []
+                in
+                [ between "william" "albert", between "samuel" "grace" ]
+                    |> Expect.equal [ [ "rose" ], [] ]
+        , Test.test "an only child sits centred under their parents" <|
+            \() ->
+                let
+                    boxes : Dict String Box
+                    boxes =
+                        sampleBoxes ()
+
+                    centre : String -> Float
+                    centre id =
+                        Dict.get id boxes |> Maybe.map (\b -> b.x + b.width / 2) |> Maybe.withDefault 0
+
+                    rightOf : String -> Float
+                    rightOf id =
+                        Dict.get id boxes |> Maybe.map (\b -> b.x + b.width) |> Maybe.withDefault 0
+
+                    leftOf : String -> Float
+                    leftOf id =
+                        Dict.get id boxes |> Maybe.map .x |> Maybe.withDefault 0
+                in
+                centre "lily"
+                    |> Expect.within (Expect.Absolute 1) ((rightOf "grace" + leftOf "david") / 2)
         , Test.test "parents that list each other as children still finish" <|
             \() ->
                 Layout.generations loop
@@ -97,6 +173,23 @@ pairIfOverlapping ( a, boxA ) ( b, boxB ) =
 
     else
         Nothing
+
+
+bornIn : Int -> String -> Person
+bornIn year id =
+    { id = id
+    , given = id
+    , surname = "Line"
+    , birthSurname = "Line"
+    , born = Just year
+    , birthPlace = Nothing
+    , death = Living
+    , occupation = Nothing
+    , photoUrl = Nothing
+    , story = Nothing
+    , sources = 0
+    , featured = False
+    }
 
 
 loop : Tree

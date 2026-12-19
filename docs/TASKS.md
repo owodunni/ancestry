@@ -13,6 +13,9 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
       (`tests/Sample.elm`, and `e2e/fixtures/hartley.json` as a file).
 - [x] Layout: generations in rows, couples side by side, children centred
       under parents (`src/Layout.elm`).
+- [x] Layout for big trees (`trad.ged`, 1052 people): rows by birth year,
+      separate families apart, rows reordered so families sit together,
+      least-squares placement; era bands labelled "born c. 1760".
 - [ ] Layout: multiple marriages, pedigree collapse, keeping wide trees
       compact. Done by the layered layout below, which replaces
       `Layout.layout` but keeps its output (boxes and connectors).
@@ -48,7 +51,9 @@ A layered (Sugiyama-style) layout that knows about families, so trees of
 
 - [x] Person card: photo, name, née, dates, places, occupation, story.
 - [x] Connectors for marriages and descent, drawn in SVG.
-- [ ] Pan and zoom; focus on a person; choose ancestors, descendants or both.
+- [x] Zoom: buttons, Ctrl+wheel and pinch around the pointer, Fit; cards
+      show less the further out (names, then blocks in family colours).
+- [ ] Focus on a person; choose ancestors, descendants or both.
 - [ ] Visual style: palette, typography, ornaments, optional family shields
       (CK3-inspired, original art).
 - [x] Importance levels from how much is known (dates, places, occupation,

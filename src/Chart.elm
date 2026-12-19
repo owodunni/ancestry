@@ -1,16 +1,16 @@
-module Chart exposing (Config, lifespan, sizeOf, view)
+module Chart exposing (Config, Detail(..), detailAt, lifespan, sizeOf, view)
 
 {-| Draws a laid-out tree. Each person is a card: a box on the chart with
 their name and dates, plus more lines the more we know about them. Lines
 between the cards join partners and lead down to their children.
 -}
 
-import Dict
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Knowledge exposing (Level(..))
-import Layout exposing (Box, Layout, Segment, Size)
+import Layout exposing (Band, Box, Layout, Segment, Size)
 import Svg
 import Svg.Attributes as SvgAttr
 import Tree exposing (Death(..), Person, PersonId, Tree)
@@ -25,7 +25,32 @@ type alias Config msg =
     , layout : Layout
     , selected : Maybe PersonId
     , onSelect : PersonId -> msg
+
+    -- How large the chart is drawn: 1 is full size.
+    , zoom : Float
     }
+
+
+{-| How much each card shows at a zoom: everything close up, names and
+dates further out, and from far away only the shape of the family, each
+card a block in the colour of the family it was born into.
+-}
+type Detail
+    = Close
+    | Names
+    | Shape
+
+
+detailAt : Float -> Detail
+detailAt zoom =
+    if zoom >= 0.6 then
+        Close
+
+    else if zoom >= 0.25 then
+        Names
+
+    else
+        Shape
 
 
 {-| The lines on one person's card. Which of them are filled in depends on
@@ -48,20 +73,54 @@ type alias CardContent =
 
 view : Config msg -> Html msg
 view config =
+    let
+        styles : Dict String ( String, String )
+        styles =
+            surnameClasses config.tree
+    in
     Html.div
-        [ Attr.class "relative"
-        , Attr.style "width" (px config.layout.width)
-        , Attr.style "height" (px config.layout.height)
+        [ Attr.class ("chart relative chart--" ++ detailName (detailAt config.zoom))
+
+        -- One style attribute, because Attr.style cannot set custom
+        -- properties such as --zoom.
+        , Attr.attribute "style"
+            ("width:" ++ px config.layout.width ++ ";height:" ++ px config.layout.height ++ ";--zoom:" ++ String.fromFloat config.zoom)
         ]
-        (viewConnectors config.layout
+        (viewBands config.layout.bands
+            :: viewConnectors config.layout
             :: (config.tree.people
                     |> Dict.values
                     |> List.filterMap
                         (\p ->
                             Dict.get p.id config.layout.boxes
-                                |> Maybe.map (viewCard config p)
+                                |> Maybe.map (viewCard config styles p)
                         )
                )
+        )
+
+
+{-| A stripe behind each row, labelled with when its people were born, so
+the chart reads as a timeline at any zoom.
+-}
+viewBands : List Band -> Html msg
+viewBands bands =
+    Html.div [ Attr.class "bands", Attr.attribute "aria-hidden" "true" ]
+        (List.map
+            (\band ->
+                Html.div
+                    [ Attr.class "band"
+                    , Attr.style "top" (px band.top)
+                    , Attr.style "height" (px band.height)
+                    ]
+                    [ case band.born of
+                        Just year ->
+                            Html.span [ Attr.class "band-label" ] [ Html.text ("born c. " ++ String.fromInt (year // 10 * 10)) ]
+
+                        Nothing ->
+                            Html.text ""
+                    ]
+            )
+            bands
         )
 
 
@@ -89,8 +148,8 @@ viewConnectors layout =
         )
 
 
-viewCard : Config msg -> Person -> Box -> Html msg
-viewCard config p box =
+viewCard : Config msg -> Dict String ( String, String ) -> Person -> Box -> Html msg
+viewCard config surnameStyles p box =
     let
         shown : CardContent
         shown =
@@ -110,7 +169,7 @@ viewCard config p box =
 
         surname : String -> Html msg
         surname name =
-            Html.span [ Attr.class (surnameClass config.tree name) ] [ Html.text name ]
+            Html.span [ Attr.class (Dict.get name surnameStyles |> Maybe.map Tuple.first |> Maybe.withDefault "") ] [ Html.text name ]
 
         star : List (Html msg)
         star =
@@ -129,6 +188,7 @@ viewCard config p box =
         , Attr.classList
             [ ( "card", True )
             , ( "card--" ++ levelName shown.level, True )
+            , ( Dict.get p.birthSurname surnameStyles |> Maybe.map Tuple.second |> Maybe.withDefault "", True )
             , ( "is-selected", selected )
             ]
         , ariaPressed selected
@@ -136,22 +196,25 @@ viewCard config p box =
         , Attr.style "top" (px box.y)
         , Attr.style "width" (px box.width)
         , Attr.style "height" (px box.height)
+        , Attr.title (p.given ++ " " ++ p.surname ++ ", " ++ lifespan p)
         , Events.onClick (config.onSelect p.id)
         ]
         ((case shown.photoUrl of
             Just url ->
-                [ Html.img [ Attr.class "photo", Attr.src url, Attr.alt "" ] [] ]
+                [ Html.img [ Attr.class "photo card-detail", Attr.src url, Attr.alt "" ] [] ]
 
             Nothing ->
                 []
          )
             ++ [ Html.span [ Attr.class "flex min-w-0 flex-1 flex-col" ]
-                    (Html.span [ Attr.class "card-line card-name" ] (Html.text (p.given ++ " ") :: surname p.surname :: star)
-                        :: optional (\name -> Html.span [ Attr.class "card-line text-ink-soft italic" ] [ Html.text "née ", surname name ]) shown.nee
-                        ++ [ line "" (lifespan p) ]
-                        ++ optional (line "text-ink-soft") shown.places
-                        ++ optional (line "text-ink-soft") shown.occupation
-                        ++ optional (\story -> Html.span [ Attr.class "card-story" ] [ Html.text story ]) shown.story
+                    (Html.span [ Attr.class "card-line card-short", Attr.attribute "aria-hidden" "true" ]
+                        [ Html.text (List.head (String.words p.given) |> Maybe.map (\first -> first ++ " ") |> Maybe.withDefault ""), surname p.surname ]
+                        :: Html.span [ Attr.class "card-line card-name" ] (Html.text (p.given ++ " ") :: surname p.surname :: star)
+                        :: optional (\name -> Html.span [ Attr.class "card-line card-detail text-ink-soft italic" ] [ Html.text "née ", surname name ]) shown.nee
+                        ++ [ line "card-dates" (lifespan p) ]
+                        ++ optional (line "card-detail text-ink-soft") shown.places
+                        ++ optional (line "card-detail text-ink-soft") shown.occupation
+                        ++ optional (\story -> Html.span [ Attr.class "card-story card-detail" ] [ Html.text story ]) shown.story
                     )
                ]
         )
@@ -294,29 +357,40 @@ cardContent tree p =
     }
 
 
-{-| Each surname keeps one colour wherever it appears. The colours are
-text-surname-1 to text-surname-6 in the theme in style.css.
+{-| Each surname keeps one colour wherever it appears: a class for its text,
+text-surname-1 to text-surname-6 from the theme in style.css, and one,
+house-1 to house-6, for the cards of those born with it.
 -}
-surnameClass : Tree -> String -> String
-surnameClass tree name =
+surnameClasses : Tree -> Dict String ( String, String )
+surnameClasses tree =
     let
-        classes : List String
+        -- Written out in full so that Tailwind finds them.
+        classes : List ( String, String )
         classes =
-            [ "text-surname-1", "text-surname-2", "text-surname-3", "text-surname-4", "text-surname-5", "text-surname-6" ]
-
-        index : Int
-        index =
-            Tree.surnames tree
-                |> List.indexedMap Tuple.pair
-                |> List.filter (\( _, s ) -> s == name)
-                |> List.head
-                |> Maybe.map Tuple.first
-                |> Maybe.withDefault 0
+            [ ( "text-surname-1", "house-1" )
+            , ( "text-surname-2", "house-2" )
+            , ( "text-surname-3", "house-3" )
+            , ( "text-surname-4", "house-4" )
+            , ( "text-surname-5", "house-5" )
+            , ( "text-surname-6", "house-6" )
+            ]
     in
-    classes
-        |> List.drop (modBy (List.length classes) index)
-        |> List.head
-        |> Maybe.withDefault ""
+    Tree.surnames tree
+        |> List.indexedMap (\index name -> ( name, List.drop (modBy 6 index) classes |> List.head |> Maybe.withDefault ( "", "" ) ))
+        |> Dict.fromList
+
+
+detailName : Detail -> String
+detailName detail =
+    case detail of
+        Close ->
+            "close"
+
+        Names ->
+            "names"
+
+        Shape ->
+            "shape"
 
 
 levelName : Level -> String

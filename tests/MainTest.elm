@@ -1,5 +1,6 @@
 module MainTest exposing (suite)
 
+import Dict
 import Expect
 import Format.Json as Json
 import Html.Attributes as Attr
@@ -193,7 +194,101 @@ suite =
                     |> Query.fromHtml
                     |> card "Lily"
                     |> Query.has [ Selector.class "text-surname-2" ]
+        , Test.test "featuring someone changes their card at once, then makes room for it" <|
+            \() ->
+                let
+                    roseWidth : Model -> Maybe Float
+                    roseWidth =
+                        .file >> Maybe.andThen (\file -> Dict.get "rose" file.layout.boxes) >> Maybe.map .width
+
+                    featured : Model
+                    featured =
+                        step (SetFeatured "rose" True) opened
+                in
+                [ roseWidth opened, roseWidth featured, roseWidth (step Relayout featured) ]
+                    |> Expect.equal [ Just 168, Just 168, Just 250 ]
+        , Test.test "a tree opens at full size, then zooms to fit" <|
+            \() ->
+                Main.update (Read "hartley.json" (Json.encode Sample.tree)) Main.init
+                    |> Tuple.first
+                    |> zoomOf
+                    |> Expect.equal (Just 1)
+        , Test.test "zooming around a point keeps that point where it was" <|
+            \() ->
+                opened
+                    |> step (ZoomAround 2 { scrollX = 100, scrollY = 50, x = 200, y = 100 })
+                    |> .file
+                    |> Maybe.map (\file -> ( file.zoom, file.scrollTo |> Maybe.map (\s -> ( s.x, s.y )) ))
+                    |> Expect.equal (Just ( 2, Just ( 400, 200 ) ))
+        , Test.test "zooming again before scrolling carries on from where the last zoom was going" <|
+            \() ->
+                opened
+                    |> step (ZoomAround 0.5 { scrollX = 400, scrollY = 400, x = 100, y = 100 })
+                    |> step (ZoomAround 0.5 { scrollX = 400, scrollY = 400, x = 100, y = 100 })
+                    |> .file
+                    |> Maybe.andThen .scrollTo
+                    |> Maybe.map (\s -> ( s.x, s.y ))
+                    |> Expect.equal (Just ( 25, 25 ))
+        , Test.test "zoom stops at its smallest and largest" <|
+            \() ->
+                [ opened |> step (ZoomAround 100 anchor) |> zoomOf
+                , opened |> step (ZoomAround 0.0001 anchor) |> zoomOf
+                ]
+                    |> Expect.equal [ Just 2, Just 0.03 ]
+        , Test.test "the zoom buttons show the zoom" <|
+            \() ->
+                Main.view (step (ZoomAround 0.5 anchor) opened)
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "output" ]
+                    |> Query.has [ Selector.text "50%" ]
+        , Test.test "zoom out asks to zoom by a step" <|
+            \() ->
+                Main.view opened
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Zoom out") ]
+                    |> Event.simulate Event.click
+                    |> Event.expect (ZoomBy (1 / 1.5))
+        , Test.test "pinching zooms, but the wheel alone scrolls" <|
+            \() ->
+                let
+                    wheel : Bool -> Encode.Value
+                    wheel ctrl =
+                        Encode.object
+                            [ ( "ctrlKey", Encode.bool ctrl )
+                            , ( "deltaY", Encode.float 0 )
+                            , ( "clientX", Encode.float 300 )
+                            , ( "clientY", Encode.float 200 )
+                            , ( "currentTarget"
+                              , Encode.object
+                                    [ ( "scrollLeft", Encode.float 10 )
+                                    , ( "scrollTop", Encode.float 20 )
+                                    , ( "offsetLeft", Encode.float 0 )
+                                    , ( "offsetTop", Encode.float 0 )
+                                    , ( "offsetParent", Encode.object [ ( "offsetLeft", Encode.float 0 ), ( "offsetTop", Encode.float 100 ) ] )
+                                    ]
+                              )
+                            ]
+
+                    chart : Query.Single Msg
+                    chart =
+                        Main.view opened |> Query.fromHtml |> Query.find [ Selector.id "chart" ]
+                in
+                Expect.all
+                    [ \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel True)) |> Event.expect (ZoomAround 1 { scrollX = 10, scrollY = 20, x = 300, y = 100 })
+                    , \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel False)) |> Event.toResult |> Expect.err
+                    ]
+                    ()
         ]
+
+
+anchor : Main.Anchor
+anchor =
+    { scrollX = 0, scrollY = 0, x = 0, y = 0 }
+
+
+zoomOf : Model -> Maybe Float
+zoomOf =
+    .file >> Maybe.map .zoom
 
 
 {-| The sample tree, as if opened from a file.

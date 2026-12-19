@@ -5,7 +5,6 @@ module Tree exposing
     , PersonId
     , Tree
     , familiesOf
-    , parentsOf
     , person
     , setFeatured
     , surnames
@@ -74,13 +73,6 @@ person id tree =
 familiesOf : PersonId -> Tree -> List Family
 familiesOf id tree =
     List.filter (\family -> List.member id family.partners) tree.families
-
-
-parentsOf : PersonId -> Tree -> List PersonId
-parentsOf id tree =
-    tree.families
-        |> List.filter (\family -> List.member id family.children)
-        |> List.concatMap .partners
 
 
 {-| Every surname in the tree, birth names included, in alphabetical order.
