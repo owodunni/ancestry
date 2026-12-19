@@ -53,12 +53,12 @@ suite =
                             >> Query.has [ Selector.text "notes.txt: This is not a family tree file." ]
                         , Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "The Hartley family" ]
                         ]
-        , Test.test "opening a good file clears the last problem" <|
+        , Test.test "importing a good file clears the last import error" <|
             \() ->
                 Main.init
                     |> step (Read "notes.txt" "hello")
                     |> step (Read "hartley.json" (TreeFile.encode Sample.tree))
-                    |> .problem
+                    |> .importError
                     |> Expect.equal Nothing
         , Test.test "the page is titled after the tree" <|
             \() ->

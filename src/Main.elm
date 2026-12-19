@@ -33,14 +33,12 @@ main =
 
 type alias Model =
     { file : Maybe OpenFile
-
-    -- Why the last file could not be opened, if it could not.
-    , problem : Maybe String
+    , importError : Maybe String
     }
 
 
-{-| A tree read from a file, kept under the file's name so that saving it
-writes back a file of the same name.
+{-| A tree imported from a file, kept under the file's name so that exporting
+it writes a file of the same name.
 -}
 type alias OpenFile =
     { name : String
@@ -54,7 +52,7 @@ type alias OpenFile =
 init : Model
 init =
     { file = Nothing
-    , problem = Nothing
+    , importError = Nothing
     }
 
 
@@ -83,10 +81,10 @@ update msg model =
         Read name text ->
             case TreeFile.decode text of
                 Ok tree ->
-                    ( { file = Just { name = name, tree = tree, selected = Nothing }, problem = Nothing }, Cmd.none )
+                    ( { file = Just { name = name, tree = tree, selected = Nothing }, importError = Nothing }, Cmd.none )
 
-                Err problem ->
-                    ( { model | problem = Just (name ++ ": " ++ problem) }, Cmd.none )
+                Err error ->
+                    ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
 
         Export ->
             ( model
@@ -155,9 +153,9 @@ viewHeader model =
         [ Html.div [ Attr.class "mr-auto" ]
             [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ] [ Html.text title ]
             , Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text subtitle ]
-            , case model.problem of
-                Just problem ->
-                    Html.p [ Attr.class "mt-2 font-sans text-[15px] text-unknown", Attr.attribute "role" "alert" ] [ Html.text problem ]
+            , case model.importError of
+                Just error ->
+                    Html.p [ Attr.class "mt-2 font-sans text-[15px] text-unknown", Attr.attribute "role" "alert" ] [ Html.text error ]
 
                 Nothing ->
                     Html.text ""
