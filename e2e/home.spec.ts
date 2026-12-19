@@ -16,16 +16,16 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-async function openFile(
+async function importFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Open…" }).click();
+  await page.getByRole("button", { name: "Import…" }).click();
   await (await chooser).setFiles(file);
 }
 
-test("starts with nothing open and nothing to save", async ({ page }) => {
+test("starts with nothing open and nothing to export", async ({ page }) => {
   const errors = collectErrors(page);
 
   await page.goto("./");
@@ -35,19 +35,19 @@ test("starts with nothing open and nothing to save", async ({ page }) => {
     "No family tree open",
   );
   await expect(page.locator(".card")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Export" })).toBeDisabled();
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
   expect(errors).toEqual([]);
 });
 
-test("opens a family from a file without errors or accessibility problems", async ({
+test("imports a family from a file without errors or accessibility problems", async ({
   page,
 }) => {
   const errors = collectErrors(page);
 
   await page.goto("./");
-  await openFile(page, hartley);
+  await importFile(page, hartley);
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "The Hartley family",
@@ -67,7 +67,7 @@ test("selecting someone and featuring them gives them a full card", async ({
   page,
 }) => {
   await page.goto("./");
-  await openFile(page, hartley);
+  await importFile(page, hartley);
   const rose = page.getByRole("button", { name: /^Rose Hartley/ });
   await expect(rose).toHaveClass(/card--sparse/);
 
@@ -83,7 +83,7 @@ test("selecting someone and featuring them gives them a full card", async ({
 
 test("clicking the open person again closes the panel", async ({ page }) => {
   await page.goto("./");
-  await openFile(page, hartley);
+  await importFile(page, hartley);
   const william = page.getByRole("button", { name: /^William Hartley/ });
   const panel = page.getByRole("complementary", { name: "Selected person" });
   await expect(panel).toBeHidden();
@@ -98,16 +98,16 @@ test("clicking the open person again closes the panel", async ({ page }) => {
   await expect(william).toHaveAttribute("aria-pressed", "false");
 });
 
-test("saves the tree, with changes, to a file of the same name", async ({
+test("exports the tree, with changes, to a file of the same name", async ({
   page,
 }) => {
   await page.goto("./");
-  await openFile(page, hartley);
+  await importFile(page, hartley);
   await page.getByRole("button", { name: /^Rose Hartley/ }).click();
   await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
 
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Export" }).click();
   const saved = await download;
 
   expect(saved.suggestedFilename()).toBe("hartley.json");
@@ -127,7 +127,7 @@ test("saves the tree, with changes, to a file of the same name", async ({
 
 test("a file that is not a tree says why", async ({ page }) => {
   await page.goto("./");
-  await openFile(page, {
+  await importFile(page, {
     name: "notes.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("hello"),
@@ -144,7 +144,7 @@ test("a file that is not a tree says why", async ({ page }) => {
 test("the theme switches to dark colours", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("./");
-  await openFile(page, hartley);
+  await importFile(page, hartley);
   const background = await page
     .locator("body")
     .evaluate((body) => getComputedStyle(body).backgroundColor);
