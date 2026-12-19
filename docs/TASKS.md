@@ -41,7 +41,7 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 
 - [x] Import and Export in the family header: import a file by picker,
       export it back as a download under the same name.
-- [ ] Import a file by drag and drop.
+- [x] Import a file by drag and drop.
 - [ ] Welcome screen when no tree is open: its own layout in place of the
       empty family header, with instructions on getting started.
 - [ ] Save in place with the File System Access API.

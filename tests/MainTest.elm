@@ -2,6 +2,7 @@ module MainTest exposing (suite)
 
 import Expect
 import Html.Attributes as Attr
+import Json.Encode as Encode
 import Main exposing (Model, Msg(..))
 import Sample
 import Test exposing (Test)
@@ -37,6 +38,12 @@ suite =
                     |> button "Export"
                     |> Event.simulate Event.click
                     |> Event.expect Export
+        , Test.test "the page accepts files dragged onto it" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> Event.simulate (Event.custom "dragover" (Encode.object []))
+                    |> Event.expectPreventDefault
         , Test.test "a tree opens with nobody selected" <|
             \() ->
                 Main.view opened

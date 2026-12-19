@@ -125,6 +125,26 @@ test("exports the tree, with changes, to a file of the same name", async ({
   );
 });
 
+test("imports a family from a file dropped on the page", async ({ page }) => {
+  await page.goto("./");
+  const text = await readFile(hartley, "utf8");
+  const dataTransfer = await page.evaluateHandle((json) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File([json], "hartley.json", { type: "application/json" }),
+    );
+    return transfer;
+  }, text);
+
+  await page.locator("main").dispatchEvent("dragover", { dataTransfer });
+  await page.locator("main").dispatchEvent("drop", { dataTransfer });
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The Hartley family",
+  );
+  await expect(page.locator(".card")).toHaveCount(15);
+});
+
 test("a file that is not a tree says why", async ({ page }) => {
   await page.goto("./");
   await importFile(page, {
