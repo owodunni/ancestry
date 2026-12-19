@@ -1,8 +1,8 @@
-module GedcomTest exposing (suite)
+module Format.GedcomTest exposing (suite)
 
 import Dict
 import Expect
-import Gedcom
+import Format.Gedcom as Gedcom
 import Test exposing (Test)
 import Tree exposing (Death(..))
 
