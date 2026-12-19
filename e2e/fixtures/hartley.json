@@ -1,0 +1,248 @@
+{
+  "format": "ancestry",
+  "version": 1,
+  "name": "The Hartley family",
+  "people": [
+    {
+      "id": "albert",
+      "given": "Albert",
+      "surname": "Hartley",
+      "birthSurname": "Hartley",
+      "born": 1894,
+      "birthPlace": "Leeds",
+      "death": {
+        "year": 1968,
+        "place": "Hull"
+      },
+      "occupation": "Dock labourer",
+      "sources": 3,
+      "featured": false
+    },
+    {
+      "id": "david",
+      "given": "David",
+      "surname": "Chen",
+      "birthSurname": "Chen",
+      "born": 1950,
+      "birthPlace": "Hong Kong",
+      "living": true,
+      "sources": 1,
+      "featured": false
+    },
+    {
+      "id": "ellen",
+      "given": "Ellen",
+      "surname": "Hartley",
+      "birthSurname": "Byrne",
+      "born": 1866,
+      "birthPlace": "Cork",
+      "death": {
+        "year": 1940,
+        "place": "Leeds"
+      },
+      "sources": 3,
+      "featured": false
+    },
+    {
+      "id": "grace",
+      "given": "Grace",
+      "surname": "Chen",
+      "birthSurname": "Okafor",
+      "born": 1952,
+      "birthPlace": "London",
+      "living": true,
+      "occupation": "Librarian",
+      "photoUrl": "data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2052%2064'>%20<rect%20width='52'%20height='64'%20fill='%23d9cfbd'/>%20<circle%20cx='26'%20cy='23'%20r='9'%20fill='%238a7c66'/>%20<path%20d='M8%2064c0-13%208-21%2018-21s18%208%2018%2021z'%20fill='%238a7c66'/>%20</svg>",
+      "sources": 2,
+      "featured": false
+    },
+    {
+      "id": "ingrid",
+      "given": "Ingrid",
+      "surname": "Hartley",
+      "birthSurname": "Lindqvist",
+      "born": 1899,
+      "birthPlace": "Hull",
+      "death": {
+        "year": 1987,
+        "place": "Hull"
+      },
+      "occupation": "Seamstress",
+      "photoUrl": "data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2052%2064'>%20<rect%20width='52'%20height='64'%20fill='%23d9cfbd'/>%20<circle%20cx='26'%20cy='23'%20r='9'%20fill='%238a7c66'/>%20<path%20d='M8%2064c0-13%208-21%2018-21s18%208%2018%2021z'%20fill='%238a7c66'/>%20</svg>",
+      "sources": 4,
+      "featured": false
+    },
+    {
+      "id": "johan",
+      "given": "Johan",
+      "surname": "Lindqvist",
+      "birthSurname": "Lindqvist",
+      "born": 1870,
+      "birthPlace": "Gothenburg",
+      "death": {
+        "year": 1944,
+        "place": "Hull"
+      },
+      "occupation": "Ship’s carpenter",
+      "photoUrl": "data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2052%2064'>%20<rect%20width='52'%20height='64'%20fill='%23d9cfbd'/>%20<circle%20cx='26'%20cy='23'%20r='9'%20fill='%238a7c66'/>%20<path%20d='M8%2064c0-13%208-21%2018-21s18%208%2018%2021z'%20fill='%238a7c66'/>%20</svg>",
+      "story": "Sailed from Gothenburg to Hull in 1896 as a ship’s carpenter and stayed.",
+      "sources": 5,
+      "featured": false
+    },
+    {
+      "id": "lily",
+      "given": "Lily",
+      "surname": "Chen",
+      "birthSurname": "Chen",
+      "born": 1984,
+      "birthPlace": "London",
+      "living": true,
+      "occupation": "Architect",
+      "photoUrl": "data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2052%2064'>%20<rect%20width='52'%20height='64'%20fill='%23d9cfbd'/>%20<circle%20cx='26'%20cy='23'%20r='9'%20fill='%238a7c66'/>%20<path%20d='M8%2064c0-13%208-21%2018-21s18%208%2018%2021z'%20fill='%238a7c66'/>%20</svg>",
+      "story": "Started this tree in 2024 from her grandmother’s photo albums.",
+      "sources": 2,
+      "featured": true
+    },
+    {
+      "id": "margaret",
+      "given": "Margaret",
+      "surname": "Okafor",
+      "birthSurname": "Hartley",
+      "born": 1925,
+      "birthPlace": "Hull",
+      "death": {
+        "year": 2011,
+        "place": "London"
+      },
+      "occupation": "Nurse",
+      "photoUrl": "data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2052%2064'>%20<rect%20width='52'%20height='64'%20fill='%23d9cfbd'/>%20<circle%20cx='26'%20cy='23'%20r='9'%20fill='%238a7c66'/>%20<path%20d='M8%2064c0-13%208-21%2018-21s18%208%2018%2021z'%20fill='%238a7c66'/>%20</svg>",
+      "story": "Trained as a nurse in London, where she met Raymond.",
+      "sources": 5,
+      "featured": false
+    },
+    {
+      "id": "maria",
+      "given": "Maria",
+      "surname": "Lindqvist",
+      "birthSurname": "Svensson",
+      "death": {
+        "year": 1921,
+        "place": "Hull"
+      },
+      "sources": 1,
+      "featured": false
+    },
+    {
+      "id": "peter",
+      "given": "Peter",
+      "surname": "Hartley",
+      "birthSurname": "Hartley",
+      "born": 1928,
+      "birthPlace": "Hull",
+      "death": {
+        "year": 1930
+      },
+      "sources": 1,
+      "featured": false
+    },
+    {
+      "id": "raymond",
+      "given": "Raymond",
+      "surname": "Okafor",
+      "birthSurname": "Okafor",
+      "born": 1922,
+      "birthPlace": "Lagos",
+      "death": {
+        "year": 1999,
+        "place": "London"
+      },
+      "occupation": "Engineer",
+      "photoUrl": "data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2052%2064'>%20<rect%20width='52'%20height='64'%20fill='%23d9cfbd'/>%20<circle%20cx='26'%20cy='23'%20r='9'%20fill='%238a7c66'/>%20<path%20d='M8%2064c0-13%208-21%2018-21s18%208%2018%2021z'%20fill='%238a7c66'/>%20</svg>",
+      "sources": 3,
+      "featured": false
+    },
+    {
+      "id": "rose",
+      "given": "Rose",
+      "surname": "Hartley",
+      "birthSurname": "Hartley",
+      "born": 1897,
+      "birthPlace": "Leeds",
+      "death": {},
+      "sources": 1,
+      "featured": false
+    },
+    {
+      "id": "samuel",
+      "given": "Samuel",
+      "surname": "Okafor",
+      "birthSurname": "Okafor",
+      "born": 1955,
+      "birthPlace": "London",
+      "death": {
+        "year": 2019,
+        "place": "Leeds"
+      },
+      "sources": 2,
+      "featured": false
+    },
+    {
+      "id": "thomas",
+      "given": "Thomas",
+      "surname": "Hartley",
+      "birthSurname": "Hartley",
+      "born": 1862,
+      "birthPlace": "Leeds",
+      "death": {
+        "year": 1931,
+        "place": "Leeds"
+      },
+      "occupation": "Wool comber",
+      "sources": 4,
+      "featured": false
+    },
+    {
+      "id": "william",
+      "given": "William",
+      "surname": "Hartley",
+      "birthSurname": "Hartley",
+      "born": 1891,
+      "birthPlace": "Leeds",
+      "death": {
+        "year": 1917,
+        "place": "Passchendaele"
+      },
+      "occupation": "Soldier",
+      "photoUrl": "data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2052%2064'>%20<rect%20width='52'%20height='64'%20fill='%23d9cfbd'/>%20<circle%20cx='26'%20cy='23'%20r='9'%20fill='%238a7c66'/>%20<path%20d='M8%2064c0-13%208-21%2018-21s18%208%2018%2021z'%20fill='%238a7c66'/>%20</svg>",
+      "story": "Killed at Passchendaele, aged 26. His letters home survive.",
+      "sources": 6,
+      "featured": true
+    }
+  ],
+  "families": [
+    {
+      "partners": ["thomas", "ellen"],
+      "married": 1889,
+      "children": ["william", "albert", "rose"]
+    },
+    {
+      "partners": ["johan", "maria"],
+      "children": ["ingrid"]
+    },
+    {
+      "partners": ["albert", "ingrid"],
+      "married": 1922,
+      "children": ["margaret", "peter"]
+    },
+    {
+      "partners": ["margaret", "raymond"],
+      "married": 1950,
+      "children": ["grace", "samuel"]
+    },
+    {
+      "partners": ["grace", "david"],
+      "married": 1981,
+      "children": ["lily"]
+    }
+  ]
+}

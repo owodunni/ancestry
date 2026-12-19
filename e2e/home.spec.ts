@@ -1,5 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+const hartley = path.join(import.meta.dirname, "fixtures", "hartley.json");
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -12,19 +16,45 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-test("shows the sample family without errors or accessibility problems", async ({
-  page,
-}) => {
+async function openFile(
+  page: Page,
+  file: string | { name: string; mimeType: string; buffer: Buffer },
+): Promise<void> {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Open…" }).click();
+  await (await chooser).setFiles(file);
+}
+
+test("starts with nothing open and nothing to save", async ({ page }) => {
   const errors = collectErrors(page);
 
   await page.goto("./");
 
   await expect(page).toHaveTitle("Ancestry");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "No family tree open",
+  );
+  await expect(page.locator(".card")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("opens a family from a file without errors or accessibility problems", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+
+  await page.goto("./");
+  await openFile(page, hartley);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "The Hartley family",
   );
   await expect(page.locator(".card")).toHaveCount(15);
   await expect(page.locator("svg.connectors path")).toHaveCount(14);
+  await page.getByRole("button", { name: /^William Hartley/ }).click();
   await expect(
     page.getByRole("heading", { level: 2, name: "William Hartley" }),
   ).toBeVisible();
@@ -37,6 +67,7 @@ test("selecting someone and featuring them gives them a full card", async ({
   page,
 }) => {
   await page.goto("./");
+  await openFile(page, hartley);
   const rose = page.getByRole("button", { name: /^Rose Hartley/ });
   await expect(rose).toHaveClass(/card--sparse/);
 
@@ -52,8 +83,12 @@ test("selecting someone and featuring them gives them a full card", async ({
 
 test("clicking the open person again closes the panel", async ({ page }) => {
   await page.goto("./");
+  await openFile(page, hartley);
   const william = page.getByRole("button", { name: /^William Hartley/ });
   const panel = page.getByRole("complementary", { name: "Selected person" });
+  await expect(panel).toBeHidden();
+
+  await william.click();
   await expect(panel).toBeVisible();
   await expect(panel).not.toContainText("What we know");
   await expect(panel).not.toContainText("Photo");
@@ -61,14 +96,55 @@ test("clicking the open person again closes the panel", async ({ page }) => {
   await william.click();
   await expect(panel).toBeHidden();
   await expect(william).toHaveAttribute("aria-pressed", "false");
+});
 
-  await william.click();
-  await expect(panel).toBeVisible();
+test("saves the tree, with changes, to a file of the same name", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await openFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save" }).click();
+  const saved = await download;
+
+  expect(saved.suggestedFilename()).toBe("hartley.json");
+  const original = JSON.parse(await readFile(hartley, "utf8")) as {
+    people: { id: string; featured: boolean }[];
+  };
+  const expected = {
+    ...original,
+    people: original.people.map((person) =>
+      person.id === "rose" ? { ...person, featured: true } : person,
+    ),
+  };
+  expect(JSON.parse(await readFile(await saved.path(), "utf8"))).toEqual(
+    expected,
+  );
+});
+
+test("a file that is not a tree says why", async ({ page }) => {
+  await page.goto("./");
+  await openFile(page, {
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("hello"),
+  });
+
+  await expect(page.getByRole("alert")).toHaveText(
+    "notes.txt: This is not a family tree file.",
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "No family tree open",
+  );
 });
 
 test("the theme switches to dark colours", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("./");
+  await openFile(page, hartley);
   const background = await page
     .locator("body")
     .evaluate((body) => getComputedStyle(body).backgroundColor);

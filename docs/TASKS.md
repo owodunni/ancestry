@@ -9,8 +9,8 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
       marriage year, photo, story, source count (`src/Tree.elm`).
 - [ ] Data model, full: events, places, sources as records, plus a bag for
       unknown records so round-trips are lossless.
-- [x] Sample tree (five generations) bundled for development and tests
-      (`src/Sample.elm`).
+- [x] Sample tree (five generations) for tests
+      (`tests/Sample.elm`, and `e2e/fixtures/hartley.json` as a file).
 - [x] Layout: generations in rows, couples side by side, children centred
       under parents (`src/Layout.elm`).
 - [ ] Layout: multiple marriages, pedigree collapse, keeping wide trees
@@ -39,12 +39,15 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 
 ## Files
 
-- [ ] Open a file by picker or drag and drop.
-- [ ] Save to the computer (File System Access API, download as fallback).
+- [x] Top bar with Open and Save: open a file by picker, save it back as a
+      download under the same name.
+- [ ] Open a file by drag and drop.
+- [ ] Save in place with the File System Access API.
 - [ ] GEDCOM 5.5.1 read and write.
 - [ ] GEDCOM 7 and GEDZIP read and write.
 - [ ] GEDCOM X (JSON, XML) read and write.
 - [ ] Gramps XML read and write.
+- [x] Native JSON, first cut (`src/TreeFile.elm`).
 - [ ] Native JSON with layout and style.
 - [ ] Round-trip tests for every format against real-world sample files.
 
