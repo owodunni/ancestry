@@ -14,9 +14,14 @@ suite =
             \() ->
                 ( labels "thomas", labels "william" )
                     |> Expect.equal
-                        ( [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Marriage year", "Photo", "Story", "Sources" ]
-                        , [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Photo", "Story", "Sources" ]
+                        ( [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Marriage year", "Sources", "Photo", "Story" ]
+                        , [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Sources", "Photo", "Story" ]
                         )
+        , Test.test "the details leave out photo and story" <|
+            \() ->
+                personOf "thomas"
+                    |> Maybe.map (Knowledge.details Sample.tree >> List.map .label)
+                    |> Expect.equal (Just [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Marriage year", "Sources" ])
         , Test.test "a marriage without a year is unknown" <|
             \() ->
                 factValue "johan" "Marriage year" |> Expect.equal (Just ( "Unknown", False ))
@@ -34,7 +39,7 @@ suite =
         , Test.test "a well documented person without photo or story is not a full card" <|
             \() ->
                 personOf "thomas"
-                    |> Maybe.map (\p -> ( Knowledge.knownCount (Knowledge.facts Sample.tree p), Knowledge.documentedLevel Sample.tree p ))
+                    |> Maybe.map (\p -> ( Knowledge.knownCount (Knowledge.facts Sample.tree p), Knowledge.level Sample.tree p ))
                     |> Expect.equal (Just ( 7, Middle ))
         , Test.test "featuring overrides what is known, and unfeaturing restores it" <|
             \() ->

@@ -1,7 +1,8 @@
 module Chart exposing (Config, lifespan, sizeOf, view)
 
-{-| Draws a laid-out tree: one card per person, sized by how much we know
-about them, and the lines between them.
+{-| Draws a laid-out tree. Each person is a card: a box on the chart with
+their name and dates, plus more lines the more we know about them. Lines
+between the cards join partners and lead down to their children.
 -}
 
 import Dict
@@ -10,26 +11,28 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Knowledge exposing (Level(..))
 import Layout exposing (Box, Layout, Segment, Size)
-import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
 import Tree exposing (Death(..), Person, Tree)
 
 
+
+-- TYPES
+
+
 type alias Config msg =
     { tree : Tree
     , layout : Layout
-    , selected : String
-
-    -- Nothing when everyone is shown; otherwise who stays lit.
-    , lit : Maybe (Set String)
+    , selected : Maybe String
     , onSelect : String -> msg
     }
 
 
-{-| What a card shows, which depends on how much we know.
+{-| The lines on one person's card. Which of them are filled in depends on
+the card's level: a sparse card shows only the name and dates, a featured
+one everything we have.
 -}
-type alias Content =
+type alias CardContent =
     { level : Level
     , photo : Bool
     , nee : Maybe String
@@ -39,32 +42,137 @@ type alias Content =
     }
 
 
-content : Tree -> Person -> Content
-content tree p =
+
+-- VIEW
+
+
+view : Config msg -> Html msg
+view config =
+    Html.div
+        [ Attr.class "relative"
+        , Attr.style "width" (px config.layout.width)
+        , Attr.style "height" (px config.layout.height)
+        ]
+        (viewConnectors config.layout
+            :: (config.tree.people
+                    |> Dict.values
+                    |> List.filterMap
+                        (\p ->
+                            Dict.get p.id config.layout.boxes
+                                |> Maybe.map (viewCard config p)
+                        )
+               )
+        )
+
+
+{-| All the lines, as one SVG drawing behind the cards: one path for each
+marriage and each line of descent.
+-}
+viewConnectors : Layout -> Html msg
+viewConnectors layout =
+    Svg.svg
+        [ SvgAttr.class "connectors absolute inset-0"
+        , SvgAttr.width (String.fromFloat layout.width)
+        , SvgAttr.height (String.fromFloat layout.height)
+        , SvgAttr.viewBox ("0 0 " ++ String.fromFloat layout.width ++ " " ++ String.fromFloat layout.height)
+        , Attr.attribute "aria-hidden" "true"
+        ]
+        (List.map
+            (\connector ->
+                Svg.path
+                    [ SvgAttr.d (String.join " " (List.map pathOf connector.segments))
+                    , SvgAttr.class "connector"
+                    ]
+                    []
+            )
+            layout.connectors
+        )
+
+
+viewCard : Config msg -> Person -> Box -> Html msg
+viewCard config p box =
     let
-        level : Level
-        level =
-            Knowledge.level tree p
+        shown : CardContent
+        shown =
+            cardContent config.tree p
 
-        detailed : Bool
-        detailed =
-            level /= Sparse
+        selected : Bool
+        selected =
+            config.selected == Just p.id
 
-        only : Bool -> Maybe a -> Maybe a
-        only condition value =
-            if condition then
-                value
+        line : String -> String -> Html msg
+        line class text =
+            Html.span [ Attr.class ("card-line " ++ class) ] [ Html.text text ]
+
+        optional : (a -> Html msg) -> Maybe a -> List (Html msg)
+        optional toHtml value =
+            value |> Maybe.map (\v -> [ toHtml v ]) |> Maybe.withDefault []
+
+        surname : String -> Html msg
+        surname name =
+            Html.span [ Attr.class (surnameClass config.tree name) ] [ Html.text name ]
+
+        star : List (Html msg)
+        star =
+            if p.featured then
+                [ Html.span [ Attr.class "text-gold" ]
+                    [ Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text " ★" ]
+                    , Html.span [ Attr.class "sr-only" ] [ Html.text " (featured)" ]
+                    ]
+                ]
 
             else
-                Nothing
+                []
     in
-    { level = level
-    , photo = p.hasPhoto && (level == Featured || level == Full)
-    , nee = only (p.birthSurname /= p.surname) (Just p.birthSurname)
-    , places = only detailed (places p)
-    , occupation = only detailed p.occupation
-    , story = only (level == Featured) p.story
-    }
+    Html.button
+        [ Attr.type_ "button"
+        , Attr.classList
+            [ ( "card", True )
+            , ( "card--" ++ levelName shown.level, True )
+            , ( "is-selected", selected )
+            ]
+        , ariaPressed selected
+        , Attr.style "left" (px box.x)
+        , Attr.style "top" (px box.y)
+        , Attr.style "width" (px box.width)
+        , Attr.style "height" (px box.height)
+        , Events.onClick (config.onSelect p.id)
+        ]
+        ((if shown.photo then
+            [ Html.span [ Attr.class "photo", Attr.attribute "aria-hidden" "true" ] [] ]
+
+          else
+            []
+         )
+            ++ [ Html.span [ Attr.class "flex min-w-0 flex-1 flex-col" ]
+                    (Html.span [ Attr.class "card-line card-name" ] (Html.text (p.given ++ " ") :: surname p.surname :: star)
+                        :: optional (\name -> Html.span [ Attr.class "card-line text-ink-soft italic" ] [ Html.text "née ", surname name ]) shown.nee
+                        ++ [ line "" (lifespan p) ]
+                        ++ optional (line "text-ink-soft") shown.places
+                        ++ optional (line "text-ink-soft") shown.occupation
+                        ++ optional (\story -> Html.span [ Attr.class "card-story" ] [ Html.text story ]) shown.story
+                    )
+               ]
+        )
+
+
+pathOf : Segment -> String
+pathOf segment =
+    "M"
+        ++ String.fromFloat segment.x
+        ++ " "
+        ++ String.fromFloat segment.y
+        ++ (if segment.horizontal then
+                " h"
+
+            else
+                " v"
+           )
+        ++ String.fromFloat segment.length
+
+
+
+-- SIZE
 
 
 {-| A card's size, from the lines it shows. The numbers match the padding
@@ -73,9 +181,9 @@ and line heights in style.css.
 sizeOf : Tree -> Person -> Size
 sizeOf tree p =
     let
-        shown : Content
+        shown : CardContent
         shown =
-            content tree p
+            cardContent tree p
 
         width : Float
         width =
@@ -107,6 +215,14 @@ sizeOf tree p =
         lineHeight =
             18
 
+        ifShown : Maybe a -> Float
+        ifShown value =
+            if value == Nothing then
+                0
+
+            else
+                lineHeight
+
         storyHeight : String -> Float
         storyHeight story =
             4 + lineHeight * toFloat (clamp 1 3 (ceiling (toFloat (String.length story) * 6.5 / textWidth)))
@@ -115,24 +231,11 @@ sizeOf tree p =
         textHeight =
             List.sum
                 [ 21
-                , if shown.nee == Nothing then
-                    0
-
-                  else
-                    lineHeight
+                , ifShown shown.nee
                 , lineHeight
-                , if shown.places == Nothing then
-                    0
-
-                  else
-                    lineHeight
-                , if shown.occupation == Nothing then
-                    0
-
-                  else
-                    lineHeight
+                , ifShown shown.places
+                , ifShown shown.occupation
                 , shown.story |> Maybe.map storyHeight |> Maybe.withDefault 0
-                , 12
                 ]
 
         frame : Float
@@ -158,14 +261,47 @@ sizeOf tree p =
         )
 
 
-{-| Each surname keeps one colour wherever it appears.
--}
-surnameColour : Tree -> String -> String
-surnameColour tree name =
+
+-- HELPERS
+
+
+cardContent : Tree -> Person -> CardContent
+cardContent tree p =
     let
-        palette : List String
-        palette =
-            [ "#a0522d", "#1f6f7a", "#3d6aa8", "#2f7a4b", "#7a3e6e", "#6b6b1f" ]
+        level : Level
+        level =
+            Knowledge.level tree p
+
+        detailed : Bool
+        detailed =
+            level /= Sparse
+
+        only : Bool -> Maybe a -> Maybe a
+        only condition value =
+            if condition then
+                value
+
+            else
+                Nothing
+    in
+    { level = level
+    , photo = p.hasPhoto && (level == Featured || level == Full)
+    , nee = only (p.birthSurname /= p.surname) (Just p.birthSurname)
+    , places = only detailed (birthAndDeathPlaces p)
+    , occupation = only detailed p.occupation
+    , story = only (level == Featured) p.story
+    }
+
+
+{-| Each surname keeps one colour wherever it appears. The colours are
+text-surname-1 to text-surname-6 in the theme in style.css.
+-}
+surnameClass : Tree -> String -> String
+surnameClass tree name =
+    let
+        classes : List String
+        classes =
+            [ "text-surname-1", "text-surname-2", "text-surname-3", "text-surname-4", "text-surname-5", "text-surname-6" ]
 
         index : Int
         index =
@@ -176,159 +312,10 @@ surnameColour tree name =
                 |> Maybe.map Tuple.first
                 |> Maybe.withDefault 0
     in
-    palette
-        |> List.drop (modBy (List.length palette) index)
+    classes
+        |> List.drop (modBy (List.length classes) index)
         |> List.head
-        |> Maybe.withDefault "#2b2620"
-
-
-view : Config msg -> Html msg
-view config =
-    let
-        isLit : String -> Bool
-        isLit id =
-            config.lit |> Maybe.map (Set.member id) |> Maybe.withDefault True
-    in
-    Html.div
-        [ Attr.class "chart"
-        , Attr.style "width" (px config.layout.width)
-        , Attr.style "height" (px config.layout.height)
-        ]
-        (viewConnectors isLit config.layout
-            :: (config.tree.people
-                    |> Dict.values
-                    |> List.filterMap
-                        (\p ->
-                            Dict.get p.id config.layout.boxes
-                                |> Maybe.map (viewCard config (isLit p.id) p)
-                        )
-               )
-        )
-
-
-{-| All the lines, as one SVG drawing behind the cards: one path for each
-marriage and each line of descent.
--}
-viewConnectors : (String -> Bool) -> Layout -> Html msg
-viewConnectors isLit layout =
-    Svg.svg
-        [ SvgAttr.class "connectors"
-        , SvgAttr.width (String.fromFloat layout.width)
-        , SvgAttr.height (String.fromFloat layout.height)
-        , SvgAttr.viewBox ("0 0 " ++ String.fromFloat layout.width ++ " " ++ String.fromFloat layout.height)
-        , Attr.attribute "aria-hidden" "true"
-        ]
-        (List.map
-            (\connector ->
-                Svg.path
-                    [ SvgAttr.d (String.join " " (List.map pathOf connector.segments))
-                    , SvgAttr.class
-                        (if List.all isLit connector.people then
-                            "connector"
-
-                         else
-                            "connector is-dimmed"
-                        )
-                    ]
-                    []
-            )
-            layout.connectors
-        )
-
-
-pathOf : Segment -> String
-pathOf segment =
-    "M"
-        ++ String.fromFloat segment.x
-        ++ " "
-        ++ String.fromFloat segment.y
-        ++ (if segment.horizontal then
-                " h"
-
-            else
-                " v"
-           )
-        ++ String.fromFloat segment.length
-
-
-viewCard : Config msg -> Bool -> Person -> Box -> Html msg
-viewCard config lit p box =
-    let
-        shown : Content
-        shown =
-            content config.tree p
-
-        facts : List Knowledge.Fact
-        facts =
-            Knowledge.facts config.tree p
-
-        line : String -> String -> Html msg
-        line class text =
-            Html.span [ Attr.class class ] [ Html.text text ]
-
-        optional : (a -> Html msg) -> Maybe a -> List (Html msg)
-        optional toHtml value =
-            value |> Maybe.map (\v -> [ toHtml v ]) |> Maybe.withDefault []
-
-        colour : String -> Html.Attribute msg
-        colour name =
-            Attr.style "color" (surnameColour config.tree name)
-    in
-    Html.button
-        [ Attr.type_ "button"
-        , Attr.classList
-            [ ( "card", True )
-            , ( "card--" ++ levelName shown.level, True )
-            , ( "is-selected", p.id == config.selected )
-            , ( "is-dimmed", not lit )
-            ]
-        , Attr.attribute "aria-pressed" (boolString (p.id == config.selected))
-        , Attr.style "left" (px box.x)
-        , Attr.style "top" (px box.y)
-        , Attr.style "width" (px box.width)
-        , Attr.style "height" (px box.height)
-        , Events.onClick (config.onSelect p.id)
-        ]
-        ((if shown.photo then
-            [ Html.span [ Attr.class "photo", Attr.attribute "aria-hidden" "true" ] [] ]
-
-          else
-            []
-         )
-            ++ [ Html.span [ Attr.class "card-text" ]
-                    (Html.span [ Attr.class "card-name" ]
-                        ([ Html.text (p.given ++ " ")
-                         , Html.span [ colour p.surname ] [ Html.text p.surname ]
-                         ]
-                            ++ (if p.featured then
-                                    [ Html.span [ Attr.class "star" ]
-                                        [ Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text " ★" ]
-                                        , Html.span [ Attr.class "visually-hidden" ] [ Html.text " (featured)" ]
-                                        ]
-                                    ]
-
-                                else
-                                    []
-                               )
-                        )
-                        :: optional (\name -> Html.span [ Attr.class "card-nee" ] [ Html.text "née ", Html.span [ colour name ] [ Html.text name ] ]) shown.nee
-                        ++ [ line "card-dates" (lifespan p) ]
-                        ++ optional (line "card-detail") shown.places
-                        ++ optional (line "card-detail") shown.occupation
-                        ++ optional (line "card-story") shown.story
-                        ++ [ Html.span [ Attr.class "dots", Attr.attribute "aria-hidden" "true" ]
-                                (List.map
-                                    (\fact -> Html.span [ Attr.classList [ ( "dot", True ), ( "dot--known", fact.known ) ] ] [])
-                                    facts
-                                )
-                           , Html.span [ Attr.class "visually-hidden" ]
-                                [ Html.text
-                                    (", " ++ String.fromInt (Knowledge.knownCount facts) ++ " of " ++ String.fromInt (List.length facts) ++ " facts known")
-                                ]
-                           ]
-                    )
-               ]
-        )
+        |> Maybe.withDefault ""
 
 
 levelName : Level -> String
@@ -362,8 +349,16 @@ lifespan p =
             year p.born ++ " – " ++ year died.year
 
 
-places : Person -> Maybe String
-places p =
+{-| Where someone was born and died, as one line for their card:
+
+  - "Leeds" when born and died in the same place, or only the birthplace is known
+  - "Leeds → York" when born in one place and died in another
+  - "† York" when only the place of death is known
+  - Nothing when neither is known
+
+-}
+birthAndDeathPlaces : Person -> Maybe String
+birthAndDeathPlaces p =
     let
         deathPlace : Maybe String
         deathPlace =
@@ -392,13 +387,19 @@ places p =
             Nothing
 
 
-boolString : Bool -> String
-boolString b =
-    if b then
-        "true"
+{-| Tells screen readers whether a card is pressed, that is selected.
+ARIA takes the words "true" and "false", and Html.Attributes has no
+helper for aria-pressed, so we write them out.
+-}
+ariaPressed : Bool -> Html.Attribute msg
+ariaPressed pressed =
+    Attr.attribute "aria-pressed"
+        (if pressed then
+            "true"
 
-    else
-        "false"
+         else
+            "false"
+        )
 
 
 px : Float -> String

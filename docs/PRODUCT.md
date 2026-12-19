@@ -23,8 +23,8 @@ frame and hang on a wall.
    photo for the well documented, name, dates and places for the middle, a
    small name for the sparse. A "feature" checkbox puts anyone on a full card
    with their story. Surnames keep their colour as they pass down and change
-   by marriage. Readers can highlight a direct line, everyone who bore a
-   surname, or the people who need more research, and everything else fades.
+   by marriage. Later, readers may highlight a direct line, everyone who
+   bore a surname, or the people who need more research.
    Titles and coats of arms are optional extras for families that have them.
 4. **Every culture's names and dates.** Names in any script, including
    right-to-left Arabic and Hebrew; patronymic name chains (ibn, bin, ap,
@@ -52,8 +52,8 @@ frame and hang on a wall.
 - Elm for the model, parsing, layout and views. Small TypeScript ports for the
   browser APIs Elm lacks: file pickers, the File System Access API and Google
   Drive.
-- Plain CSS with custom properties for colours and type, no framework.
-  Each chart style is a stylesheet over the same markup, and fonts are
+- Tailwind CSS, with every colour and font in one theme so that dark mode
+  and other themes are a matter of CSS. Each chart style is a stylesheet over the same markup, and fonts are
   served from the site itself.
 - One internal data model. Each format has a parser into it and a writer out
   of it. Records and tags we do not model are kept and written back.
