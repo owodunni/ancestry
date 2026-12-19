@@ -7,25 +7,18 @@ frame and hang on a wall.
 ## Goals
 
 1. **Beautiful trees.** Visual style inspired by the dynasty trees in Crusader
-   Kings III: each person a framed portrait card with name and dates;
-   an optional shield per family; gold rules and ornaments on dark or
-   parchment backgrounds; clear generational rows with marriages and children
-   joined by elegant connectors. The art is our own; we take the feel, not
-   the assets.
+   Kings III: each person a framed portrait card with name and dates.
 2. **Many chart styles.** The same family can be drawn in different styles,
-   each a separate look over the same data and layout code: dynasty tree, ancestor
+   each a separate look over the same data: dynasty tree, ancestor
    fan, hourglass, lifetime timeline, and a vertical lineage scroll inspired by
    illuminated Ottoman and Persian genealogy scrolls (silsilename), with one
    main line of medallions running down an ornamented page.
-3. **Importance from what we know.** Most family trees are about ordinary
+3. **Family trees for ordinary families.** Most family trees are about ordinary
    people, not titles. Each person is drawn according to how much is known
    about them (dates, places, photo, story, sources): a full card with
    photo for the well documented, name, dates and places for the middle, a
-   small name for the sparse. A "feature" checkbox puts anyone on a full card
-   with their story. Surnames keep their colour as they pass down and change
-   by marriage. Later, readers may highlight a direct line, everyone who
-   bore a surname, or the people who need more research.
-   Titles and coats of arms are optional extras for families that have them.
+   small name for the sparse. Titles and coats of arms are optional
+   extras for families that have them.
 4. **Every culture's names and dates.** Names in any script, including
    right-to-left Arabic and Hebrew; patronymic name chains (ibn, bin, ap,
    -son); Julian, Hebrew, Hijri and other calendars alongside Gregorian.
@@ -52,8 +45,7 @@ frame and hang on a wall.
 - Elm for the model, parsing, layout and views. Small TypeScript ports for the
   browser APIs Elm lacks: file pickers, the File System Access API and Google
   Drive.
-- Tailwind CSS, with every colour and font in one theme so that dark mode
-  and other themes are a matter of CSS. Each chart style is a stylesheet over the same markup, and fonts are
+- Tailwind CSS. Each chart style is a stylesheet over the same markup, and fonts are
   served from the site itself.
 - One internal data model. Each format has a parser into it and a writer out
   of it. Records and tags we do not model are kept and written back.

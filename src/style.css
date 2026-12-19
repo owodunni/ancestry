@@ -17,7 +17,6 @@
   --color-gold: #8a6212;
   --color-unknown: #9a3f1c;
   --color-photo: #d9cfbd;
-  --color-photo-figure: #8a7c66;
 
   /* Each surname keeps one of these wherever it appears. */
   --color-surname-1: #a0522d;
@@ -45,7 +44,6 @@
     --color-gold: #d9a94a;
     --color-unknown: #e38a63;
     --color-photo: #4a4236;
-    --color-photo-figure: #8a7c66;
     --color-surname-1: #e09a72;
     --color-surname-2: #6cc0cb;
     --color-surname-3: #8fb2e6;
@@ -108,23 +106,8 @@
     @apply mt-1 line-clamp-3 italic;
   }
 
-  /* A stand-in until people have real photos. */
   .photo {
-    @apply relative h-16 w-[52px] flex-none overflow-hidden rounded bg-photo;
-  }
-
-  .photo::before,
-  .photo::after {
-    content: "";
-    @apply absolute left-1/2 -translate-x-1/2 bg-photo-figure;
-  }
-
-  .photo::before {
-    @apply top-[22%] h-[28%] w-[34%] rounded-full;
-  }
-
-  .photo::after {
-    @apply -bottom-[18%] h-[46%] w-[70%] rounded-t-full;
+    @apply h-16 w-[52px] flex-none rounded bg-photo object-cover;
   }
 
   .photo--large {

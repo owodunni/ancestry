@@ -1,6 +1,7 @@
 module MainTest exposing (suite)
 
 import Expect
+import Html.Attributes as Attr
 import Main exposing (Msg(..))
 import Test exposing (Test)
 import Test.Html.Event as Event
@@ -11,14 +12,14 @@ import Test.Html.Selector as Selector
 suite : Test
 suite =
     Test.describe "Main"
-        [ Test.test "the page is titled after the home person" <|
+        [ Test.test "the page is titled after the tree" <|
             \() ->
                 Main.view Main.init
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.tag "h1" ]
                     |> Expect.all
                         [ Query.count (Expect.equal 1)
-                        , Query.each (Query.has [ Selector.text "Lily Chen’s family" ])
+                        , Query.each (Query.has [ Selector.text "The Hartley family" ])
                         ]
         , Test.test "everyone gets a card" <|
             \() ->
@@ -103,6 +104,19 @@ suite =
                         [ Query.hasNot [ Selector.text "What we know" ]
                         , Query.hasNot [ Selector.text "Featured people get" ]
                         ]
+        , Test.test "there is no legend bar" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.tag "footer" ]
+                    |> Query.count (Expect.equal 0)
+        , Test.test "a photo is shown from its URL" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> card "Johan"
+                    |> Query.find [ Selector.tag "img" ]
+                    |> Query.has [ Selector.attribute (Attr.src "photos/silhouette.svg") ]
         , Test.test "cards carry no fact dots" <|
             \() ->
                 Main.view Main.init

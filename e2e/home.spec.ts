@@ -21,7 +21,7 @@ test("shows the sample family without errors or accessibility problems", async (
 
   await expect(page).toHaveTitle("Ancestry");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Lily Chen’s family",
+    "The Hartley family",
   );
   await expect(page.locator(".card")).toHaveCount(15);
   await expect(page.locator("svg.connectors path")).toHaveCount(14);

@@ -1,18 +1,13 @@
 module Knowledge exposing
     ( Fact
     , Level(..)
-    , details
-    , facts
+    , factsExceptPhotoAndStory
+    , factsIncludingPhotoAndStory
+    , featuredOrLevelFromFactsKnown
     , knownCount
-    , level
     )
 
 {-| How much we know about a person, and so how prominently to draw them.
-
-Most family trees are about ordinary people, so prominence comes from how
-well documented someone is, not from titles. Anyone can also be featured
-by hand.
-
 -}
 
 import Tree exposing (Death(..), Person, Tree)
@@ -32,30 +27,23 @@ type Level
     | Sparse
 
 
-{-| Everything we look for: the details, and whether there is a photo
-and a story.
--}
-facts : Tree -> Person -> List Fact
-facts tree p =
-    details tree p
+factsIncludingPhotoAndStory : Tree -> Person -> List Fact
+factsIncludingPhotoAndStory tree p =
+    factsExceptPhotoAndStory tree p
         ++ [ Fact "Photo"
-                (if p.hasPhoto then
-                    "Yes"
+                (if p.photoUrl == Nothing then
+                    "None yet"
 
                  else
-                    "None yet"
+                    "Yes"
                 )
-                p.hasPhoto
+                (p.photoUrl /= Nothing)
            , Fact "Story" (Maybe.withDefault "None yet" (Maybe.map (always "Written") p.story)) (p.story /= Nothing)
            ]
 
 
-{-| The written record of a life: dates, places, work, marriage and
-sources. Marriage only counts for people who married; death year and place
-count as known for the living.
--}
-details : Tree -> Person -> List Fact
-details tree p =
+factsExceptPhotoAndStory : Tree -> Person -> List Fact
+factsExceptPhotoAndStory tree p =
     let
         fromMaybe : String -> Maybe String -> Fact
         fromMaybe label value =
@@ -76,8 +64,8 @@ details tree p =
                     , fromMaybe "Place of death" died.place
                     )
 
-        marriage : List Fact
-        marriage =
+        marriageYearIfMarried : List Fact
+        marriageYearIfMarried =
             case Tree.familiesOf p.id tree |> List.filter (\family -> List.length family.partners > 1) of
                 [] ->
                     []
@@ -101,7 +89,7 @@ details tree p =
     , deathPlace
     , fromMaybe "Occupation" p.occupation
     ]
-        ++ marriage
+        ++ marriageYearIfMarried
         ++ [ Fact "Sources" (String.fromInt p.sources) (p.sources >= 2) ]
 
 
@@ -110,40 +98,34 @@ knownCount =
     List.length << List.filter .known
 
 
-{-| How prominently to draw someone, counting the feature checkbox.
--}
-level : Tree -> Person -> Level
-level tree p =
+featuredOrLevelFromFactsKnown : Tree -> Person -> Level
+featuredOrLevelFromFactsKnown tree p =
     if p.featured then
         Featured
 
     else
-        documentedLevel tree p
+        levelFromFactsKnown tree p
 
 
-{-| How prominently to draw someone from what we know alone: a full card
-for those with a photo or story and at least 70% of facts known, a middle
-card for at least half, and a small one otherwise.
--}
-documentedLevel : Tree -> Person -> Level
-documentedLevel tree p =
+levelFromFactsKnown : Tree -> Person -> Level
+levelFromFactsKnown tree p =
     let
         all : List Fact
         all =
-            facts tree p
+            factsIncludingPhotoAndStory tree p
 
-        known : Int
-        known =
-            knownCount all
+        shareKnown : Float
+        shareKnown =
+            toFloat (knownCount all) / toFloat (List.length all)
 
-        total : Int
-        total =
-            List.length all
+        hasPhotoOrStory : Bool
+        hasPhotoOrStory =
+            p.photoUrl /= Nothing || p.story /= Nothing
     in
-    if (p.hasPhoto || p.story /= Nothing) && known * 10 >= total * 7 then
+    if hasPhotoOrStory && shareKnown >= 0.7 then
         Full
 
-    else if known * 2 >= total then
+    else if shareKnown >= 0.5 then
         Middle
 
     else

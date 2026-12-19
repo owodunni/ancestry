@@ -2,6 +2,7 @@ module Tree exposing
     ( Death(..)
     , Family
     , Person
+    , PersonId
     , Tree
     , familiesOf
     , parentsOf
@@ -21,8 +22,15 @@ import Dict exposing (Dict)
 import Set
 
 
+{-| Identifies one person in the tree. Names are not unique, so people are
+looked up by this instead.
+-}
+type alias PersonId =
+    String
+
+
 type alias Person =
-    { id : String
+    { id : PersonId
     , given : String
     , surname : String
     , birthSurname : String
@@ -30,7 +38,7 @@ type alias Person =
     , birthPlace : Maybe String
     , death : Death
     , occupation : Maybe String
-    , hasPhoto : Bool
+    , photoUrl : Maybe String
     , story : Maybe String
     , sources : Int
     , featured : Bool
@@ -43,34 +51,32 @@ type Death
 
 
 type alias Family =
-    { partners : List String
+    { partners : List PersonId
     , married : Maybe Int
-    , children : List String
+    , children : List PersonId
     }
 
 
-{-| `home` is the person the tree is about, usually whoever made it.
--}
 type alias Tree =
-    { home : String
-    , people : Dict String Person
+    { name : String
+    , people : Dict PersonId Person
     , families : List Family
     }
 
 
-person : String -> Tree -> Maybe Person
+person : PersonId -> Tree -> Maybe Person
 person id tree =
     Dict.get id tree.people
 
 
 {-| The families in which this person is a partner.
 -}
-familiesOf : String -> Tree -> List Family
+familiesOf : PersonId -> Tree -> List Family
 familiesOf id tree =
     List.filter (\family -> List.member id family.partners) tree.families
 
 
-parentsOf : String -> Tree -> List String
+parentsOf : PersonId -> Tree -> List PersonId
 parentsOf id tree =
     tree.families
         |> List.filter (\family -> List.member id family.children)
@@ -88,6 +94,6 @@ surnames tree =
         |> Set.toList
 
 
-setFeatured : String -> Bool -> Tree -> Tree
+setFeatured : PersonId -> Bool -> Tree -> Tree
 setFeatured id featured tree =
     { tree | people = Dict.update id (Maybe.map (\p -> { p | featured = featured })) tree.people }
