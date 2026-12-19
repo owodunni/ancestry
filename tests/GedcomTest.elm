@@ -1,0 +1,95 @@
+module GedcomTest exposing (suite)
+
+import Dict
+import Expect
+import Gedcom
+import Test exposing (Test)
+import Tree exposing (Death(..))
+
+
+{-| A cut-down Disgen export, CRLF line ends and ANSEL accents included
+("\\u{00E8}o" is ö, "\\u{00EA}a" is å).
+-}
+file : String
+file =
+    String.join "\u{000D}\n"
+        [ "0 HEAD"
+        , "1 CHAR ANSEL"
+        , "1 FILE C:\\Users\\Someone\\trad.ged"
+        , "0 @1@ INDI"
+        , "1 NAME Nils* Erik /Strèom/"
+        , "1 BIRT"
+        , "2 DATE 3 MAR 1941"
+        , "2 PLAC Skêane"
+        , "1 OCCU Snickare"
+        , "1 NOTE Bodde i "
+        , "2 CONC Malmèo."
+        , "2 CONT Flyttade sen."
+        , "0 @2@ INDI"
+        , "1 NAME Anna /Persdotter/"
+        , "1 CHR"
+        , "2 DATE ABT 1850"
+        , "1 DEAT"
+        , "2 DATE 1 APR 1901"
+        , "2 PLAC Ystad"
+        , "2 SOUR Kyrkbok"
+        , "0 @3@ INDI"
+        , "1 NAME Per /Olsson/"
+        , "0 @4@ FAM"
+        , "1 MARR"
+        , "2 DATE BET 1870 AND 1872"
+        , "1 WIFE @2@"
+        , "1 HUSB @3@"
+        , "1 CHIL @1@"
+        , "0 TRLR"
+        , ""
+        ]
+
+
+suite : Test
+suite =
+    Test.describe "Gedcom.parse"
+        [ Test.test "reads a person, decoding ANSEL and joining note lines" <|
+            \() ->
+                Gedcom.parse file
+                    |> Result.map (Tree.person "@1@")
+                    |> Expect.equal
+                        (Ok
+                            (Just
+                                { id = "@1@"
+                                , given = "Nils Erik"
+                                , surname = "Ström"
+                                , birthSurname = "Ström"
+                                , born = Just 1941
+                                , birthPlace = Just "Skåne"
+                                , death = Living
+                                , occupation = Just "Snickare"
+                                , photoUrl = Nothing
+                                , story = Just "Bodde i Malmö.\nFlyttade sen."
+                                , sources = 0
+                                , featured = False
+                                }
+                            )
+                        )
+        , Test.test "falls back to christening for birth, and counts sources" <|
+            \() ->
+                Gedcom.parse file
+                    |> Result.map (Tree.person "@2@" >> Maybe.map (\p -> ( p.born, p.death, p.sources )))
+                    |> Expect.equal (Ok (Just ( Just 1850, Died { year = Just 1901, place = Just "Ystad" }, 1 )))
+        , Test.test "someone born long ago with no death recorded has died" <|
+            \() ->
+                Gedcom.parse file
+                    |> Result.map (Tree.person "@3@" >> Maybe.map .death)
+                    |> Expect.equal (Ok (Just (Died { year = Nothing, place = Nothing })))
+        , Test.test "reads families and names the tree after the file" <|
+            \() ->
+                Gedcom.parse file
+                    |> Result.map (\tree -> ( tree.name, Dict.size tree.people, tree.families ))
+                    |> Expect.equal
+                        (Ok ( "trad", 3, [ { partners = [ "@3@", "@2@" ], married = Just 1870, children = [ "@1@" ] } ] ))
+        , Test.test "rejects text without a header" <|
+            \() ->
+                Gedcom.parse "hello"
+                    |> Result.toMaybe
+                    |> Expect.equal Nothing
+        ]
