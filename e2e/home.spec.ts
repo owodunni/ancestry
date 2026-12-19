@@ -16,6 +16,15 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
+/** Waits for the page to draw this many frames, for zooming to scroll. */
+async function afterFrames(page: Page, frames: number): Promise<void> {
+  await page.evaluate(async (count) => {
+    for (let i = 0; i < count; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+  }, frames);
+}
+
 async function importFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
@@ -201,4 +210,76 @@ test("imports a GEDCOM file and exports it as our own JSON", async ({
   };
   expect(exported.format).toBe("ancestry");
   expect(exported.people.map((person) => person.surname)).toEqual(["Ström"]);
+});
+
+test("zooming out shows less on each card, down to the shape of the family", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("./");
+  await importFile(page, hartley);
+  const chart = page.locator(".chart");
+  const zoomOut = page.getByRole("button", { name: "Zoom out" });
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect(chart).toHaveClass(/chart--close/);
+  await expect(page.getByText("Wool comber")).toBeVisible();
+
+  while (
+    !((await chart.getAttribute("class")) ?? "").includes("chart--names")
+  ) {
+    await zoomOut.click();
+  }
+  await expect(page.getByText("Wool comber")).toBeHidden();
+
+  while (
+    !((await chart.getAttribute("class")) ?? "").includes("chart--shape")
+  ) {
+    await zoomOut.click();
+  }
+  await page.getByRole("button", { name: /^Thomas Hartley/ }).click();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Thomas Hartley" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Fit" }).click();
+  await expect(chart).not.toHaveClass(/chart--shape/);
+  expect(errors).toEqual([]);
+});
+
+test("pinching zooms around the pointer", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  // Zoomed in far enough that the chart scrolls, with Albert in the middle.
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  await zoomIn.click();
+  await zoomIn.click();
+  await afterFrames(page, 5);
+  const albert = page.getByRole("button", { name: /^Albert Hartley/ });
+  await albert.evaluate((card) => {
+    card.scrollIntoView({ block: "center", inline: "center" });
+  });
+  const zoomBefore = await page.locator("output").textContent();
+  const box = await albert.boundingBox();
+  expect(box).not.toBeNull();
+  const before = box ?? { x: 0, y: 0, width: 1, height: 1 };
+  await page.mouse.move(before.x + 10, before.y + 10);
+
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -40);
+  await page.keyboard.up("Control");
+
+  await expect(page.locator("output")).not.toHaveText(zoomBefore ?? "");
+  // The point under the pointer stays under it: Albert's card grows by the
+  // zoom, around that point.
+  await expect
+    .poll(async () => {
+      const after = await albert.boundingBox();
+      if (after === null) return Infinity;
+      const zoom = after.width / before.width;
+      return Math.hypot(
+        after.x + 10 * zoom - (before.x + 10),
+        after.y + 10 * zoom - (before.y + 10),
+      );
+    })
+    .toBeLessThan(2);
 });

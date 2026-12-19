@@ -6,7 +6,8 @@
    bg-paper, text-ink and font-serif come from these. Change a colour here
    and it changes everywhere, dark mode included. */
 @theme {
-  --color-paper: #f7f3ea;
+  --color-paper: #f4efe4;
+  --color-band: #ece5d6;
   --color-card: #fdfbf6;
   --color-card-featured: #fffaf0;
   --color-panel: #efe8da;
@@ -34,6 +35,7 @@
 @media screen and (prefers-color-scheme: dark) {
   :root {
     --color-paper: #1d1a16;
+    --color-band: #242019;
     --color-card: #29251f;
     --color-card-featured: #312a1d;
     --color-panel: #24201b;
@@ -66,26 +68,90 @@
 /* The chart's cards. Chart.sizeOf works out each card's height from the
    padding and line heights here: change both together. */
 @layer components {
+  /* Drawn at --zoom times full size. Lines and labels shrink less than the
+     cards so the shape of the family stays clear from far away. */
+  .chart {
+    zoom: var(--zoom);
+
+    /* At least as wide as the view, so the bands run right across it. */
+    min-width: calc(100% / var(--zoom));
+  }
+
+  .band {
+    @apply absolute inset-x-0;
+  }
+
+  .band:nth-child(even) {
+    @apply bg-band;
+  }
+
+  .band-label {
+    @apply sticky left-0 inline-block px-2 font-sans text-ink-soft tabular-nums;
+    font-size: min(calc(12px / var(--zoom)), 40px);
+    line-height: 1.4;
+  }
+
   .connector {
     fill: none;
     stroke: var(--color-line);
-    stroke-width: 2;
+    stroke-width: min(calc(1.5px / var(--zoom)), 14px);
+    stroke-linejoin: round;
+  }
+
+  /* Each card carries a ribbon down its left edge in the colour of the
+     family the person was born into. */
+  .house-1 {
+    --house: var(--color-surname-1);
+  }
+  .house-2 {
+    --house: var(--color-surname-2);
+  }
+  .house-3 {
+    --house: var(--color-surname-3);
+  }
+  .house-4 {
+    --house: var(--color-surname-4);
+  }
+  .house-5 {
+    --house: var(--color-surname-5);
+  }
+  .house-6 {
+    --house: var(--color-surname-6);
   }
 
   .card {
-    @apply absolute flex items-start gap-2.5 overflow-hidden rounded-md border border-rule bg-card px-3 py-2.5 text-left text-sm/[18px];
+    @apply absolute flex cursor-pointer items-start gap-2.5 overflow-hidden rounded-[3px] border border-rule bg-card px-3 py-2.5 text-left text-sm/[18px];
+    box-shadow:
+      inset 4px 0 0 var(--house, var(--color-line)),
+      0 1px 0 var(--color-rule);
   }
 
+  .card:hover {
+    @apply border-line;
+  }
+
+  /* A double gold frame, like a portrait on a gallery wall. */
   .card--featured {
-    @apply border-2 border-gold bg-card-featured;
+    @apply border-gold bg-card-featured;
+    box-shadow:
+      inset 4px 0 0 var(--house, var(--color-line)),
+      inset 0 0 0 3px var(--color-card-featured),
+      inset 0 0 0 4px var(--color-gold),
+      0 2px 6px rgb(60 40 10 / 0.18);
   }
 
   .card--sparse {
     @apply border-transparent bg-transparent px-2.5 py-1.5;
+    box-shadow: inset 2px 0 0 var(--house, var(--color-line));
+  }
+
+  .card--sparse:hover {
+    @apply border-rule bg-card;
   }
 
   .card.is-selected {
     box-shadow:
+      inset 4px 0 0 var(--house, var(--color-line)),
       0 0 0 3px var(--color-paper),
       0 0 0 5px var(--color-ink);
   }
@@ -99,7 +165,11 @@
   }
 
   .card--sparse .card-name {
-    @apply text-base/[21px];
+    @apply text-base/[21px] font-semibold;
+  }
+
+  .card-dates {
+    @apply tabular-nums;
   }
 
   .card-story {
@@ -112,5 +182,57 @@
 
   .photo--large {
     @apply h-[94px] w-[76px];
+  }
+
+  /* Further out: only names and dates, larger. */
+  .chart--names .card-detail {
+    @apply hidden;
+  }
+
+  .chart--names .card {
+    @apply py-1;
+  }
+
+  /* Further out still: first name and surname, kept at a readable size.
+     The full name stays for screen readers. */
+  .card-short {
+    @apply hidden font-semibold;
+    font-size: calc(12px / var(--zoom));
+    line-height: 1.25;
+  }
+
+  .chart--names .card-short {
+    @apply block;
+  }
+
+  .chart--names .card-name,
+  .chart--names .card-dates {
+    @apply sr-only;
+  }
+
+  /* Far out: each card a block in its family's colour. The text stays for
+     screen readers but is not drawn. */
+  .chart--shape .card {
+    @apply border-transparent;
+    background: var(--house, var(--color-line));
+    box-shadow: none;
+  }
+
+  .chart--shape .card > * {
+    @apply opacity-0;
+  }
+
+  .chart--shape .card--sparse {
+    @apply opacity-60;
+  }
+
+  .chart--shape .card.is-selected {
+    outline: calc(3px / var(--zoom)) solid var(--color-ink);
+  }
+}
+
+@media print {
+  .chart {
+    zoom: 1;
   }
 }
