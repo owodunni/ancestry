@@ -1,5 +1,6 @@
 module MainTest exposing (suite)
 
+import Camera exposing (Camera)
 import Dict
 import Expect
 import Format.Json as Json
@@ -213,56 +214,98 @@ suite =
                     |> Tuple.first
                     |> zoomOf
                     |> Expect.equal (Just 1)
-        , Test.test "zooming around a point keeps that point where it was" <|
-            \() ->
-                opened
-                    |> step (ZoomAround 2 { scrollX = 100, scrollY = 50, x = 200, y = 100 })
-                    |> .file
-                    |> Maybe.map (\file -> ( file.zoomLevel, file.scrollTo |> Maybe.map (\s -> ( s.x, s.y )) ))
-                    |> Expect.equal (Just ( 2, Just ( 400, 200 ) ))
-        , Test.test "zooming again before scrolling carries on from where the last zoom was going" <|
-            \() ->
-                opened
-                    |> step (ZoomAround 0.5 { scrollX = 400, scrollY = 400, x = 100, y = 100 })
-                    |> step (ZoomAround 0.5 { scrollX = 400, scrollY = 400, x = 100, y = 100 })
-                    |> .file
-                    |> Maybe.andThen .scrollTo
-                    |> Maybe.map (\s -> ( s.x, s.y ))
-                    |> Expect.equal (Just ( 25, 25 ))
-        , Test.test "zoom stops at its smallest and largest" <|
-            \() ->
-                [ opened |> step (ZoomAround 100 anchor) |> zoomOf
-                , opened |> step (ZoomAround 0.0001 anchor) |> zoomOf
-                ]
-                    |> Expect.equal [ Just 2, Just 0.03 ]
-        , Test.test "the zoom buttons show the zoom" <|
-            \() ->
-                Main.view (step (ZoomAround 0.5 anchor) opened)
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.tag "output" ]
-                    |> Query.has [ Selector.text "50%" ]
-        , Test.test "zoom out asks to zoom by a step" <|
-            \() ->
-                Main.view opened
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Zoom out") ]
-                    |> Event.simulate Event.click
-                    |> Event.expect (ZoomBy (1 / 1.5))
-        , Test.test "pinching zooms, but the wheel alone scrolls" <|
+        , Test.test "a pinch zooms at once, but cards change detail only when it settles" <|
             \() ->
                 let
-                    wheel : Bool -> Encode.Value
-                    wheel ctrl =
+                    pinched : Model
+                    pinched =
+                        opened
+                            |> step (ZoomAround 0.5 origin)
+                            |> step (ZoomAround 0.5 origin)
+                in
+                [ pinched, step (Settle 1) pinched, step (Settle 2) pinched ]
+                    |> List.map (.file >> Maybe.map (\file -> ( file.camera.zoom, file.settledZoom, file.moving )))
+                    |> Expect.equal
+                        [ Just ( 0.25, 1, True )
+                        , Just ( 0.25, 1, True )
+                        , Just ( 0.25, 0.25, False )
+                        ]
+        , Test.test "the zoom buttons change detail at once" <|
+            \() ->
+                opened
+                    |> step (StepZoomAround 0.5 origin)
+                    |> .file
+                    |> Maybe.map (\file -> ( file.camera.zoom, file.settledZoom ))
+                    |> Expect.equal (Just ( 0.5, 0.5 ))
+        , Test.test "dragging pans the chart by as much as the pointer moved" <|
+            \() ->
+                opened
+                    |> step (PointerDown { id = 1, at = { x = 100, y = 100 } })
+                    |> step (PointerMove { id = 1, at = { x = 130, y = 80 } })
+                    |> step (PointerMove { id = 1, at = { x = 150, y = 90 } })
+                    |> cameraOf
+                    |> Expect.equal (Just { x = 50, y = -10, zoom = 1 })
+        , Test.test "moving the pointer without pressing does not pan" <|
+            \() ->
+                opened
+                    |> step (PointerMove { id = 1, at = { x = 130, y = 80 } })
+                    |> cameraOf
+                    |> Expect.equal (Just { x = 0, y = 0, zoom = 1 })
+        , Test.test "two fingers pinch" <|
+            \() ->
+                opened
+                    |> step (PointerDown { id = 1, at = { x = 90, y = 100 } })
+                    |> step (PointerDown { id = 2, at = { x = 110, y = 100 } })
+                    |> step (PointerMove { id = 2, at = { x = 130, y = 100 } })
+                    |> cameraOf
+                    |> Maybe.map .zoom
+                    |> Expect.equal (Just 2)
+        , Test.test "a drag that ends on a card does not select it, but the next click does" <|
+            \() ->
+                let
+                    dragged : Model
+                    dragged =
+                        opened
+                            |> step (PointerDown { id = 1, at = { x = 100, y = 100 } })
+                            |> step (PointerMove { id = 1, at = { x = 150, y = 100 } })
+                            |> step (PointerUp 1)
+                            |> step (Select "rose")
+                in
+                [ dragged, dragged |> step ForgetDrag |> step (Select "rose") ]
+                    |> List.map (.file >> Maybe.andThen .selected)
+                    |> Expect.equal [ Nothing, Just "rose" ]
+        , Test.test "a click that wobbles a little still selects" <|
+            \() ->
+                opened
+                    |> step (PointerDown { id = 1, at = { x = 100, y = 100 } })
+                    |> step (PointerMove { id = 1, at = { x = 101, y = 102 } })
+                    |> step (PointerUp 1)
+                    |> step (Select "rose")
+                    |> .file
+                    |> Maybe.andThen .selected
+                    |> Expect.equal (Just "rose")
+        , Test.test "when focus scrolls the view, the camera moves instead" <|
+            \() ->
+                opened
+                    |> step (ScrolledBy 40 25)
+                    |> cameraOf
+                    |> Expect.equal (Just { x = -40, y = -25, zoom = 1 })
+        , Test.test "the wheel pans, Shift+wheel pans sideways, and Ctrl+wheel zooms around the pointer" <|
+            \() ->
+                let
+                    wheel : { ctrl : Bool, shift : Bool, deltaMode : Int } -> Encode.Value
+                    wheel { ctrl, shift, deltaMode } =
                         Encode.object
                             [ ( "ctrlKey", Encode.bool ctrl )
-                            , ( "deltaY", Encode.float 0 )
-                            , ( "clientX", Encode.float 300 )
-                            , ( "clientY", Encode.float 200 )
+                            , ( "shiftKey", Encode.bool shift )
+                            , ( "deltaMode", Encode.int deltaMode )
+                            , ( "deltaX", Encode.float 0 )
+                            , ( "deltaY", Encode.float 3 )
+                            , ( "pageX", Encode.float 300 )
+                            , ( "pageY", Encode.float 200 )
                             , ( "currentTarget"
                               , Encode.object
-                                    [ ( "scrollLeft", Encode.float 10 )
-                                    , ( "scrollTop", Encode.float 20 )
-                                    , ( "offsetLeft", Encode.float 0 )
+                                    [ ( "offsetLeft", Encode.float 0 )
                                     , ( "offsetTop", Encode.float 0 )
                                     , ( "offsetParent", Encode.object [ ( "offsetLeft", Encode.float 0 ), ( "offsetTop", Encode.float 100 ) ] )
                                     ]
@@ -274,21 +317,41 @@ suite =
                         Main.view opened |> Query.fromHtml |> Query.find [ Selector.id "chart" ]
                 in
                 Expect.all
-                    [ \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel True)) |> Event.expect (ZoomAround 1 { scrollX = 10, scrollY = 20, x = 300, y = 100 })
-                    , \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel False)) |> Event.toResult |> Expect.err
+                    [ \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel { ctrl = False, shift = False, deltaMode = 0 })) |> Event.expect (PanBy 0 -3)
+                    , \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel { ctrl = False, shift = False, deltaMode = 1 })) |> Event.expect (PanBy 0 -48)
+                    , \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel { ctrl = False, shift = True, deltaMode = 0 })) |> Event.expect (PanBy -3 0)
+                    , \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel { ctrl = True, shift = False, deltaMode = 0 })) |> Event.expect (ZoomAround (e ^ -0.03) { x = 300, y = 100 })
                     ]
                     ()
+        , Test.test "the zoom buttons show the zoom" <|
+            \() ->
+                Main.view (step (StepZoomAround 0.5 origin) opened)
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "output" ]
+                    |> Query.has [ Selector.text "50%" ]
+        , Test.test "zoom out asks to zoom by a step" <|
+            \() ->
+                Main.view opened
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Zoom out") ]
+                    |> Event.simulate Event.click
+                    |> Event.expect (ZoomBy (1 / 1.5))
         ]
 
 
-anchor : Main.Anchor
-anchor =
-    { scrollX = 0, scrollY = 0, x = 0, y = 0 }
+origin : Camera.Point
+origin =
+    { x = 0, y = 0 }
 
 
 zoomOf : Model -> Maybe Float
 zoomOf =
-    .file >> Maybe.map .zoomLevel
+    cameraOf >> Maybe.map .zoom
+
+
+cameraOf : Model -> Maybe Camera
+cameraOf =
+    .file >> Maybe.map .camera
 
 
 {-| The sample tree, as if opened from a file.

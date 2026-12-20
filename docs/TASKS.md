@@ -53,6 +53,10 @@ A layered (Sugiyama-style) layout that knows about families, so trees of
 - [x] Connectors for marriages and descent, drawn in SVG.
 - [x] Zoom: buttons, Ctrl+wheel and pinch around the pointer, Fit; cards
       show less the further out (names, then blocks in family colours).
+- [x] Smooth pan and zoom, like a whiteboard: the chart moves under a
+      camera (one CSS transform) instead of CSS zoom and scrolling. Drag or
+      wheel to pan, Ctrl+wheel or pinch to zoom around the pointer; cards
+      change detail and text redraws sharp only once a gesture settles.
 - [ ] Focus on a person; choose ancestors, descendants or both.
 - [ ] Visual style: palette, typography, ornaments, optional family shields
       (CK3-inspired, original art).

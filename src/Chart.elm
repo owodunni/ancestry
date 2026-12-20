@@ -5,6 +5,7 @@ their name and dates, plus more lines the more we know about them. Lines
 between the cards join partners and lead down to their children.
 -}
 
+import Camera exposing (Camera)
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -26,7 +27,12 @@ type alias Config msg =
     , layout : Layout
     , selected : Maybe PersonId
     , onSelect : PersonId -> msg
-    , zoomLevel : Float
+    , camera : Camera
+
+    -- The zoom once the last gesture settled: what the cards show, and how
+    -- thick lines are, change only then, not with every step of a pinch.
+    , settledZoom : Float
+    , moving : Bool
     }
 
 
@@ -64,15 +70,34 @@ type alias CardContent =
 
 view : Config msg -> Html msg
 view config =
-    Html.div
-        [ Attr.class ("chart relative chart--" ++ zoomDetailName (zoomDetail config.zoomLevel))
+    Html.div [ Attr.class "absolute inset-0" ]
+        [ viewBirthYearBands config.camera config.layout.bands
+        , Html.div
+            [ Attr.classList
+                [ ( "chart chart--" ++ zoomDetailName (zoomDetail config.settledZoom), True )
+                , ( "is-moving", config.moving )
+                ]
 
-        -- Attr.style cannot set custom properties such as --zoom.
-        , Attr.attribute "style"
-            ("width:" ++ px config.layout.width ++ ";height:" ++ px config.layout.height ++ ";--zoom:" ++ String.fromFloat config.zoomLevel)
+            -- Attr.style cannot set custom properties such as --zoom.
+            , Attr.attribute "style"
+                ("width:"
+                    ++ px config.layout.width
+                    ++ ";height:"
+                    ++ px config.layout.height
+                    ++ ";--zoom:"
+                    ++ String.fromFloat config.settledZoom
+                    ++ ";transform:translate("
+                    ++ px config.camera.x
+                    ++ ","
+                    ++ px config.camera.y
+                    ++ ") scale("
+                    ++ String.fromFloat config.camera.zoom
+                    ++ ")"
+                )
+            ]
+            -- Lazy so that panning and zooming leave the cards alone.
+            [ Html.Lazy.lazy4 viewDrawing config.onSelect config.tree config.layout config.selected ]
         ]
-        -- Lazy so that zooming leaves the cards to the browser's CSS zoom.
-        [ Html.Lazy.lazy4 viewDrawing config.onSelect config.tree config.layout config.selected ]
 
 
 viewDrawing : (PersonId -> msg) -> Tree -> Layout -> Maybe PersonId -> Html msg
@@ -83,8 +108,7 @@ viewDrawing onSelect tree layout selected =
             surnameColourClasses tree
     in
     Html.div [ Attr.class "absolute inset-0" ]
-        (viewBirthYearBands layout.bands
-            :: viewConnectors layout
+        (viewConnectors layout
             :: (tree.people
                     |> Dict.values
                     |> List.filterMap
@@ -96,19 +120,26 @@ viewDrawing onSelect tree layout selected =
         )
 
 
-viewBirthYearBands : List GenerationBand -> Html msg
-viewBirthYearBands bands =
+{-| Bands run right across the view, whatever part of the chart is in it, so
+they are drawn in the view rather than on the chart.
+-}
+viewBirthYearBands : Camera -> List GenerationBand -> Html msg
+viewBirthYearBands camera bands =
     Html.div [ Attr.class "bands", Attr.attribute "aria-hidden" "true" ]
         (List.map
             (\band ->
                 Html.div
                     [ Attr.class "band"
-                    , Attr.style "top" (px band.top)
-                    , Attr.style "height" (px band.height)
+                    , Attr.style "top" (px (camera.y + band.top * camera.zoom))
+                    , Attr.style "height" (px (band.height * camera.zoom))
                     ]
                     [ case band.typicalBirthYear of
                         Just year ->
-                            Html.span [ Attr.class "band-label" ] [ Html.text ("born c. " ++ String.fromInt (year // 10 * 10)) ]
+                            if band.height * camera.zoom < bandLabelHeight then
+                                Html.text ""
+
+                            else
+                                Html.span [ Attr.class "band-label" ] [ Html.text ("born c. " ++ String.fromInt (year // 10 * 10)) ]
 
                         Nothing ->
                             Html.text ""
@@ -116,6 +147,14 @@ viewBirthYearBands bands =
             )
             bands
         )
+
+
+{-| The height of a band's label in style.css: a band thinner than this
+leaves its label out rather than overlap the next.
+-}
+bandLabelHeight : Float
+bandLabelHeight =
+    17
 
 
 viewConnectors : Layout -> Html msg
