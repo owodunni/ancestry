@@ -168,6 +168,16 @@ suite =
                 villageHouses
                     |> List.filter (\house -> nearestCouple (house ++ "Late") /= Just house)
                     |> Expect.equal []
+        , Test.test "families whose sibling bars would overlap draw them at different heights" <|
+            \() ->
+                Layout.layout (\_ -> { width = 100, height = 50 }) intermarriedVillage
+                    |> overlappingBars
+                    |> Expect.equal []
+        , Test.test "the sample's sibling bars never overlap" <|
+            \() ->
+                Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
+                    |> overlappingBars
+                    |> Expect.equal []
         , Test.test "parents that list each other as children still finish" <|
             \() ->
                 Layout.generations loop
@@ -184,6 +194,50 @@ suite =
 sampleBoxes : () -> Dict String Box
 sampleBoxes () =
     (Layout.layout (Chart.sizeOf Sample.tree) Sample.tree).boxes
+
+
+{-| Pairs of families whose sibling bars share a height and some width.
+-}
+overlappingBars : Layout -> List ( List String, List String )
+overlappingBars result =
+    let
+        bars : List ( List String, ( Float, Float, Float ) )
+        bars =
+            result.connectors
+                |> List.filterMap
+                    (\connector ->
+                        case connector.segments of
+                            [ _, bar, _ ] ->
+                                Just ( ( connector.family, bar.y ), ( bar.x, bar.x + bar.length ) )
+
+                            _ ->
+                                Nothing
+                    )
+                |> List.foldl
+                    (\( key, ( left, right ) ) ->
+                        Dict.update key (Maybe.map (\( l, r ) -> ( min l left, max r right )) >> Maybe.withDefault ( left, right ) >> Just)
+                    )
+                    Dict.empty
+                |> Dict.toList
+                |> List.map (\( ( family, y ), ( left, right ) ) -> ( family, ( y, left, right ) ))
+
+        overlap : ( Float, Float, Float ) -> ( Float, Float, Float ) -> Bool
+        overlap ( y1, l1, r1 ) ( y2, l2, r2 ) =
+            y1 == y2 && l1 <= r2 && l2 <= r1
+    in
+    bars
+        |> List.concatMap
+            (\( a, barA ) ->
+                List.filterMap
+                    (\( b, barB ) ->
+                        if a < b && overlap barA barB then
+                            Just ( a, b )
+
+                        else
+                            Nothing
+                    )
+                    bars
+            )
 
 
 pairIfOverlapping : ( String, Box ) -> ( String, Box ) -> Maybe ( String, String )

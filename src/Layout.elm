@@ -107,6 +107,16 @@ childLineAboveCard =
     28
 
 
+barSpacing : Float
+barSpacing =
+    10
+
+
+barClearance : Float
+barClearance =
+    16
+
+
 layout : (Person -> Size) -> Tree -> Layout
 layout sizeOf tree =
     separateFamiliesLargestFirst tree
@@ -231,17 +241,44 @@ layoutFamily sizeOf tree =
         xs =
             xPositions tree links widthOf rows |> normalise
 
-        rowsWithTopAndHeight : List ( List PersonId, Float, Float )
+        rowOf : Dict PersonId Int
+        rowOf =
+            rows
+                |> List.indexedMap (\index row -> List.map (\id -> ( id, index )) row)
+                |> List.concat
+                |> Dict.fromList
+
+        tracks : Dict ( List PersonId, Int ) Int
+        tracks =
+            barTracks widthOf xs rowOf tree.families
+
+        gapAbove : Int -> Float
+        gapAbove index =
+            tracks
+                |> Dict.filter (\( _, row ) _ -> row == index)
+                |> Dict.values
+                |> List.maximum
+                |> Maybe.withDefault 0
+                |> (\highest -> rowGap + toFloat highest * barSpacing)
+
+        trackOf : Family -> PersonId -> Int
+        trackOf family child =
+            Dict.get child rowOf
+                |> Maybe.andThen (\row -> Dict.get ( family.partners, row ) tracks)
+                |> Maybe.withDefault 0
+
+        rowsWithTopAndHeight : List ( Int, ( List PersonId, Float, Float ) )
         rowsWithTopAndHeight =
             rows
+                |> List.indexedMap Tuple.pair
                 |> List.foldl
-                    (\row ( top, acc ) ->
+                    (\( index, row ) ( top, acc ) ->
                         let
                             height : Float
                             height =
                                 row |> List.filterMap (\id -> Dict.get id sizes) |> List.map .height |> List.maximum |> Maybe.withDefault 0
                         in
-                        ( top + height + rowGap, ( row, top, height ) :: acc )
+                        ( top + height + gapAbove (index + 1), ( index, ( row, top, height ) ) :: acc )
                     )
                     ( margin, [] )
                 |> Tuple.second
@@ -251,7 +288,7 @@ layoutFamily sizeOf tree =
         boxes =
             rowsWithTopAndHeight
                 |> List.concatMap
-                    (\( row, top, _ ) ->
+                    (\( _, ( row, top, _ ) ) ->
                         List.filterMap (\id -> Maybe.map2 (\x size -> ( id, Box x top size.width size.height )) (Dict.get id xs) (Dict.get id sizes)) row
                     )
                 |> Dict.fromList
@@ -259,9 +296,9 @@ layoutFamily sizeOf tree =
         bands : List GenerationBand
         bands =
             List.map
-                (\( row, top, height ) ->
-                    { top = top - rowGap / 2
-                    , height = height + rowGap
+                (\( index, ( row, top, height ) ) ->
+                    { top = top - gapAbove index / 2
+                    , height = height + gapAbove index / 2 + gapAbove (index + 1) / 2
                     , typicalBirthYear = row |> List.filterMap (\id -> Tree.person id tree |> Maybe.andThen .born) |> median
                     }
                 )
@@ -272,7 +309,7 @@ layoutFamily sizeOf tree =
             Dict.values boxes
     in
     { boxes = boxes
-    , connectors = List.concatMap (connectorsFor boxes) tree.families
+    , connectors = List.concatMap (\family -> connectorsFor boxes (trackOf family) family) tree.families
     , bands = bands
     , width = (all |> List.map (\b -> b.x + b.width) |> List.maximum |> Maybe.withDefault 0) + margin
     , height = (all |> List.map (\b -> b.y + b.height) |> List.maximum |> Maybe.withDefault 0) + margin
@@ -786,8 +823,63 @@ normalise xs =
 -- LINES
 
 
-connectorsFor : Dict PersonId Box -> Family -> List Connector
-connectorsFor boxes family =
+{-| In each row, families whose sibling bars would overlap get their own
+track, counted up from the children; the rest share track 0.
+-}
+barTracks : (PersonId -> Float) -> Dict PersonId Float -> Dict PersonId Int -> List Family -> Dict ( List PersonId, Int ) Int
+barTracks widthOf xs rowOf families =
+    let
+        barsOf : Family -> List ( ( Int, Float ), ( Float, List PersonId ) )
+        barsOf family =
+            case descentLineStartX widthOf xs family of
+                Just stem ->
+                    family.children
+                        |> List.filterMap (\c -> Maybe.map2 (\row x -> ( row, x + widthOf c / 2 )) (Dict.get c rowOf) (Dict.get c xs))
+                        |> List.foldl (\( row, centre ) -> Dict.update row (Maybe.withDefault [ stem ] >> (::) centre >> Just)) Dict.empty
+                        |> Dict.toList
+                        |> List.filterMap
+                            (\( row, ends ) ->
+                                Maybe.map2 (\left right -> ( ( row, left ), ( right, family.partners ) ))
+                                    (List.minimum ends)
+                                    (List.maximum ends)
+                            )
+
+                Nothing ->
+                    []
+
+        lowestFree : Dict ( Int, Int ) Float -> Int -> Float -> Int -> Int
+        lowestFree rightEnds row left track =
+            case Dict.get ( row, track ) rightEnds of
+                Just right ->
+                    if right + barClearance > left then
+                        lowestFree rightEnds row left (track + 1)
+
+                    else
+                        track
+
+                Nothing ->
+                    track
+    in
+    families
+        |> List.concatMap barsOf
+        |> List.sortBy Tuple.first
+        |> List.foldl
+            (\( ( row, left ), ( right, partners ) ) ( assigned, rightEnds ) ->
+                let
+                    track : Int
+                    track =
+                        lowestFree rightEnds row left 0
+                in
+                ( Dict.insert ( partners, row ) track assigned
+                , Dict.insert ( row, track ) right rightEnds
+                )
+            )
+            ( Dict.empty, Dict.empty )
+        |> Tuple.first
+
+
+connectorsFor : Dict PersonId Box -> (PersonId -> Int) -> Family -> List Connector
+connectorsFor boxes trackOf family =
     let
         partners : List Box
         partners =
@@ -832,7 +924,7 @@ connectorsFor boxes family =
                                             let
                                                 busY : Float
                                                 busY =
-                                                    child.y - childLineAboveCard
+                                                    child.y - childLineAboveCard - toFloat (trackOf c) * barSpacing
 
                                                 childX : Float
                                                 childX =
