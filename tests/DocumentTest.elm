@@ -4,7 +4,6 @@ import Dict
 import Document exposing (Document)
 import Expect
 import Fuzz
-import Random
 import Sample
 import Test exposing (Test)
 import Tree exposing (PersonId, Tree)
@@ -17,14 +16,14 @@ suite =
             \() ->
                 Document.toTree sample
                     |> Expect.equal { tree | families = List.sortBy .id tree.families }
-        , Test.test "every element starts at version 1" <|
+        , Test.test "every imported element starts at version 1 with no nonce, so two imports of one file are the same" <|
             \() ->
                 List.concat
-                    [ Dict.values sample.people |> List.map .version
-                    , Dict.values sample.families |> List.map .version
-                    , Dict.values sample.children |> List.map .version
+                    [ Dict.values sample.people |> List.map (\p -> ( p.version, p.nonce ))
+                    , Dict.values sample.families |> List.map (\family -> ( family.version, family.nonce ))
+                    , Dict.values sample.children |> List.map (\place -> ( place.version, place.nonce ))
                     ]
-                    |> List.all ((==) 1)
+                    |> List.all ((==) ( 1, 0 ))
                     |> Expect.equal True
         , Test.test "changing someone raises their version and changes only them" <|
             \() ->
@@ -100,7 +99,7 @@ tree =
 
 sample : Document
 sample =
-    Document.fromTree (Random.initialSeed 42) tree |> Tuple.first
+    Document.fromTree tree
 
 
 feature : Document.Nonce -> PersonId -> Document -> Document

@@ -1,11 +1,12 @@
 module Format.JsonTest exposing (suite)
 
 import Dict
+import Document exposing (Document)
 import Expect
 import Format.Json as Json
 import Sample
 import Test exposing (Test)
-import Tree exposing (Death(..))
+import Tree exposing (Death(..), PersonId, Tree)
 
 
 suite : Test
@@ -13,18 +14,35 @@ suite =
     Test.describe "Format.Json"
         [ Test.test "a saved tree opens as it was" <|
             \() ->
-                Json.encode Sample.tree
+                Json.encode sample
                     |> Json.decode
-                    |> Expect.equal (Ok Sample.tree)
+                    |> Expect.equal (Ok sample)
+        , Test.test "versions, nonces, deletions and the order of children are kept" <|
+            \() ->
+                Json.encode changed
+                    |> Json.decode
+                    |> Expect.equal (Ok changed)
+        , Test.test "a tree that has not changed since it was imported is saved without versions" <|
+            \() ->
+                Json.encode sample
+                    |> (\text -> List.map (\key -> String.contains key text) [ "nonce", "deleted", "renamed", "order" ])
+                    |> Expect.equal [ False, False, False, False ]
+        , Test.test "two saved copies of a file reconcile, keeping the changes in each" <|
+            \() ->
+                Result.map2 Document.reconcile
+                    (Json.decode (Json.encode (featured 5 "rose" sample)))
+                    (Json.decode (Json.encode (featured 9 "albert" sample)))
+                    |> Result.map (Document.toTree >> .people >> Dict.filter (\_ p -> p.featured) >> Dict.keys)
+                    |> Expect.equal (Ok [ "albert", "lily", "rose", "william" ])
         , Test.test "unknown facts are left out of the file" <|
             \() ->
-                Json.encode Sample.tree
+                Json.encode sample
                     |> String.contains "null"
                     |> Expect.equal False
         , Test.test "only id, given name and surname are needed" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss" } ]""" """[ { "partners": [ "a" ] } ]"""
-                    |> Json.decode
+                    |> decodeTree
                     |> Result.map (\tree -> ( Dict.values tree.people, tree.families ))
                     |> Expect.equal
                         (Ok
@@ -48,7 +66,7 @@ suite =
         , Test.test "null counts as unknown" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss", "born": null } ]""" "[]"
-                    |> Json.decode
+                    |> decodeTree
                     |> Result.map (\tree -> Dict.values tree.people |> List.map .born)
                     |> Expect.equal (Ok [ Nothing ])
         , Test.test "a fact of the wrong kind is an error, not unknown" <|
@@ -62,7 +80,7 @@ suite =
                     |> Expect.equal (List.repeat 4 (Err "This is not a family tree file."))
         , Test.test "a file from a newer version says so" <|
             \() ->
-                Json.decode """{ "format": "ancestry", "version": 2, "anything": "new" }"""
+                Json.decode """{ "format": "ancestry", "version": 3, "anything": "new" }"""
                     |> Expect.equal (Err "This file was saved by a newer version of Ancestry.")
         , Test.test "a family with someone missing is refused" <|
             \() ->
@@ -77,9 +95,9 @@ suite =
         , Test.test "a family without an id is named after its place in the list" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss" } ]""" """[ { "id": "home", "partners": [ "a" ] }, { "partners": [ "a" ] } ]"""
-                    |> Json.decode
+                    |> decodeTree
                     |> Result.map (.families >> List.map .id)
-                    |> Expect.equal (Ok [ "home", "f2" ])
+                    |> Expect.equal (Ok [ "f2", "home" ])
         , Test.test "the same family twice is refused" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss" } ]""" """[ { "id": "f2", "partners": [ "a" ] }, { "partners": [ "a" ] } ]"""
@@ -91,3 +109,35 @@ suite =
 file : String -> String -> String
 file people families =
     """{ "format": "ancestry", "version": 1, "name": "Moss", "people": """ ++ people ++ """, "families": """ ++ families ++ " }"
+
+
+decodeTree : String -> Result String Tree
+decodeTree =
+    Json.decode >> Result.map Document.toTree
+
+
+sample : Document
+sample =
+    Document.fromTree Sample.tree
+
+
+featured : Document.Nonce -> PersonId -> Document -> Document
+featured nonce id =
+    Document.updatePerson nonce id (\p -> { p | featured = True })
+
+
+{-| Rose featured, Albert deleted, the tree renamed and William moved after his
+siblings.
+-}
+changed : Document
+changed =
+    let
+        document : Document
+        document =
+            featured -12 "rose" sample
+    in
+    { document
+        | name = { version = 2, nonce = 3, deleted = False, value = "The Hartleys" }
+        , people = Dict.update "albert" (Maybe.map (\p -> { p | version = 2, nonce = 77, deleted = True })) document.people
+        , children = Dict.update ( "thomas-ellen", "william" ) (Maybe.map (\place -> { place | version = 2, nonce = 4, value = { order = 5 } })) document.children
+    }

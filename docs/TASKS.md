@@ -109,9 +109,11 @@ for merging copies of a file, and later for editing together.
       id, a version raised on every change, a random nonce and a deleted
       mark. Two copies reconcile element by element, the later change
       winning (`src/Document.elm`). Families have ids in the native JSON.
-- [ ] Native JSON saves the document, versions and deleted elements
-      included, so a saved file can be reconciled with another copy of it.
-      GEDCOM import keeps building the document from its records' ids.
+- [x] Native JSON saves the document (format version 2), versions and
+      deleted elements included, so a saved file can be reconciled with
+      another copy of it. Imports start every element at version 1 with no
+      nonce, so two imports of the same file are the same document; version
+      1 files still open.
 - [ ] Events, places and sources from the full data model as elements of
       their own.
 - [ ] Merge copies: import another copy of the open tree and reconcile the

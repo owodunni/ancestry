@@ -5,6 +5,7 @@ module Document exposing
     , Partnership
     , Versioned
     , fromTree
+    , imported
     , nonce
     , reconcile
     , toTree
@@ -78,45 +79,31 @@ nonce =
     Random.int Random.minInt Random.maxInt
 
 
-fromTree : Random.Seed -> Tree -> ( Document, Random.Seed )
-fromTree seed tree =
-    let
-        ( name, afterName ) =
-            created tree.name seed
-
-        ( people, afterPeople ) =
-            createdAll (Dict.toList tree.people) afterName
-
-        ( families, afterFamilies ) =
-            createdAll
-                (List.map (\family -> ( family.id, { partners = family.partners, married = family.married } )) tree.families)
-                afterPeople
-
-        ( children, afterChildren ) =
-            createdAll
-                (List.concatMap
-                    (\family -> List.indexedMap (\order child -> ( ( family.id, child ), { order = order } )) family.children)
-                    tree.families
-                )
-                afterFamilies
-    in
-    ( { name = name, people = people, families = families, children = children }, afterChildren )
+{-| A tree read from a file that does not keep versions. Every element
+starts the same way, so two people who import the same file get the same
+document, and their copies reconcile without either side winning.
+-}
+fromTree : Tree -> Document
+fromTree tree =
+    { name = imported tree.name
+    , people = Dict.map (\_ p -> imported p) tree.people
+    , families =
+        tree.families
+            |> List.map (\family -> ( family.id, imported { partners = family.partners, married = family.married } ))
+            |> Dict.fromList
+    , children =
+        tree.families
+            |> List.concatMap
+                (\family -> List.indexedMap (\order child -> ( ( family.id, child ), imported { order = order } )) family.children)
+            |> Dict.fromList
+    }
 
 
-created : a -> Random.Seed -> ( Versioned a, Random.Seed )
-created value seed =
-    Random.step nonce seed
-        |> Tuple.mapFirst (\n -> { version = 1, nonce = n, deleted = False, value = value })
-
-
-createdAll : List ( comparable, a ) -> Random.Seed -> ( Dict comparable (Versioned a), Random.Seed )
-createdAll entries seed =
-    List.foldl
-        (\( key, value ) ( dict, before ) ->
-            created value before |> Tuple.mapFirst (\element -> Dict.insert key element dict)
-        )
-        ( Dict.empty, seed )
-        entries
+{-| An element as it comes from a file that does not keep versions.
+-}
+imported : a -> Versioned a
+imported value =
+    { version = 1, nonce = 0, deleted = False, value = value }
 
 
 {-| The tree as the chart draws it: deleted elements left out, and so is any
