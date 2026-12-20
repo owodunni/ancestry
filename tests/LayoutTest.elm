@@ -148,6 +148,26 @@ suite =
                 in
                 centre "lily"
                     |> Expect.within (Expect.Absolute 1) ((rightOf "grace" + leftOf "david") / 2)
+        , Test.test "a child born generations after their siblings still sits under their parents" <|
+            \() ->
+                let
+                    boxes : Dict String Box
+                    boxes =
+                        Layout.layout (\_ -> { width = 100, height = 50 }) intermarriedVillage |> .boxes
+
+                    centre : String -> Float
+                    centre id =
+                        Dict.get id boxes |> Maybe.map (\box -> box.x + box.width / 2) |> Maybe.withDefault 0
+
+                    nearestCouple : String -> Maybe String
+                    nearestCouple late =
+                        villageHouses
+                            |> List.sortBy (\house -> abs (centre (house ++ "Father") - centre late))
+                            |> List.head
+                in
+                villageHouses
+                    |> List.filter (\house -> nearestCouple (house ++ "Late") /= Just house)
+                    |> Expect.equal []
         , Test.test "parents that list each other as children still finish" <|
             \() ->
                 Layout.generations loop
@@ -217,4 +237,37 @@ loop =
         [ { partners = [ "a" ], married = Nothing, children = [ "b" ] }
         , { partners = [ "b" ], married = Nothing, children = [ "a" ] }
         ]
+    }
+
+
+villageHouses : List String
+villageHouses =
+    [ "a", "b", "c", "d", "e", "f" ]
+
+
+{-| Houses whose eldest children marry into the next house and have a
+child, and whose youngest child is born so late that they share that
+grandchild's row, two rows below their parents.
+-}
+intermarriedVillage : Tree
+intermarriedVillage =
+    let
+        house : Int -> String -> List ( String, Int )
+        house index name =
+            [ ( name ++ "Father", 1800 + index ), ( name ++ "Mother", 1800 + index ), ( name ++ "Eldest", 1830 + index ), ( name ++ "Late", 1875 ) ]
+
+        pairs : List ( String, String )
+        pairs =
+            List.map2 Tuple.pair villageHouses (List.drop 1 villageHouses)
+    in
+    { name = "Village"
+    , people =
+        (List.concat (List.indexedMap house villageHouses)
+            ++ List.map (\( left, right ) -> ( left ++ right ++ "Child", 1862 )) pairs
+        )
+            |> List.map (\( id, born ) -> ( id, bornIn born id ))
+            |> Dict.fromList
+    , families =
+        List.map (\name -> { partners = [ name ++ "Father", name ++ "Mother" ], married = Nothing, children = [ name ++ "Eldest", name ++ "Late" ] }) villageHouses
+            ++ List.map (\( left, right ) -> { partners = [ left ++ "Eldest", right ++ "Eldest" ], married = Nothing, children = [ left ++ right ++ "Child" ] }) pairs
     }

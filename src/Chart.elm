@@ -12,7 +12,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Lazy
 import Knowledge exposing (Level(..))
-import Layout exposing (Box, GenerationBand, Layout, Segment, Size)
+import Layout exposing (Box, Connector, GenerationBand, Layout, Segment, Size)
 import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
@@ -171,6 +171,15 @@ bandLabelHeight =
 -}
 viewConnectors : (PersonId -> Bool) -> Layout -> Html msg
 viewConnectors isFaded layout =
+    let
+        colours : Dict (List PersonId) Int
+        colours =
+            familyColours layout
+
+        colourOf : Connector -> String
+        colourOf connector =
+            "line-" ++ String.fromInt (Dict.get connector.family colours |> Maybe.withDefault 0)
+    in
     Svg.svg
         [ SvgAttr.class "connectors absolute inset-0"
         , SvgAttr.width (String.fromFloat layout.width)
@@ -183,11 +192,15 @@ viewConnectors isFaded layout =
                 Svg.path
                     [ SvgAttr.d (String.join " " (List.map pathOf connector.segments))
                     , SvgAttr.class
-                        (if List.length (List.filter (not << isFaded) connector.people) < 2 then
-                            "connector is-faded"
+                        (String.join " "
+                            [ "connector"
+                            , colourOf connector
+                            , if List.length (List.filter (not << isFaded) connector.people) < 2 then
+                                "is-faded"
 
-                         else
-                            "connector"
+                              else
+                                ""
+                            ]
                         )
                     ]
                     []
@@ -271,6 +284,27 @@ viewCard onSelect tree selectedId faded surnameStyles p box =
                     )
                ]
         )
+
+
+{-| One of six colours for each family's lines, numbered in reading order of
+where the parents sit, so that families side by side never share a colour.
+-}
+familyColours : Layout -> Dict (List PersonId) Int
+familyColours layout =
+    layout.connectors
+        |> List.map .family
+        |> Set.fromList
+        |> Set.toList
+        |> List.filterMap
+            (\family ->
+                family
+                    |> List.filterMap (\p -> Dict.get p layout.boxes)
+                    |> List.head
+                    |> Maybe.map (\box -> ( ( box.y, box.x ), family ))
+            )
+        |> List.sort
+        |> List.indexedMap (\index ( _, family ) -> ( family, modBy 6 index + 1 ))
+        |> Dict.fromList
 
 
 pathOf : Segment -> String

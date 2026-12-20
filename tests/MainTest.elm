@@ -136,6 +136,26 @@ suite =
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
                     |> Query.findAll [ Selector.tag "path" ]
                     |> Query.count (Expect.equal (5 + 9))
+        , Test.test "each family's lines share a colour, numbered in reading order" <|
+            \() ->
+                let
+                    linesIn : Int -> Int -> Query.Single Msg -> Expect.Expectation
+                    linesIn colour count =
+                        Query.findAll [ Selector.tag "path", Selector.class ("line-" ++ String.fromInt colour) ]
+                            >> Query.count (Expect.equal count)
+                in
+                Main.view opened
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
+                    -- A marriage line plus one line per child.
+                    |> Expect.all
+                        [ linesIn 1 (1 + 3) -- Thomas and Ellen
+                        , linesIn 2 (1 + 1) -- Johan and Maria
+                        , linesIn 3 (1 + 2) -- Albert and Ingrid
+                        , linesIn 4 (1 + 2) -- Margaret and Raymond
+                        , linesIn 5 (1 + 1) -- Grace and David
+                        , linesIn 6 0
+                        ]
         , Test.test "clicking the open person again closes the panel" <|
             \() ->
                 opened

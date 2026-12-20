@@ -47,9 +47,11 @@ type alias Segment =
 
 
 {-| The lines joining some people: two partners, or parents and a child.
+`family` names the partners whose family the line belongs to.
 -}
 type alias Connector =
-    { people : List PersonId
+    { family : List PersonId
+    , people : List PersonId
     , segments : List Segment
     }
 
@@ -87,7 +89,7 @@ siblingGap =
 
 otherGap : Float
 otherGap =
-    56
+    96
 
 
 rowGap : Float
@@ -494,8 +496,12 @@ untangle tree links rows =
                 size =
                     toFloat (List.length ordered)
             in
+            -- Every row placed so far, not just the last: rows go by birth year,
+            -- so parents can be several rows away.
             ( ordered :: done
-            , ordered |> List.indexedMap (\index id -> ( id, (toFloat index + 0.5) / size )) |> Dict.fromList
+            , ordered
+                |> List.indexedMap (\index id -> ( id, (toFloat index + 0.5) / size ))
+                |> List.foldl (\( id, at ) -> Dict.insert id at) placed
             )
 
         sweepDown : List (List PersonId) -> List (List PersonId)
@@ -804,7 +810,8 @@ connectorsFor boxes family =
         marriage =
             case partners of
                 first :: second :: _ ->
-                    [ { people = family.partners
+                    [ { family = family.partners
+                      , people = family.partners
                       , segments = [ across (first.y + marriageLineBelowCardTop) (first.x + first.width) second.x ]
                       }
                     ]
@@ -831,7 +838,8 @@ connectorsFor boxes family =
                                                 childX =
                                                     child.x + child.width / 2
                                             in
-                                            { people = family.partners ++ [ c ]
+                                            { family = family.partners
+                                            , people = family.partners ++ [ c ]
                                             , segments =
                                                 [ down x y busY
                                                 , across busY x childX

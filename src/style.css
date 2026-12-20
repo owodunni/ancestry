@@ -107,6 +107,28 @@
     stroke-linejoin: round;
   }
 
+  /* Each family's lines in one colour, so neighbouring families' lines
+     can be told apart where they run side by side. Written out in full so
+     that Tailwind keeps the colours. */
+  .line-1 {
+    stroke: var(--color-surname-1);
+  }
+  .line-2 {
+    stroke: var(--color-surname-2);
+  }
+  .line-3 {
+    stroke: var(--color-surname-3);
+  }
+  .line-4 {
+    stroke: var(--color-surname-4);
+  }
+  .line-5 {
+    stroke: var(--color-surname-5);
+  }
+  .line-6 {
+    stroke: var(--color-surname-6);
+  }
+
   /* Each card carries a ribbon down its left edge in the colour of the
      family the person was born into. */
   .house-1 {
