@@ -53,17 +53,10 @@ type alias OpenFile =
     , selected : Maybe PersonId
     , camera : Camera
     , settledZoom : Float
-
-    -- Counts camera moves, so that a pause after the last one settles it.
-    , moves : Int
+    , cameraMoves : Int
     , moving : Bool
-
-    -- Fingers or the mouse button on the chart, by pointer id.
-    , pointers : Dict Int Point
-
-    -- How far the pointers have dragged the chart since they went down: a
-    -- drag is not a click on the card it started on.
-    , dragged : Float
+    , pressedPointers : Dict Int Point
+    , dragDistance : Float
     }
 
 
@@ -141,10 +134,10 @@ update msg model =
                                 , selected = Nothing
                                 , camera = Camera.initial
                                 , settledZoom = Camera.initial.zoom
-                                , moves = 0
+                                , cameraMoves = 0
                                 , moving = False
-                                , pointers = Dict.empty
-                                , dragged = 0
+                                , pressedPointers = Dict.empty
+                                , dragDistance = 0
                                 }
                       , importError = Nothing
                       }
@@ -164,7 +157,7 @@ update msg model =
         Select id ->
             ( mapFile
                 (\file ->
-                    if file.dragged > clickSlop then
+                    if file.dragDistance > maxClickWobble then
                         file
 
                     else
@@ -204,7 +197,7 @@ update msg model =
             )
 
         ZoomAround factor at ->
-            moveCamera (Camera.zoomAround factor at) model
+            moveCameraThenSettle (Camera.zoomAround factor at) model
 
         StepZoomAround factor at ->
             ( mapFile
@@ -221,19 +214,19 @@ update msg model =
             )
 
         PanBy dx dy ->
-            moveCamera (Camera.panBy dx dy) model
+            moveCameraThenSettle (Camera.panBy dx dy) model
 
         PointerDown pointer ->
             ( mapFile
                 (\file ->
                     { file
-                        | pointers = Dict.insert pointer.id pointer.at file.pointers
-                        , dragged =
-                            if Dict.isEmpty file.pointers then
+                        | pressedPointers = Dict.insert pointer.id pointer.at file.pressedPointers
+                        , dragDistance =
+                            if Dict.isEmpty file.pressedPointers then
                                 0
 
                             else
-                                file.dragged
+                                file.dragDistance
                     }
                 )
                 model
@@ -241,29 +234,29 @@ update msg model =
             )
 
         PointerMove pointer ->
-            case model.file |> Maybe.andThen (\file -> Dict.get pointer.id file.pointers |> Maybe.map (Tuple.pair file)) of
+            case model.file |> Maybe.andThen (\file -> Dict.get pointer.id file.pressedPointers |> Maybe.map (Tuple.pair file)) of
                 Just ( file, from ) ->
                     let
-                        pointers : Dict Int Point
-                        pointers =
-                            Dict.insert pointer.id pointer.at file.pointers
+                        pressedAfterMove : Dict Int Point
+                        pressedAfterMove =
+                            Dict.insert pointer.id pointer.at file.pressedPointers
 
                         follow : Camera -> Camera
                         follow =
-                            case ( Dict.values file.pointers, Dict.values pointers ) of
+                            case ( Dict.values file.pressedPointers, Dict.values pressedAfterMove ) of
                                 ( [ a, b ], [ a2, b2 ] ) ->
-                                    Camera.pinch ( a, b ) ( a2, b2 )
+                                    Camera.pinch { before = ( a, b ), after = ( a2, b2 ) }
 
                                 _ ->
                                     Camera.panBy (pointer.at.x - from.x) (pointer.at.y - from.y)
                     in
-                    moveCamera follow
+                    moveCameraThenSettle follow
                         { model
                             | file =
                                 Just
                                     { file
-                                        | pointers = pointers
-                                        , dragged = file.dragged + abs (pointer.at.x - from.x) + abs (pointer.at.y - from.y)
+                                        | pressedPointers = pressedAfterMove
+                                        , dragDistance = file.dragDistance + abs (pointer.at.x - from.x) + abs (pointer.at.y - from.y)
                                     }
                         }
 
@@ -273,12 +266,10 @@ update msg model =
         PointerUp id ->
             case model.file of
                 Just file ->
-                    ( { model | file = Just { file | pointers = Dict.remove id file.pointers } }
+                    ( { model | file = Just { file | pressedPointers = Dict.remove id file.pressedPointers } }
                     , Cmd.batch
-                        [ settleAfterPause file.moves
-
-                        -- After the click that ends this drag, if there is one.
-                        , Process.sleep 0 |> Task.perform (\_ -> ForgetDrag)
+                        [ settleAfterPause file.cameraMoves
+                        , forgetDragAfterItsClick
                         ]
                     )
 
@@ -288,8 +279,8 @@ update msg model =
         ForgetDrag ->
             ( mapFile
                 (\file ->
-                    if Dict.isEmpty file.pointers then
-                        { file | dragged = 0 }
+                    if Dict.isEmpty file.pressedPointers then
+                        { file | dragDistance = 0 }
 
                     else
                         file
@@ -298,10 +289,10 @@ update msg model =
             , Cmd.none
             )
 
-        Settle moves ->
+        Settle cameraMoves ->
             ( mapFile
                 (\file ->
-                    if moves == file.moves && Dict.isEmpty file.pointers then
+                    if cameraMoves == file.cameraMoves && Dict.isEmpty file.pressedPointers then
                         { file | settledZoom = file.camera.zoom, moving = False }
 
                     else
@@ -312,8 +303,6 @@ update msg model =
             )
 
         ScrolledBy dx dy ->
-            -- The browser scrolls the view to show a card that gets focus;
-            -- move the camera instead, so the view itself never scrolls.
             ( mapFile (\file -> { file | camera = Camera.panBy -dx -dy file.camera }) model
             , Dom.setViewportOf chartId 0 0 |> Task.attempt (\_ -> NoOp)
             )
@@ -340,15 +329,12 @@ update msg model =
             ( model, Cmd.none )
 
 
-{-| Moves the camera at once, and settles it once it has been still for a
-moment: only then do the cards change detail and the text redraw sharp.
--}
-moveCamera : (Camera -> Camera) -> Model -> ( Model, Cmd Msg )
-moveCamera move model =
+moveCameraThenSettle : (Camera -> Camera) -> Model -> ( Model, Cmd Msg )
+moveCameraThenSettle move model =
     case model.file of
         Just file ->
-            ( { model | file = Just { file | camera = move file.camera, moves = file.moves + 1, moving = True } }
-            , settleAfterPause (file.moves + 1)
+            ( { model | file = Just { file | camera = move file.camera, cameraMoves = file.cameraMoves + 1, moving = True } }
+            , settleAfterPause (file.cameraMoves + 1)
             )
 
         Nothing ->
@@ -356,14 +342,19 @@ moveCamera move model =
 
 
 settleAfterPause : Int -> Cmd Msg
-settleAfterPause moves =
-    Process.sleep 150 |> Task.perform (\_ -> Settle moves)
+settleAfterPause cameraMoves =
+    Process.sleep 150 |> Task.perform (\_ -> Settle cameraMoves)
 
 
-{-| How far, in pixels, a press may wander and still be a click.
+{-| A timeout runs after the click event that follows the pointerup, if any.
 -}
-clickSlop : Float
-clickSlop =
+forgetDragAfterItsClick : Cmd Msg
+forgetDragAfterItsClick =
+    Process.sleep 0 |> Task.perform (\_ -> ForgetDrag)
+
+
+maxClickWobble : Float
+maxClickWobble =
     4
 
 
@@ -377,45 +368,47 @@ chartId =
     "chart"
 
 
-{-| Ctrl+wheel, and pinching a touchpad, zoom around the pointer; the wheel
-alone pans, sideways with Shift.
--}
 panOrZoomOnWheel : Html.Attribute Msg
 panOrZoomOnWheel =
     let
-        pixels : Decode.Decoder (Float -> Float)
-        pixels =
+        toPixels : Decode.Decoder (Float -> Float)
+        toPixels =
             Decode.map
-                (\mode ->
-                    case mode of
-                        1 ->
-                            (*) 16
+                (\deltaMode ->
+                    if deltaMode == domDeltaLine then
+                        (*) lineHeight
 
-                        2 ->
-                            (*) 400
+                    else if deltaMode == domDeltaPage then
+                        (*) pageHeight
 
-                        _ ->
-                            identity
+                    else
+                        identity
                 )
                 (Decode.oneOf [ Decode.field "deltaMode" Decode.int, Decode.succeed 0 ])
+
+        ( domDeltaLine, domDeltaPage ) =
+            ( 1, 2 )
+
+        ( lineHeight, pageHeight ) =
+            ( 16, 400 )
     in
     Events.preventDefaultOn "wheel"
         (Decode.map5
-            (\ctrl shift toPixels ( dx, dy ) at ->
+            (\ctrl shift pixels ( dx, dy ) at ->
                 ( if ctrl then
-                    ZoomAround (e ^ (clamp -50 50 (toPixels dy) * -0.01)) at
+                    ZoomAround (e ^ (clamp -50 50 (pixels dy) * -0.01)) at
 
                   else if shift && dx == 0 then
-                    PanBy -(toPixels dy) 0
+                    PanBy -(pixels dy) 0
 
                   else
-                    PanBy -(toPixels dx) -(toPixels dy)
+                    PanBy -(pixels dx) -(pixels dy)
                 , True
                 )
             )
             (Decode.field "ctrlKey" Decode.bool)
             (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
-            pixels
+            toPixels
             (Decode.map2 Tuple.pair
                 (Decode.oneOf [ Decode.field "deltaX" Decode.float, Decode.succeed 0 ])
                 (Decode.field "deltaY" Decode.float)
@@ -424,8 +417,6 @@ panOrZoomOnWheel =
         )
 
 
-{-| Drag with the mouse or a finger to pan, two fingers to pinch.
--}
 panOrPinchOnPointers : List (Html.Attribute Msg)
 panOrPinchOnPointers =
     let
@@ -457,8 +448,10 @@ panOrPinchOnPointers =
     ]
 
 
-scrolledBy : Html.Attribute Msg
-scrolledBy =
+{-| The view still scrolls when a card off screen gets focus.
+-}
+panInsteadOfScrolling : Html.Attribute Msg
+panInsteadOfScrolling =
     Events.on "scroll"
         (Decode.map2 ScrolledBy
             (Decode.at [ "currentTarget", "scrollLeft" ] Decode.float)
@@ -466,8 +459,6 @@ scrolledBy =
         )
 
 
-{-| Where the event happened, from the top-left corner of the chart's view.
--}
 pointInView : Decode.Decoder Point
 pointInView =
     let
@@ -586,7 +577,7 @@ viewTree { tree, layout, selected, camera, settledZoom, moving } =
              , Attr.class "relative min-h-[60vh] min-w-0 flex-[999_1_560px] touch-none overflow-hidden md:max-h-full md:min-h-0 print:overflow-visible"
              , Attr.attribute "aria-label" "Family tree"
              , panOrZoomOnWheel
-             , scrolledBy
+             , panInsteadOfScrolling
              ]
                 ++ panOrPinchOnPointers
             )

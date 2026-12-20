@@ -19,9 +19,9 @@ suite =
                     onChart =
                         { x = 300, y = 150 }
                 in
-                Camera.zoomAround 2 (Camera.toScreen camera onChart) camera
+                Camera.zoomAround 2 (Camera.chartToView camera onChart) camera
                     |> Expect.all
-                        [ \zoomed -> Camera.toScreen zoomed onChart |> expectPoint (Camera.toScreen camera onChart)
+                        [ \zoomed -> Camera.chartToView zoomed onChart |> expectPoint (Camera.chartToView camera onChart)
                         , .zoom >> Expect.within (Absolute 1.0e-9) 2
                         ]
         , Test.test "zoom stops at its smallest and largest" <|
@@ -44,20 +44,22 @@ suite =
                     camera : Camera
                     camera =
                         Camera.pinch
-                            ( { x = 90, y = 100 }, { x = 110, y = 100 } )
-                            ( { x = 80, y = 100 }, { x = 120, y = 100 } )
+                            { before = ( { x = 90, y = 100 }, { x = 110, y = 100 } )
+                            , after = ( { x = 80, y = 100 }, { x = 120, y = 100 } )
+                            }
                             Camera.initial
                 in
                 Expect.all
                     [ .zoom >> Expect.within (Absolute 1.0e-9) 2
-                    , \c -> Camera.toScreen c { x = 100, y = 100 } |> expectPoint { x = 100, y = 100 }
+                    , \c -> Camera.chartToView c { x = 100, y = 100 } |> expectPoint { x = 100, y = 100 }
                     ]
                     camera
         , Test.test "moving two fingers together pans" <|
             \() ->
                 Camera.pinch
-                    ( { x = 0, y = 0 }, { x = 10, y = 0 } )
-                    ( { x = 5, y = 7 }, { x = 15, y = 7 } )
+                    { before = ( { x = 0, y = 0 }, { x = 10, y = 0 } )
+                    , after = ( { x = 5, y = 7 }, { x = 15, y = 7 } )
+                    }
                     Camera.initial
                     |> Expect.equal { x = 5, y = 7, zoom = 1 }
         , Test.test "a small chart fits at full size, centred" <|

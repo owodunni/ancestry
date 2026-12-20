@@ -16,8 +16,7 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-/** Where a card is on the screen, or fails if it is not drawn. */
-async function boxOf(
+async function screenBoxOf(
   locator: Locator,
 ): Promise<{ x: number; y: number; width: number; height: number }> {
   const box = await locator.boundingBox();
@@ -254,7 +253,7 @@ test("pinching zooms around the pointer, and the cards sharpen once it stops", a
   const chart = page.locator(".chart");
   const albert = page.getByRole("button", { name: /^Albert Hartley/ });
   const zoomBefore = await page.locator("output").textContent();
-  const before = await boxOf(albert);
+  const before = await screenBoxOf(albert);
   await page.mouse.move(before.x + 10, before.y + 10);
 
   await page.keyboard.down("Control");
@@ -262,17 +261,14 @@ test("pinching zooms around the pointer, and the cards sharpen once it stops", a
   await page.keyboard.up("Control");
 
   await expect(page.locator("output")).not.toHaveText(zoomBefore ?? "");
-  // The point under the pointer stays under it: Albert's card shrinks by the
-  // zoom, around that point.
-  const after = await boxOf(albert);
+  const after = await screenBoxOf(albert);
   const zoom = after.width / before.width;
+  const pointUnderPointerDrift = Math.hypot(
+    after.x + 10 * zoom - (before.x + 10),
+    after.y + 10 * zoom - (before.y + 10),
+  );
   expect(zoom).toBeLessThan(1);
-  expect(
-    Math.hypot(
-      after.x + 10 * zoom - (before.x + 10),
-      after.y + 10 * zoom - (before.y + 10),
-    ),
-  ).toBeLessThan(2);
+  expect(pointUnderPointerDrift).toBeLessThan(2);
   await expect(chart).not.toHaveClass(/is-moving/);
 });
 
@@ -282,7 +278,7 @@ test("dragging pans the chart without selecting the card it started on", async (
   await page.goto("./");
   await importFile(page, hartley);
   const albert = page.getByRole("button", { name: /^Albert Hartley/ });
-  const before = await boxOf(albert);
+  const before = await screenBoxOf(albert);
 
   await page.mouse.move(before.x + 20, before.y + 20);
   await page.mouse.down();
@@ -290,7 +286,7 @@ test("dragging pans the chart without selecting the card it started on", async (
   await page.mouse.move(before.x + 100, before.y + 20, { steps: 5 });
   await page.mouse.up();
 
-  const after = await boxOf(albert);
+  const after = await screenBoxOf(albert);
   expect(after.x - before.x).toBeCloseTo(80, 0);
   expect(after.y - before.y).toBeCloseTo(0, 0);
   await expect(
@@ -307,14 +303,14 @@ test("the wheel pans the chart", async ({ page }) => {
   await page.goto("./");
   await importFile(page, hartley);
   const albert = page.getByRole("button", { name: /^Albert Hartley/ });
-  const before = await boxOf(albert);
+  const before = await screenBoxOf(albert);
   await page.mouse.move(before.x + 10, before.y + 10);
 
   await page.mouse.wheel(30, 60);
 
   await expect
     .poll(async () => {
-      const after = await boxOf(albert);
+      const after = await screenBoxOf(albert);
       return [after.x - before.x, after.y - before.y];
     })
     .toEqual([-30, -60]);
