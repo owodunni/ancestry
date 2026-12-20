@@ -1,10 +1,11 @@
 module KnowledgeTest exposing (suite)
 
+import Dict
 import Expect
 import Knowledge exposing (Level(..))
 import Sample
 import Test exposing (Test)
-import Tree exposing (Person)
+import Tree exposing (Person, PersonId, Tree)
 
 
 suite : Test
@@ -43,7 +44,7 @@ suite =
                     |> Expect.equal (Just ( 7, Middle ))
         , Test.test "featuring overrides what is known, and unfeaturing restores it" <|
             \() ->
-                ( Tree.setFeatured "maria" True Sample.tree, Tree.setFeatured "william" False Sample.tree )
+                ( setFeatured "maria" True, setFeatured "william" False )
                     |> (\( featured, unfeatured ) ->
                             ( Tree.person "maria" featured |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown featured)
                             , Tree.person "william" unfeatured |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown unfeatured)
@@ -74,3 +75,13 @@ factValue id label =
 levelOf : String -> Maybe Level
 levelOf id =
     personOf id |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown Sample.tree)
+
+
+setFeatured : PersonId -> Bool -> Tree
+setFeatured id featured =
+    { tree | people = Dict.update id (Maybe.map (\p -> { p | featured = featured })) tree.people }
+
+
+tree : Tree
+tree =
+    Sample.tree

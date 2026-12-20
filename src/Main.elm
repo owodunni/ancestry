@@ -5,6 +5,7 @@ import Browser.Dom as Dom
 import Camera exposing (Camera, Point)
 import Chart
 import Dict exposing (Dict)
+import Document exposing (Document)
 import File exposing (File)
 import File.Download
 import File.Select
@@ -17,14 +18,17 @@ import Json.Decode as Decode
 import Knowledge
 import Layout exposing (Layout)
 import Process
+import Random
 import Task
 import Tree exposing (Lineage(..), Person, PersonId, Tree)
 
 
-main : Program () Model Msg
+{-| Takes a random number to seed the nonces of this copy's changes.
+-}
+main : Program Int Model Msg
 main =
     Browser.element
-        { init = \() -> ( init, Cmd.none )
+        { init = \randomNumber -> ( { init | seed = Random.initialSeed randomNumber }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Sub.none
@@ -38,6 +42,7 @@ main =
 type alias Model =
     { file : Maybe OpenFile
     , importError : Maybe String
+    , seed : Random.Seed
     }
 
 
@@ -46,9 +51,10 @@ it writes a file of the same name, as our own JSON.
 -}
 type alias OpenFile =
     { name : String
-    , tree : Tree
+    , document : Document
 
     -- Cached: slow to compute for a big tree.
+    , tree : Tree
     , layout : Layout
     , focus : Maybe Focus
     , selected : Maybe PersonId
@@ -79,6 +85,7 @@ init : Model
 init =
     { file = Nothing
     , importError = Nothing
+    , seed = Random.initialSeed 0
     }
 
 
@@ -136,10 +143,19 @@ update msg model =
                 else
                     Json.decode text
             of
-                Ok tree ->
+                Ok imported ->
+                    let
+                        ( document, seed ) =
+                            Document.fromTree model.seed imported
+
+                        tree : Tree
+                        tree =
+                            Document.toTree document
+                    in
                     ( { file =
                             Just
                                 { name = name
+                                , document = document
                                 , tree = tree
                                 , layout = layoutOf tree Nothing
                                 , focus = Nothing
@@ -152,6 +168,7 @@ update msg model =
                                 , dragDistance = 0
                                 }
                       , importError = Nothing
+                      , seed = seed
                       }
                     , zoomToFit
                     )
@@ -187,11 +204,7 @@ update msg model =
             )
 
         SetFeatured id featured ->
-            ( mapFile
-                (\file ->
-                    { file | tree = Tree.setFeatured id featured file.tree }
-                )
-                model
+            ( edit (\nonce -> Document.updatePerson nonce id (\p -> { p | featured = featured })) model
               -- Deferred so the card repaints before the slow relayout.
             , Process.sleep 30 |> Task.perform (\_ -> Relayout)
             )
@@ -525,6 +538,26 @@ jsonName name =
 
     else
         name
+
+
+{-| Change the document with a fresh nonce, and redraw the tree from it.
+-}
+edit : (Document.Nonce -> Document -> Document) -> Model -> Model
+edit change model =
+    let
+        ( nonce, seed ) =
+            Random.step Document.nonce model.seed
+    in
+    mapFile
+        (\file ->
+            let
+                document : Document
+                document =
+                    change nonce file.document
+            in
+            { file | document = document, tree = Document.toTree document }
+        )
+        { model | seed = seed }
 
 
 mapFile : (OpenFile -> OpenFile) -> Model -> Model

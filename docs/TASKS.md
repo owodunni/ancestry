@@ -99,12 +99,36 @@ than the current layout (62–69k px).
 - [ ] Native JSON with layout and style.
 - [ ] Round-trip tests for every format against real-world sample files.
 
+## Merge-free document
+
+Stored the way Excalidraw stores a drawing, so that two copies of a tree
+can always be combined without asking anyone. This is the basis for undo,
+for merging copies of a file, and later for editing together.
+
+- [x] Elements: each person, family and child's place in a family has an
+      id, a version raised on every change, a random nonce and a deleted
+      mark. Two copies reconcile element by element, the later change
+      winning (`src/Document.elm`). Families have ids in the native JSON.
+- [ ] Native JSON saves the document, versions and deleted elements
+      included, so a saved file can be reconciled with another copy of it.
+      GEDCOM import keeps building the document from its records' ids.
+- [ ] Events, places and sources from the full data model as elements of
+      their own.
+- [ ] Merge copies: import another copy of the open tree and reconcile the
+      two, instead of replacing it.
+- [ ] Children ordered by fractional indices, so two people reordering
+      siblings at once do not collide.
+- [ ] Editing together, live: a small relay that forwards encrypted
+      element changes between open copies, the key kept in the link's `#`
+      part so the relay never sees the tree. It stores nothing.
+
 ## Editing
 
 - [ ] Select a person and edit their details in a side panel.
 - [ ] Add parent, spouse, child or sibling from the tree.
 - [ ] Delete people and relationships.
-- [ ] Undo and redo.
+- [ ] Undo and redo as a log of element changes: undo writes the earlier
+      element back as a new version, so it only reverts your own changes.
 - [ ] Warn before leaving with unsaved changes.
 
 ## Google Drive

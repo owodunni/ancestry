@@ -42,7 +42,7 @@ suite =
                                 , featured = False
                                 }
                               ]
-                            , [ { partners = [ "a" ], married = Nothing, children = [] } ]
+                            , [ { id = "f1", partners = [ "a" ], married = Nothing, children = [] } ]
                             )
                         )
         , Test.test "null counts as unknown" <|
@@ -74,6 +74,17 @@ suite =
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss" }, { "id": "a", "given": "Al", "surname": "Moss" } ]""" "[]"
                     |> Json.decode
                     |> Expect.equal (Err "This file lists the same person twice.")
+        , Test.test "a family without an id is named after its place in the list" <|
+            \() ->
+                file """[ { "id": "a", "given": "Ann", "surname": "Moss" } ]""" """[ { "id": "home", "partners": [ "a" ] }, { "partners": [ "a" ] } ]"""
+                    |> Json.decode
+                    |> Result.map (.families >> List.map .id)
+                    |> Expect.equal (Ok [ "home", "f2" ])
+        , Test.test "the same family twice is refused" <|
+            \() ->
+                file """[ { "id": "a", "given": "Ann", "surname": "Moss" } ]""" """[ { "id": "f2", "partners": [ "a" ] }, { "partners": [ "a" ] } ]"""
+                    |> Json.decode
+                    |> Expect.equal (Err "This file lists the same family twice.")
         ]
 
 

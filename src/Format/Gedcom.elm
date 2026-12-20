@@ -333,8 +333,9 @@ year date =
 
 
 toFamily : Node -> Family
-toFamily fam =
-    { partners = List.filterMap (\tag -> nonEmpty (value tag fam)) [ "HUSB", "WIFE" ]
+toFamily ((Node { xref }) as fam) =
+    { id = xref
+    , partners = List.filterMap (\tag -> nonEmpty (value tag fam)) [ "HUSB", "WIFE" ]
     , married = child "MARR" fam |> Maybe.andThen (value "DATE" >> year)
     , children = List.map nodeValue (children "CHIL" fam)
     }

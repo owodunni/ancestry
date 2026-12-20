@@ -2,7 +2,10 @@
 declare module "*.elm" {
   export const Elm: {
     readonly Main: {
-      init: (options: { readonly node: HTMLElement | null }) => void;
+      init: (options: {
+        readonly node: HTMLElement | null;
+        readonly flags: number;
+      }) => void;
     };
   };
 }

@@ -80,8 +80,8 @@ suite =
                         { name = "Two lines"
                         , people = Dict.fromList (List.map (\( id, born ) -> ( id, bornIn born id )) [ ( "old", 1700 ), ( "oldChild", 1730 ), ( "new", 1900 ), ( "newChild", 1930 ) ])
                         , families =
-                            [ { partners = [ "old" ], married = Nothing, children = [ "oldChild" ] }
-                            , { partners = [ "new" ], married = Nothing, children = [ "newChild" ] }
+                            [ { id = "f1", partners = [ "old" ], married = Nothing, children = [ "oldChild" ] }
+                            , { id = "f2", partners = [ "new" ], married = Nothing, children = [ "newChild" ] }
                             ]
                         }
                 in
@@ -288,8 +288,8 @@ loop =
     { name = "Loop"
     , people = Dict.fromList [ ( "a", somebody "a" ), ( "b", somebody "b" ) ]
     , families =
-        [ { partners = [ "a" ], married = Nothing, children = [ "b" ] }
-        , { partners = [ "b" ], married = Nothing, children = [ "a" ] }
+        [ { id = "f3", partners = [ "a" ], married = Nothing, children = [ "b" ] }
+        , { id = "f4", partners = [ "b" ], married = Nothing, children = [ "a" ] }
         ]
     }
 
@@ -322,6 +322,6 @@ intermarriedVillage =
             |> List.map (\( id, born ) -> ( id, bornIn born id ))
             |> Dict.fromList
     , families =
-        List.map (\name -> { partners = [ name ++ "Father", name ++ "Mother" ], married = Nothing, children = [ name ++ "Eldest", name ++ "Late" ] }) villageHouses
-            ++ List.map (\( left, right ) -> { partners = [ left ++ "Eldest", right ++ "Eldest" ], married = Nothing, children = [ left ++ right ++ "Child" ] }) pairs
+        List.map (\name -> { id = name, partners = [ name ++ "Father", name ++ "Mother" ], married = Nothing, children = [ name ++ "Eldest", name ++ "Late" ] }) villageHouses
+            ++ List.map (\( left, right ) -> { id = left ++ right, partners = [ left ++ "Eldest", right ++ "Eldest" ], married = Nothing, children = [ left ++ right ++ "Child" ] }) pairs
     }

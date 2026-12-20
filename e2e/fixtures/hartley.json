@@ -221,25 +221,30 @@
   ],
   "families": [
     {
+      "id": "f1",
       "partners": ["thomas", "ellen"],
       "married": 1889,
       "children": ["william", "albert", "rose"]
     },
     {
+      "id": "f2",
       "partners": ["johan", "maria"],
       "children": ["ingrid"]
     },
     {
+      "id": "f3",
       "partners": ["albert", "ingrid"],
       "married": 1922,
       "children": ["margaret", "peter"]
     },
     {
+      "id": "f4",
       "partners": ["margaret", "raymond"],
       "married": 1950,
       "children": ["grace", "samuel"]
     },
     {
+      "id": "f5",
       "partners": ["grace", "david"],
       "married": 1981,
       "children": ["lily"]

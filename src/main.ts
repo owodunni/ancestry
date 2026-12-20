@@ -8,4 +8,7 @@ import "@fontsource/inter/600.css";
 import "./style.css";
 import { Elm } from "./Main.elm";
 
-Elm.Main.init({ node: document.getElementById("app") });
+Elm.Main.init({
+  node: document.getElementById("app"),
+  flags: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
+});
