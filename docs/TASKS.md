@@ -25,6 +25,15 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 A layered (Sugiyama-style) layout that knows about families, so trees of
 20+ generations and linked houses read like a hand-drawn dynasty chart.
 
+Parked until trees with a wider mix of card sizes need it. A prototype
+on a real 1,052-person GEDCOM halved the width (69k to 37k px) but
+nearly doubled the height, and lines at their own heights between rows
+looked like circuit wiring. What helped: rows by birth year instead of
+generation count (one long line and short families no longer mix eras),
+and stacking childless, unmarried siblings in a column under their
+parents (the biggest width win). elkjs out of the box was no narrower
+than the current layout (62–69k px).
+
 - [ ] Family graph: a node for each family as well as each person;
       partners join at the family node, children hang from it. A person
       with several marriages sits between their partners.
