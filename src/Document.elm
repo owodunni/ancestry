@@ -1,31 +1,20 @@
 module Document exposing
     ( ChildPlace
     , Document
-    , Nonce
     , Partnership
+    , TieBreaker
     , Versioned
     , fromTree
     , imported
-    , nonce
+    , randomTieBreaker
     , reconcile
     , toTree
     , updatePerson
     )
 
-{-| A family tree stored so that two copies can always be combined without
-asking anyone, the way Excalidraw stores a drawing.
-
-The tree is split into small elements, each under its own id: a person, a
-family (its partners and marriage), and each child's place in a family.
-Every change to an element raises its version. Two copies are reconciled
-element by element: the higher version wins, and a random nonce decides
-between two different changes made from the same version. Nothing is merged
-field by field, so copies that have seen the same changes end up the same,
-whatever order the changes arrived in.
-
-Elements are never removed, only marked deleted, so that a deletion outranks
-an older copy of the element instead of being undone by it.
-
+{-| A tree that two copies can always be reconciled into, as in Excalidraw:
+the newer version of each element wins, and deleted elements are kept so
+that a deletion outranks older copies.
 -}
 
 import Dict exposing (Dict)
@@ -43,46 +32,32 @@ type alias Document =
 
 type alias Versioned a =
     { version : Int
-    , nonce : Nonce
+    , tieBreaker : TieBreaker
     , deleted : Bool
     , value : a
     }
 
 
-{-| Random, so that two different changes made from the same version are
-told apart the same way on every copy.
--}
-type alias Nonce =
+type alias TieBreaker =
     Int
 
 
-{-| A family without its children. Each child has an element of their own,
-so that two people adding a child to the same family at once both keep
-theirs.
--}
 type alias Partnership =
     { partners : List PersonId
     , married : Maybe Int
     }
 
 
-{-| Where a child comes among their siblings when birth years do not settle
-it.
--}
 type alias ChildPlace =
     { order : Int
     }
 
 
-nonce : Random.Generator Nonce
-nonce =
+randomTieBreaker : Random.Generator TieBreaker
+randomTieBreaker =
     Random.int Random.minInt Random.maxInt
 
 
-{-| A tree read from a file that does not keep versions. Every element
-starts the same way, so two people who import the same file get the same
-document, and their copies reconcile without either side winning.
--}
 fromTree : Tree -> Document
 fromTree tree =
     { name = imported tree.name
@@ -99,16 +74,13 @@ fromTree tree =
     }
 
 
-{-| An element as it comes from a file that does not keep versions.
+{-| The same for every import, so two imports of one file are identical.
 -}
 imported : a -> Versioned a
 imported value =
-    { version = 1, nonce = 0, deleted = False, value = value }
+    { version = 1, tieBreaker = 0, deleted = False, value = value }
 
 
-{-| The tree as the chart draws it: deleted elements left out, and so is any
-link to a deleted person.
--}
 toTree : Document -> Tree
 toTree document =
     let
@@ -149,24 +121,19 @@ live elements =
         |> Dict.map (\_ element -> element.value)
 
 
-updatePerson : Nonce -> PersonId -> (Person -> Person) -> Document -> Document
-updatePerson n id change document =
-    { document | people = Dict.update id (Maybe.map (revised n change)) document.people }
+updatePerson : TieBreaker -> PersonId -> (Person -> Person) -> Document -> Document
+updatePerson tieBreaker id change document =
+    { document | people = Dict.update id (Maybe.map (revised tieBreaker change)) document.people }
 
 
-revised : Nonce -> (a -> a) -> Versioned a -> Versioned a
-revised n change element =
-    { element | version = element.version + 1, nonce = n, value = change element.value }
+revised : TieBreaker -> (a -> a) -> Versioned a -> Versioned a
+revised tieBreaker change element =
+    { element | version = element.version + 1, tieBreaker = tieBreaker, value = change element.value }
 
 
-{-| Both copies combined: every element from either, and where both have it,
-the later change. The order of the arguments does not matter, unless two
-different changes from the same version drew the same nonce: a chance of one
-in four billion, which Excalidraw accepts too.
--}
 reconcile : Document -> Document -> Document
 reconcile ours theirs =
-    { name = later ours.name theirs.name
+    { name = newer ours.name theirs.name
     , people = reconcileElements ours.people theirs.people
     , families = reconcileElements ours.families theirs.families
     , children = reconcileElements ours.children theirs.children
@@ -176,16 +143,19 @@ reconcile ours theirs =
 reconcileElements : Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Dict comparable (Versioned a)
 reconcileElements ours theirs =
     Dict.merge Dict.insert
-        (\key a b -> Dict.insert key (later a b))
+        (\key a b -> Dict.insert key (newer a b))
         Dict.insert
         ours
         theirs
         Dict.empty
 
 
-later : Versioned a -> Versioned a -> Versioned a
-later a b =
-    if ( b.version, b.nonce ) > ( a.version, a.nonce ) then
+{-| Equal tie-breakers on different changes (1 in 4 billion) make the result
+depend on argument order; Excalidraw accepts the same.
+-}
+newer : Versioned a -> Versioned a -> Versioned a
+newer a b =
+    if ( b.version, b.tieBreaker ) > ( a.version, a.tieBreaker ) then
         b
 
     else

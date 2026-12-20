@@ -16,12 +16,12 @@ suite =
             \() ->
                 Document.toTree sample
                     |> Expect.equal { tree | families = List.sortBy .id tree.families }
-        , Test.test "every imported element starts at version 1 with no nonce, so two imports of one file are the same" <|
+        , Test.test "every imported element starts at version 1 with no tie-breaker, so two imports of one file are the same" <|
             \() ->
                 List.concat
-                    [ Dict.values sample.people |> List.map (\p -> ( p.version, p.nonce ))
-                    , Dict.values sample.families |> List.map (\family -> ( family.version, family.nonce ))
-                    , Dict.values sample.children |> List.map (\place -> ( place.version, place.nonce ))
+                    [ Dict.values sample.people |> List.map (\p -> ( p.version, p.tieBreaker ))
+                    , Dict.values sample.families |> List.map (\family -> ( family.version, family.tieBreaker ))
+                    , Dict.values sample.children |> List.map (\place -> ( place.version, place.tieBreaker ))
                     ]
                     |> List.all ((==) ( 1, 0 ))
                     |> Expect.equal True
@@ -49,15 +49,15 @@ suite =
                     |> featured
                     |> Expect.equal [ "albert", "lily", "rose", "william" ]
         , Test.fuzz (Fuzz.pair Fuzz.int (Fuzz.intAtLeast 1)) "two changes from the same version settle the same way on both copies" <|
-            \( ourNonce, gap ) ->
+            \( ourTieBreaker, gap ) ->
                 let
                     ours : Document
                     ours =
-                        feature ourNonce "rose" sample
+                        feature ourTieBreaker "rose" sample
 
                     theirs : Document
                     theirs =
-                        Document.updatePerson (ourNonce + gap) "rose" (\p -> { p | given = "Rosie" }) sample
+                        Document.updatePerson (ourTieBreaker + gap) "rose" (\p -> { p | given = "Rosie" }) sample
                 in
                 Document.reconcile ours theirs
                     |> Expect.equal (Document.reconcile theirs ours)
@@ -102,9 +102,9 @@ sample =
     Document.fromTree tree
 
 
-feature : Document.Nonce -> PersonId -> Document -> Document
-feature nonce id =
-    Document.updatePerson nonce id (\p -> { p | featured = True })
+feature : Document.TieBreaker -> PersonId -> Document -> Document
+feature tieBreaker id =
+    Document.updatePerson tieBreaker id (\p -> { p | featured = True })
 
 
 featured : Tree -> List PersonId
@@ -117,6 +117,6 @@ withChild child document =
     { document
         | children =
             Dict.insert ( "grace-david", child )
-                { version = 1, nonce = 0, deleted = False, value = { order = 1 } }
+                { version = 1, tieBreaker = 0, deleted = False, value = { order = 1 } }
                 document.children
     }

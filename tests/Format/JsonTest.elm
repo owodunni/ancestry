@@ -17,7 +17,7 @@ suite =
                 Json.encode sample
                     |> Json.decode
                     |> Expect.equal (Ok sample)
-        , Test.test "versions, nonces, deletions and the order of children are kept" <|
+        , Test.test "versions, tie-breakers, deletions and the order of children are kept" <|
             \() ->
                 Json.encode changed
                     |> Json.decode
@@ -25,7 +25,7 @@ suite =
         , Test.test "a tree that has not changed since it was imported is saved without versions" <|
             \() ->
                 Json.encode sample
-                    |> (\text -> List.map (\key -> String.contains key text) [ "nonce", "deleted", "renamed", "order" ])
+                    |> (\text -> List.map (\key -> String.contains key text) [ "tieBreaker", "deleted", "renamed", "order" ])
                     |> Expect.equal [ False, False, False, False ]
         , Test.test "two saved copies of a file reconcile, keeping the changes in each" <|
             \() ->
@@ -121,9 +121,9 @@ sample =
     Document.fromTree Sample.tree
 
 
-featured : Document.Nonce -> PersonId -> Document -> Document
-featured nonce id =
-    Document.updatePerson nonce id (\p -> { p | featured = True })
+featured : Document.TieBreaker -> PersonId -> Document -> Document
+featured tieBreaker id =
+    Document.updatePerson tieBreaker id (\p -> { p | featured = True })
 
 
 {-| Rose featured, Albert deleted, the tree renamed and William moved after his
@@ -137,7 +137,7 @@ changed =
             featured -12 "rose" sample
     in
     { document
-        | name = { version = 2, nonce = 3, deleted = False, value = "The Hartleys" }
-        , people = Dict.update "albert" (Maybe.map (\p -> { p | version = 2, nonce = 77, deleted = True })) document.people
-        , children = Dict.update ( "thomas-ellen", "william" ) (Maybe.map (\place -> { place | version = 2, nonce = 4, value = { order = 5 } })) document.children
+        | name = { version = 2, tieBreaker = 3, deleted = False, value = "The Hartleys" }
+        , people = Dict.update "albert" (Maybe.map (\p -> { p | version = 2, tieBreaker = 77, deleted = True })) document.people
+        , children = Dict.update ( "thomas-ellen", "william" ) (Maybe.map (\place -> { place | version = 2, tieBreaker = 4, value = { order = 5 } })) document.children
     }
