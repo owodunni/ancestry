@@ -47,6 +47,41 @@ suite =
                 History.undo 5 (Document.reconcile ours theirs) history
                     |> Maybe.map (Tuple.first >> Document.toTree >> Sample.featured)
                     |> Expect.equal (Just [ "albert", "lily", "william" ])
+        , Test.test "undo skips what another copy changed since, as in Excalidraw" <|
+            \() ->
+                let
+                    ( ours, history ) =
+                        recorded (Sample.setFeatured 7 "rose" True >> Sample.setFeatured 7 "albert" True) ( Sample.document, History.empty )
+
+                    theirs : Document
+                    theirs =
+                        Sample.setFeatured 9 "rose" False ours
+                in
+                History.undo 5 (Document.reconcile ours theirs) history
+                    |> Maybe.map (\( undone, _ ) -> ( rose undone, Document.toTree undone |> Sample.featured ))
+                    |> Expect.equal (Just ( Just ( 3, False ), [ "lily", "william" ] ))
+        , Test.test "undo passes over a step another copy has overwritten entirely" <|
+            \() ->
+                let
+                    ( ours, history ) =
+                        featured "albert" ( Sample.document, History.empty ) |> featured "rose"
+
+                    theirs : Document
+                    theirs =
+                        Sample.setFeatured 9 "rose" False ours
+                in
+                History.undo 5 (Document.reconcile ours theirs) history
+                    |> Maybe.map (\( undone, rest ) -> ( rose undone, Document.toTree undone |> Sample.featured, List.length rest.past ))
+                    |> Expect.equal (Just ( Just ( 3, False ), [ "lily", "william" ], 0 ))
+        , Test.test "undo and redo can repeat" <|
+            \() ->
+                featured "rose" ( Sample.document, History.empty )
+                    |> andThen (History.undo 5)
+                    |> Maybe.andThen (andThen (History.redo 6))
+                    |> Maybe.andThen (andThen (History.undo 7))
+                    |> Maybe.andThen (andThen (History.redo 8))
+                    |> Maybe.map (Tuple.first >> rose)
+                    |> Expect.equal (Just (Just ( 6, True )))
         , Test.test "undoing an added child takes them out again" <|
             \() ->
                 recorded (\document -> { document | children = Dict.insert ( "grace-david", "samuel" ) (Document.imported { order = 1 }) document.children })
