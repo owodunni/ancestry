@@ -48,33 +48,21 @@ type alias OpenFile =
     { name : String
     , tree : Tree
 
-    -- Where everyone sits on the chart. Working it out takes a while for a
-    -- big tree, so it is kept here and redone only when the tree changes.
+    -- Cached: slow to compute for a big tree.
     , layout : Layout
-
-    -- Whose details are open in the side panel, if anyone's.
     , selected : Maybe PersonId
-
-    -- How large the chart is drawn, 1 being full size, and where to scroll
-    -- once the chart has been redrawn at that size.
-    , zoom : Float
+    , zoomLevel : Float
     , scrollTo : Maybe Scroll
     }
 
 
-{-| Where to scroll the chart to, waiting at most this many frames for the
-chart to be redrawn at its new size first.
--}
 type alias Scroll =
     { x : Float
     , y : Float
-    , frames : Int
+    , framesToWaitForResize : Int
     }
 
 
-{-| A point on the visible part of the chart, from its top left corner, and
-how far the chart is scrolled.
--}
 type alias Anchor =
     { scrollX : Float
     , scrollY : Float
@@ -137,8 +125,8 @@ update msg model =
                     Json.decode text
             of
                 Ok tree ->
-                    ( { file = Just { name = name, tree = tree, layout = layoutOf tree, selected = Nothing, zoom = 1, scrollTo = Nothing }, importError = Nothing }
-                    , fit
+                    ( { file = Just { name = name, tree = tree, layout = layoutOf tree, selected = Nothing, zoomLevel = 1, scrollTo = Nothing }, importError = Nothing }
+                    , zoomToFit
                     )
 
                 Err error ->
@@ -173,8 +161,7 @@ update msg model =
                     { file | tree = Tree.setFeatured id featured file.tree }
                 )
                 model
-              -- The card changes at once; making room for it on a big
-              -- chart takes a moment, so that waits until the change shows.
+              -- Deferred so the card repaints before the slow relayout.
             , Process.sleep 30 |> Task.perform (\_ -> Relayout)
             )
 
@@ -196,31 +183,29 @@ update msg model =
                     let
                         zoom : Float
                         zoom =
-                            clamp minZoom maxZoom (file.zoom * factor)
+                            clamp minZoom maxZoom (file.zoomLevel * factor)
 
                         scale : Float -> Float -> Float
                         scale scrolled at =
-                            (scrolled + at) / file.zoom * zoom - at
+                            (scrolled + at) / file.zoomLevel * zoom - at
 
-                        -- Zooming again before the last zoom has scrolled
-                        -- carries on from where that one is going.
                         ( scrollX, scrollY ) =
                             file.scrollTo |> Maybe.map (\s -> ( s.x, s.y )) |> Maybe.withDefault ( anchor.scrollX, anchor.scrollY )
                     in
-                    { file | zoom = zoom, scrollTo = Just (Scroll (scale scrollX anchor.x) (scale scrollY anchor.y) 10) }
+                    { file | zoomLevel = zoom, scrollTo = Just (Scroll (scale scrollX anchor.x) (scale scrollY anchor.y) 10) }
                 )
                 model
             , Cmd.none
             )
 
         Fit ->
-            ( model, fit )
+            ( model, zoomToFit )
 
         Fitted { viewport } ->
             ( mapFile
                 (\file ->
                     { file
-                        | zoom = clamp minZoom 1 (min (viewport.width / file.layout.width) (viewport.height / file.layout.height) |> max (viewport.width / file.layout.width / 4))
+                        | zoomLevel = clamp minZoom 1 (min (viewport.width / file.layout.width) (viewport.height / file.layout.height) |> max (viewport.width / file.layout.width / 4))
                         , scrollTo = Just (Scroll 0 0 10)
                     }
                 )
@@ -241,13 +226,13 @@ update msg model =
         Scrolled scroll { scene, viewport } ->
             case model.file of
                 Just file ->
-                    if abs (scene.width - max viewport.width (file.layout.width * file.zoom)) < 2 || scroll.frames <= 0 then
+                    if abs (scene.width - max viewport.width (file.layout.width * file.zoomLevel)) < 2 || scroll.framesToWaitForResize <= 0 then
                         ( { model | file = Just { file | scrollTo = Nothing } }
                         , Dom.setViewportOf chartId scroll.x scroll.y |> Task.attempt (\_ -> NoOp)
                         )
 
                     else
-                        ( { model | file = Just { file | scrollTo = Just { scroll | frames = scroll.frames - 1 } } }, Cmd.none )
+                        ( { model | file = Just { file | scrollTo = Just { scroll | framesToWaitForResize = scroll.framesToWaitForResize - 1 } } }, Cmd.none )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -265,11 +250,8 @@ subscriptions model =
         Browser.Events.onAnimationFrame (\_ -> Frame)
 
 
-{-| Zooms to show the whole chart, or at least a quarter of its width when
-the whole would be too small to make out, but never larger than full size.
--}
-fit : Cmd Msg
-fit =
+zoomToFit : Cmd Msg
+zoomToFit =
     Dom.getViewportOf chartId |> Task.attempt (Result.map Fitted >> Result.withDefault NoOp)
 
 
@@ -288,11 +270,8 @@ maxZoom =
     2
 
 
-{-| Ctrl and the wheel, or pinching a trackpad, zooms in or out around the
-pointer. The wheel alone scrolls as usual.
--}
-onPinch : Html.Attribute Msg
-onPinch =
+zoomOnPinchOrCtrlWheel : Html.Attribute Msg
+zoomOnPinchOrCtrlWheel =
     Events.preventDefaultOn "wheel"
         (Decode.field "ctrlKey" Decode.bool
             |> Decode.andThen
@@ -315,10 +294,8 @@ anchorDecoder =
         target field =
             Decode.at [ "currentTarget", field ] Decode.float
 
-        -- How far the chart is from the page's edge, through the element
-        -- it is placed in.
-        offset : String -> Decode.Decoder Float
-        offset field =
+        chartOffsetFromPage : String -> Decode.Decoder Float
+        chartOffsetFromPage field =
             Decode.map2 (+)
                 (target field)
                 (Decode.oneOf [ Decode.at [ "currentTarget", "offsetParent", field ] Decode.float, Decode.succeed 0 ])
@@ -326,8 +303,8 @@ anchorDecoder =
     Decode.map4 Anchor
         (target "scrollLeft")
         (target "scrollTop")
-        (Decode.map2 (-) (Decode.field "clientX" Decode.float) (offset "offsetLeft"))
-        (Decode.map2 (-) (Decode.field "clientY" Decode.float) (offset "offsetTop"))
+        (Decode.map2 (-) (Decode.field "clientX" Decode.float) (chartOffsetFromPage "offsetLeft"))
+        (Decode.map2 (-) (Decode.field "clientY" Decode.float) (chartOffsetFromPage "offsetTop"))
 
 
 layoutOf : Tree -> Layout
@@ -386,7 +363,7 @@ viewHeader model =
         ( title, subtitle ) =
             case model.file of
                 Just file ->
-                    ( file.tree.name, summary file )
+                    ( file.tree.name, generationsSurnamesAndSpan file )
 
                 Nothing ->
                     ( "No family tree open", "Import a family tree file from your computer, or drop one on the page, to see it here." )
@@ -427,23 +404,23 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, layout, selected, zoom } =
+viewTree { tree, layout, selected, zoomLevel } =
     Html.main_ [ Attr.class "relative flex min-h-0 flex-1 flex-wrap" ]
         [ Html.section
             [ Attr.id chartId
             , Attr.class "min-h-[60vh] min-w-0 flex-[999_1_560px] overflow-auto md:max-h-full md:min-h-0 print:overflow-visible"
             , Attr.attribute "aria-label" "Family tree"
-            , onPinch
+            , zoomOnPinchOrCtrlWheel
             ]
             [ Chart.view
                 { tree = tree
                 , layout = layout
                 , selected = selected
                 , onSelect = Select
-                , zoom = zoom
+                , zoomLevel = zoomLevel
                 }
             ]
-        , viewZoom zoom
+        , viewZoomButtons zoomLevel
         , selected
             |> Maybe.andThen (\id -> Tree.person id tree)
             |> Maybe.map (viewPanel tree)
@@ -451,10 +428,8 @@ viewTree { tree, layout, selected, zoom } =
         ]
 
 
-{-| The zoom buttons, floating over the bottom left of the chart.
--}
-viewZoom : Float -> Html Msg
-viewZoom zoom =
+viewZoomButtons : Float -> Html Msg
+viewZoomButtons zoom =
     Html.div
         [ Attr.class "zoom absolute bottom-4 left-4 flex items-center rounded-lg border border-rule bg-card font-sans text-[15px] shadow-sm print:hidden"
         , Attr.attribute "role" "group"
@@ -478,11 +453,8 @@ zoomButton attributes label =
         [ Html.text label ]
 
 
-{-| How many generations, counted as the rows of the largest family on
-the chart, how many surnames, and how far back the tree goes.
--}
-summary : OpenFile -> String
-summary { tree, layout } =
+generationsSurnamesAndSpan : OpenFile -> String
+generationsSurnamesAndSpan { tree, layout } =
     let
         generations : Int
         generations =

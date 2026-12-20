@@ -218,7 +218,7 @@ suite =
                 opened
                     |> step (ZoomAround 2 { scrollX = 100, scrollY = 50, x = 200, y = 100 })
                     |> .file
-                    |> Maybe.map (\file -> ( file.zoom, file.scrollTo |> Maybe.map (\s -> ( s.x, s.y )) ))
+                    |> Maybe.map (\file -> ( file.zoomLevel, file.scrollTo |> Maybe.map (\s -> ( s.x, s.y )) ))
                     |> Expect.equal (Just ( 2, Just ( 400, 200 ) ))
         , Test.test "zooming again before scrolling carries on from where the last zoom was going" <|
             \() ->
@@ -288,7 +288,7 @@ anchor =
 
 zoomOf : Model -> Maybe Float
 zoomOf =
-    .file >> Maybe.map .zoom
+    .file >> Maybe.map .zoomLevel
 
 
 {-| The sample tree, as if opened from a file.

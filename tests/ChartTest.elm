@@ -1,6 +1,6 @@
 module ChartTest exposing (suite)
 
-import Chart exposing (Detail(..))
+import Chart exposing (ZoomDetail(..))
 import Expect
 import Layout
 import Sample
@@ -14,8 +14,8 @@ suite =
     Test.describe "Chart"
         [ Test.test "cards show less the further out the zoom" <|
             \() ->
-                List.map Chart.detailAt [ 2, 1, 0.6, 0.4, 0.25, 0.1 ]
-                    |> Expect.equal [ Close, Close, Close, Names, Names, Shape ]
+                List.map Chart.zoomDetail [ 2, 1, 0.6, 0.4, 0.25, 0.1 ]
+                    |> Expect.equal [ AllDetails, AllDetails, AllDetails, NamesOnly, NamesOnly, ShapeOnly ]
         , Test.test "far out, the chart shows only the shape of the family" <|
             \() ->
                 Chart.view
@@ -23,7 +23,7 @@ suite =
                     , layout = Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
                     , selected = Nothing
                     , onSelect = identity
-                    , zoom = 0.1
+                    , zoomLevel = 0.1
                     }
                     |> Query.fromHtml
                     |> Query.has [ Selector.class "chart--shape" ]
@@ -34,7 +34,7 @@ suite =
                     , layout = Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
                     , selected = Nothing
                     , onSelect = identity
-                    , zoom = 1
+                    , zoomLevel = 1
                     }
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.class "band-label" ]
@@ -46,7 +46,7 @@ suite =
                     , layout = Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
                     , selected = Nothing
                     , onSelect = identity
-                    , zoom = 1
+                    , zoomLevel = 1
                     }
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "card", Selector.containing [ Selector.text "Ellen " ] ]

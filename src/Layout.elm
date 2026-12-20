@@ -1,7 +1,7 @@
 module Layout exposing
-    ( Band
-    , Box
+    ( Box
     , Connector
+    , GenerationBand
     , Layout
     , Segment
     , Size
@@ -57,19 +57,16 @@ type alias Connector =
 type alias Layout =
     { boxes : Dict PersonId Box
     , connectors : List Connector
-    , bands : List Band
+    , bands : List GenerationBand
     , width : Float
     , height : Float
     }
 
 
-{-| One row of the largest family, from halfway up the gap above it to
-halfway down the gap below, with the year its people were typically born.
--}
-type alias Band =
+type alias GenerationBand =
     { top : Float
     , height : Float
-    , born : Maybe Int
+    , typicalBirthYear : Maybe Int
     }
 
 
@@ -98,32 +95,25 @@ rowGap =
     72
 
 
-{-| How far below the top of a card the marriage line runs.
--}
-marriageDrop : Float
-marriageDrop =
+marriageLineBelowCardTop : Float
+marriageLineBelowCardTop =
     30
 
 
-{-| How far above a child's card the line from their parents runs across.
--}
-busRise : Float
-busRise =
+childLineAboveCard : Float
+childLineAboveCard =
     28
 
 
-{-| Lays out each family that is not joined to the rest on its own: the
-largest first, the others in rows below it, as wide as the largest allows.
--}
 layout : (Person -> Size) -> Tree -> Layout
 layout sizeOf tree =
-    components tree
-        |> List.map (layoutPart sizeOf)
-        |> arrange
+    separateFamiliesLargestFirst tree
+        |> List.map (layoutFamily sizeOf)
+        |> packFamiliesOnShelves
 
 
-arrange : List Layout -> Layout
-arrange parts =
+packFamiliesOnShelves : List Layout -> Layout
+packFamiliesOnShelves parts =
     let
         shelfWidth : Float
         shelfWidth =
@@ -138,7 +128,7 @@ arrange parts =
                 { x = acc.x + part.width
                 , y = acc.y
                 , shelf = max acc.shelf part.height
-                , placed = shift acc.x acc.y part :: acc.placed
+                , placed = moveBy acc.x acc.y part :: acc.placed
                 }
 
         placed : List Layout
@@ -153,11 +143,8 @@ arrange parts =
     }
 
 
-{-| Moves a part across and down. Its width and height become where its
-right and bottom edges end up.
--}
-shift : Float -> Float -> Layout -> Layout
-shift dx dy part =
+moveBy : Float -> Float -> Layout -> Layout
+moveBy dx dy part =
     { boxes = Dict.map (\_ b -> { b | x = b.x + dx, y = b.y + dy }) part.boxes
     , connectors = List.map (\c -> { c | segments = List.map (\s -> { s | x = s.x + dx, y = s.y + dy }) c.segments }) part.connectors
     , bands = List.map (\b -> { b | top = b.top + dy }) part.bands
@@ -166,11 +153,8 @@ shift dx dy part =
     }
 
 
-{-| The separate families in a tree, largest first: people joined by
-marriage or descent belong to the same one.
--}
-components : Tree -> List Tree
-components tree =
+separateFamiliesLargestFirst : Tree -> List Tree
+separateFamiliesLargestFirst tree =
     let
         neighbours : Dict PersonId (List PersonId)
         neighbours =
@@ -228,8 +212,8 @@ components tree =
             )
 
 
-layoutPart : (Person -> Size) -> Tree -> Layout
-layoutPart sizeOf tree =
+layoutFamily : (Person -> Size) -> Tree -> Layout
+layoutFamily sizeOf tree =
     let
         sizes : Dict PersonId Size
         sizes =
@@ -243,7 +227,7 @@ layoutPart sizeOf tree =
         gens =
             generations tree
 
-        links : Links
+        links : PartnerAndSiblingLookup
         links =
             linksOf tree
 
@@ -253,11 +237,10 @@ layoutPart sizeOf tree =
 
         xs : Dict PersonId Float
         xs =
-            position tree links widthOf rows |> normalise
+            xPositions tree links widthOf rows |> normalise
 
-        -- Each row with how far down it starts and how tall it is.
-        spans : List ( List PersonId, Float, Float )
-        spans =
+        rowsWithTopAndHeight : List ( List PersonId, Float, Float )
+        rowsWithTopAndHeight =
             rows
                 |> List.foldl
                     (\row ( top, acc ) ->
@@ -289,18 +272,18 @@ layoutPart sizeOf tree =
                         row
                 )
                 Dict.empty
-                spans
+                rowsWithTopAndHeight
 
-        bands : List Band
+        bands : List GenerationBand
         bands =
             List.map
                 (\( row, top, height ) ->
                     { top = top - rowGap / 2
                     , height = height + rowGap
-                    , born = row |> List.filterMap (\id -> Tree.person id tree |> Maybe.andThen .born) |> median
+                    , typicalBirthYear = row |> List.filterMap (\id -> Tree.person id tree |> Maybe.andThen .born) |> median
                     }
                 )
-                spans
+                rowsWithTopAndHeight
 
         all : List Box
         all =
@@ -323,10 +306,6 @@ median years =
 -- GENERATIONS
 
 
-{-| Each person's generation, counting down from 0 at the top. Partners
-share a generation, children are always below their parents, and people
-born around the same time share a row where the family allows.
--}
 generations : Tree -> Dict PersonId Int
 generations tree =
     let
@@ -336,7 +315,7 @@ generations tree =
 
         byBirth : Dict PersonId Int
         byBirth =
-            Dict.map (\_ p -> p.born |> Maybe.map (\year -> (year - earliest) // yearsPerGeneration) |> Maybe.withDefault 0) tree.people
+            Dict.map (\_ p -> p.born |> Maybe.map (\year -> (year - earliest) // typicalYearsBetweenParentAndChild) |> Maybe.withDefault 0) tree.people
 
         gens : Dict PersonId Int
         gens =
@@ -349,12 +328,8 @@ generations tree =
     Dict.map (\_ generation -> generation - top) gens
 
 
-{-| Where a row starts, before parents and children push people down: those
-born about this many years apart sit a row apart, so each row is roughly one
-era. A guess at a typical gap between parent and child.
--}
-yearsPerGeneration : Int
-yearsPerGeneration =
+typicalYearsBetweenParentAndChild : Int
+typicalYearsBetweenParentAndChild =
     30
 
 
@@ -377,10 +352,8 @@ generationOf gens id =
     Dict.get id gens |> Maybe.withDefault 0
 
 
-{-| Moves someone down to at least this generation.
--}
-lower : Int -> PersonId -> Dict PersonId Int -> Dict PersonId Int
-lower generation id =
+lowerToAtLeast : Int -> PersonId -> Dict PersonId Int -> Dict PersonId Int
+lowerToAtLeast generation id =
     Dict.update id (Maybe.map (max generation))
 
 
@@ -391,7 +364,7 @@ pushDown tree gens =
             case family.partners |> List.map (generationOf acc) |> List.maximum of
                 Just generation ->
                     family.children
-                        |> List.foldl (lower (generation + 1)) (List.foldl (lower generation) acc family.partners)
+                        |> List.foldl (lowerToAtLeast (generation + 1)) (List.foldl (lowerToAtLeast generation) acc family.partners)
 
                 Nothing ->
                     acc
@@ -400,10 +373,6 @@ pushDown tree gens =
         tree.families
 
 
-{-| Brings everyone down to just above their highest child, so lines of
-descent span one row wherever the family allows, and someone who married
-into the family sits beside their partner.
--}
 pullParents : Tree -> Dict PersonId Int -> Dict PersonId Int
 pullParents tree gens =
     let
@@ -421,16 +390,13 @@ pullParents tree gens =
                 Dict.empty
                 tree.families
     in
-    Dict.foldl (\id highest -> lower (highest - 1) id) gens highestChild
+    Dict.foldl (\id highest -> lowerToAtLeast (highest - 1) id) gens highestChild
 
 
 
 -- ORDER WITHIN ROWS
 
 
-{-| Everyone, in the order they should appear left to right within their
-row: each person, then their partners, then their children's families.
--}
 visitOrder : Tree -> Dict PersonId Int -> List PersonId
 visitOrder tree gens =
     let
@@ -461,18 +427,15 @@ visit tree stack seen acc =
                 in
                 visit tree
                     ((families |> List.concatMap .partners |> List.filter ((/=) id))
-                        ++ (families |> List.concatMap .children |> siblingOrder tree)
+                        ++ (families |> List.concatMap .children |> siblingsByBirthMarriedLast tree)
                         ++ rest
                     )
                     (Set.insert id seen)
                     (id :: acc)
 
 
-{-| Siblings by birth, but those with partners last, so a partner who
-married in sits at the end of the row instead of splitting the siblings.
--}
-siblingOrder : Tree -> List PersonId -> List PersonId
-siblingOrder tree =
+siblingsByBirthMarriedLast : Tree -> List PersonId -> List PersonId
+siblingsByBirthMarriedLast tree =
     List.sortBy
         (\id ->
             ( if List.any (\family -> List.length family.partners > 1) (Tree.familiesOf id tree) then
@@ -485,13 +448,10 @@ siblingOrder tree =
         )
 
 
-{-| Reorders each row so that families sit under their parents and over
-their children, which keeps the lines short and stops them crossing. Each
-group of partners moves as one, to the average place of their parents in the
-row above (working down) or their children in the row below (working up).
-Groups with nobody to follow keep their place.
+{-| Barycentre ordering: each partner group moves to the average place of
+its parents (sweeping down) or children (sweeping up).
 -}
-untangle : Tree -> Links -> List (List PersonId) -> List (List PersonId)
+untangle : Tree -> PartnerAndSiblingLookup -> List (List PersonId) -> List (List PersonId)
 untangle tree links rows =
     let
         linked : (Family -> List PersonId) -> (Family -> List PersonId) -> Dict PersonId (List PersonId)
@@ -555,10 +515,7 @@ untangle tree links rows =
     List.foldl (\_ acc -> acc |> sweepUp |> sweepDown) rows (List.range 1 8)
 
 
-{-| A row cut into runs of partners: someone, their partners, and their
-partners' other partners.
--}
-partnerGroups : Links -> List PersonId -> List (List PersonId)
+partnerGroups : PartnerAndSiblingLookup -> List PersonId -> List (List PersonId)
 partnerGroups links row =
     List.foldl
         (\id groups ->
@@ -594,13 +551,8 @@ rowsOf gens order =
 -- POSITIONS ACROSS
 
 
-{-| Where each person sits across. Each row starts packed to the left;
-then, working down and up the rows a few times, each group of partners moves
-as near as it can to the families it belongs to: under the parents of those
-who have them, over the children of their marriages.
--}
-position : Tree -> Links -> (PersonId -> Float) -> List (List PersonId) -> Dict PersonId Float
-position tree links widthOf rows =
+xPositions : Tree -> PartnerAndSiblingLookup -> (PersonId -> Float) -> List (List PersonId) -> Dict PersonId Float
+xPositions tree links widthOf rows =
     let
         childOf : Dict PersonId (List Family)
         childOf =
@@ -631,7 +583,7 @@ position tree links widthOf rows =
                         |> List.concatMap
                             (\( m, offset ) ->
                                 familiesFrom childOf m
-                                    |> List.filterMap (anchorX widthOf xs)
+                                    |> List.filterMap (descentLineStartX widthOf xs)
                                     |> List.map (\anchor -> anchor - offset - widthOf m / 2)
                             )
 
@@ -648,7 +600,7 @@ position tree links widthOf rows =
                                 in
                                 Maybe.map2 (\centre anchor -> centre - anchor)
                                     (childrenCentre widthOf xs family)
-                                    (anchorX widthOf (Dict.fromList (List.map (\m -> ( m, offsetOf m )) here)) { family | partners = here })
+                                    (descentLineStartX widthOf (Dict.fromList (List.map (\m -> ( m, offsetOf m )) here)) { family | partners = here })
                             )
 
                 all : List Float
@@ -666,18 +618,14 @@ position tree links widthOf rows =
             List.foldl (\row acc -> placeRow links widthOf (\_ members -> wanted acc members) row acc) xs order
     in
     List.foldl (\_ xs -> xs |> sweep rows |> sweep (List.reverse rows)) start (List.range 1 6)
-        -- Ending on the way down leaves children centred under their
-        -- parents wherever there is room.
+        -- End going down, so children end up centred under their parents.
         |> sweep rows
 
 
-{-| Places one row's partner groups left to right without overlaps, each as
-near as it can get to where it wants its left edge, weighted by how many
-lines pull it there. Groups that want nothing stay where they are. Finding
-the best places is a least-squares fit that keeps the order, solved by
-pooling neighbours that would otherwise overlap.
+{-| Weighted least squares on each group's wanted left edge, keeping order
+and without overlaps.
 -}
-placeRow : Links -> (PersonId -> Float) -> (Float -> List ( PersonId, Float ) -> Maybe ( Float, Float )) -> List PersonId -> Dict PersonId Float -> Dict PersonId Float
+placeRow : PartnerAndSiblingLookup -> (PersonId -> Float) -> (Float -> List ( PersonId, Float ) -> Maybe ( Float, Float )) -> List PersonId -> Dict PersonId Float -> Dict PersonId Float
 placeRow links widthOf wanted row xs =
     let
         groups : List (List ( PersonId, Float ))
@@ -752,17 +700,14 @@ placeRow links widthOf wanted row xs =
 
         lefts : List Float
         lefts =
-            List.map2 (+) (pool targets) packed
+            List.map2 (+) (poolAdjacentViolators targets) packed
     in
     List.map2 Tuple.pair groups lefts
         |> List.foldl (\( group, left ) acc -> List.foldl (\( id, offset ) -> Dict.insert id (left + offset)) acc group) xs
 
 
-{-| The closest non-decreasing sequence to the wanted values, by weighted
-least squares: neighbours that are out of order are pooled at their mean.
--}
-pool : List ( Float, Float ) -> List Float
-pool wanted =
+poolAdjacentViolators : List ( Float, Float ) -> List Float
+poolAdjacentViolators wanted =
     List.foldl
         (\( value, weight ) pools -> merge { total = value * weight, weight = weight, count = 1 } pools)
         []
@@ -792,16 +737,13 @@ merge next pools =
             [ next ]
 
 
-{-| Who is whose partner and whose sibling, looked up once for the whole
-layout because the layout asks so often.
--}
-type alias Links =
+type alias PartnerAndSiblingLookup =
     { partners : Dict PersonId (Set PersonId)
     , siblings : Dict PersonId (Set PersonId)
     }
 
 
-linksOf : Tree -> Links
+linksOf : Tree -> PartnerAndSiblingLookup
 linksOf tree =
     let
         among : (Family -> List PersonId) -> Dict PersonId (Set PersonId)
@@ -828,7 +770,7 @@ related dict a b =
     Dict.get a dict |> Maybe.map (Set.member b) |> Maybe.withDefault False
 
 
-gapBetween : Links -> PersonId -> PersonId -> Float
+gapBetween : PartnerAndSiblingLookup -> PersonId -> PersonId -> Float
 gapBetween links a b =
     if arePartners links a b then
         partnerGap
@@ -840,16 +782,13 @@ gapBetween links a b =
         otherGap
 
 
-arePartners : Links -> PersonId -> PersonId -> Bool
+arePartners : PartnerAndSiblingLookup -> PersonId -> PersonId -> Bool
 arePartners links =
     related links.partners
 
 
-{-| Where a family's line of descent starts across: between two partners,
-or under a single one.
--}
-anchorX : (PersonId -> Float) -> Dict PersonId Float -> Family -> Maybe Float
-anchorX widthOf xs family =
+descentLineStartX : (PersonId -> Float) -> Dict PersonId Float -> Family -> Maybe Float
+descentLineStartX widthOf xs family =
     case family.partners |> List.filterMap (\p -> Dict.get p xs |> Maybe.map (Tuple.pair p)) |> List.sortBy Tuple.second of
         [] ->
             Nothing
@@ -904,14 +843,14 @@ connectorsFor boxes family =
                     Just ( only.x + only.width / 2, only.y + only.height )
 
                 first :: second :: _ ->
-                    Just ( (first.x + first.width + second.x) / 2, first.y + marriageDrop )
+                    Just ( (first.x + first.width + second.x) / 2, first.y + marriageLineBelowCardTop )
 
         marriage : List Connector
         marriage =
             case partners of
                 first :: second :: _ ->
                     [ { people = family.partners
-                      , segments = [ across (first.y + marriageDrop) (first.x + first.width) second.x ]
+                      , segments = [ across (first.y + marriageLineBelowCardTop) (first.x + first.width) second.x ]
                       }
                     ]
 
@@ -931,7 +870,7 @@ connectorsFor boxes family =
                                             let
                                                 busY : Float
                                                 busY =
-                                                    child.y - busRise
+                                                    child.y - childLineAboveCard
 
                                                 childX : Float
                                                 childX =
