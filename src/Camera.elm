@@ -113,13 +113,9 @@ fit view chart =
             min (view.width / chart.width) (view.height / chart.height)
                 |> max (view.width / chart.width / 4)
                 |> clamp minZoom 1
-
-        centred : Float -> Float -> Float
-        centred viewLength chartLength =
-            max 0 ((viewLength - chartLength * zoom) / 2)
     in
     { x = (view.width - chart.width * zoom) / 2
-    , y = centred view.height chart.height
+    , y = max 0 ((view.height - chart.height * zoom) / 2)
     , zoom = zoom
     }
 
