@@ -1,6 +1,7 @@
 module Tree exposing
     ( Death(..)
     , Family
+    , FamilyId
     , Lineage(..)
     , Person
     , PersonId
@@ -9,7 +10,6 @@ module Tree exposing
     , familiesOf
     , focus
     , person
-    , setFeatured
     , surnames
     )
 
@@ -52,8 +52,13 @@ type Death
     | Died { year : Maybe Int, place : Maybe String }
 
 
+type alias FamilyId =
+    String
+
+
 type alias Family =
-    { partners : List PersonId
+    { id : FamilyId
+    , partners : List PersonId
     , married : Maybe Int
     , children : List PersonId
     }
@@ -87,11 +92,6 @@ surnames tree =
         |> List.concatMap (\p -> [ p.surname, p.birthSurname ])
         |> Set.fromList
         |> Set.toList
-
-
-setFeatured : PersonId -> Bool -> Tree -> Tree
-setFeatured id featured tree =
-    { tree | people = Dict.update id (Maybe.map (\p -> { p | featured = featured })) tree.people }
 
 
 {-| The person and everyone they descend from or who descends from them.

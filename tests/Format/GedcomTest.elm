@@ -87,7 +87,7 @@ suite =
                 Gedcom.parse file
                     |> Result.map (\tree -> ( tree.name, Dict.size tree.people, tree.families ))
                     |> Expect.equal
-                        (Ok ( "trad", 3, [ { partners = [ "@3@", "@2@" ], married = Just 1870, children = [ "@1@" ] } ] ))
+                        (Ok ( "trad", 3, [ { id = "@4@", partners = [ "@3@", "@2@" ], married = Just 1870, children = [ "@1@" ] } ] ))
         , Test.test "rejects text without a header" <|
             \() ->
                 Gedcom.parse "hello"

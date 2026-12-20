@@ -49,11 +49,15 @@ frame and hang on a wall.
   served from the site itself.
 - One internal data model. Each format has a parser into it and a writer out
   of it. Records and tags we do not model are kept and written back.
+- The model is merge-free, like Excalidraw's: small elements with ids and
+  versions, so two copies always combine without conflicts. Undo, merging
+  copies of a file and, later, editing together all build on it.
 - Layout is a pure function from the model to positions, so it can be tested
   and reused for screen and print.
 
 ## Non-goals for now
 
-- Accounts, sharing, or collaborative editing.
+- Accounts, or a server that stores trees. Editing together will need at
+  most a relay that passes encrypted changes along and keeps nothing.
 - Syncing with online services such as FamilySearch or Ancestry.com.
 - WebGL or canvas rendering.

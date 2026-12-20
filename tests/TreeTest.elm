@@ -15,12 +15,6 @@ suite =
             \() ->
                 Tree.surnames Sample.tree
                     |> Expect.equal [ "Byrne", "Chen", "Hartley", "Lindqvist", "Okafor", "Svensson" ]
-        , Test.test "featuring someone changes only them" <|
-            \() ->
-                Sample.tree
-                    |> Tree.setFeatured "rose" True
-                    |> (\tree -> List.filterMap (\id -> Tree.person id tree |> Maybe.map .featured) [ "rose", "albert" ])
-                    |> Expect.equal [ True, False ]
         , Test.test "the direct line is the person, their ancestors and descendants, without siblings or partners" <|
             \() ->
                 Tree.directLine "albert" Sample.tree

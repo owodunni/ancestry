@@ -13,11 +13,11 @@ tree =
     { name = "The Hartley family"
     , people = Dict.fromList (List.map (\p -> ( p.id, p )) people)
     , families =
-        [ { partners = [ "thomas", "ellen" ], married = Just 1889, children = [ "william", "albert", "rose" ] }
-        , { partners = [ "johan", "maria" ], married = Nothing, children = [ "ingrid" ] }
-        , { partners = [ "albert", "ingrid" ], married = Just 1922, children = [ "margaret", "peter" ] }
-        , { partners = [ "margaret", "raymond" ], married = Just 1950, children = [ "grace", "samuel" ] }
-        , { partners = [ "grace", "david" ], married = Just 1981, children = [ "lily" ] }
+        [ { id = "thomas-ellen", partners = [ "thomas", "ellen" ], married = Just 1889, children = [ "william", "albert", "rose" ] }
+        , { id = "johan-maria", partners = [ "johan", "maria" ], married = Nothing, children = [ "ingrid" ] }
+        , { id = "albert-ingrid", partners = [ "albert", "ingrid" ], married = Just 1922, children = [ "margaret", "peter" ] }
+        , { id = "margaret-raymond", partners = [ "margaret", "raymond" ], married = Just 1950, children = [ "grace", "samuel" ] }
+        , { id = "grace-david", partners = [ "grace", "david" ], married = Just 1981, children = [ "lily" ] }
         ]
     }
 

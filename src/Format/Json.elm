@@ -6,12 +6,13 @@ module Format.Json exposing (decode, encode)
     , "version": 1
     , "name": "The Hartley family"
     , "people": [ { "id": "thomas", "given": "Thomas", ... } ]
-    , "families": [ { "partners": [ "thomas", "ellen" ], "children": [ ... ] } ]
+    , "families": [ { "id": "f1", "partners": [ "thomas", "ellen" ], "children": [ ... ] } ]
     }
 
 A fact that is not known is left out of the file. A person with `"living": true`
 is alive; anyone else has died, with `"death"` holding the year and place if
-they are known.
+they are known. A family without an `"id"`, as in older files, is named after
+its place in the list: the first is `"f1"`.
 
 -}
 
@@ -19,7 +20,7 @@ import Dict
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Set exposing (Set)
-import Tree exposing (Death(..), Family, Person, Tree)
+import Tree exposing (Death(..), Family, FamilyId, Person, Tree)
 
 
 version : Int
@@ -75,7 +76,8 @@ encodePerson p =
 encodeFamily : Family -> Encode.Value
 encodeFamily family =
     Encode.object
-        (( "partners", Encode.list Encode.string family.partners )
+        (( "id", Encode.string family.id )
+            :: ( "partners", Encode.list Encode.string family.partners )
             :: optional "married" Encode.int family.married
             ++ [ ( "children", Encode.list Encode.string family.children ) ]
         )
@@ -123,7 +125,7 @@ decoder =
                     Decode.map3 (\name people families -> check { name = name, people = Dict.fromList (List.map (\p -> ( p.id, p )) people), families = families } (List.map .id people))
                         (Decode.field "name" Decode.string)
                         (Decode.field "people" (Decode.list personDecoder))
-                        (Decode.field "families" (Decode.list familyDecoder))
+                        (Decode.field "families" (Decode.list familyDecoder |> Decode.map (List.indexedMap (\index family -> family (positionalId index)))))
             )
 
 
@@ -136,6 +138,9 @@ check tree ids =
     in
     if Set.size known /= List.length ids then
         Err "This file lists the same person twice."
+
+    else if Set.size (Set.fromList (List.map .id tree.families)) /= List.length tree.families then
+        Err "This file lists the same family twice."
 
     else if List.any (\family -> List.any (\id -> not (Set.member id known)) (family.partners ++ family.children)) tree.families then
         Err "This file has a family with someone who is not in it."
@@ -193,9 +198,17 @@ deathDecoder =
             )
 
 
-familyDecoder : Decoder Family
+positionalId : Int -> FamilyId
+positionalId index =
+    "f" ++ String.fromInt (index + 1)
+
+
+{-| A family, given the id to use if the file has none for it.
+-}
+familyDecoder : Decoder (FamilyId -> Family)
 familyDecoder =
-    Decode.map3 Family
+    Decode.map4 (\id partners married children fallbackId -> Family (Maybe.withDefault fallbackId id) partners married children)
+        (maybeField "id" Decode.string)
         (Decode.field "partners" (Decode.list Decode.string))
         (maybeField "married" Decode.int)
         (maybeField "children" (Decode.list Decode.string) |> Decode.map (Maybe.withDefault []))
