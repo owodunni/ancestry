@@ -151,12 +151,9 @@
   }
 
   .card--sparse {
-    @apply border-transparent bg-transparent px-2.5 py-1.5;
-    box-shadow: inset 2px 0 0 var(--house, var(--color-line));
-  }
-
-  .card--sparse:hover {
-    @apply border-rule bg-card;
+    @apply px-2.5 py-1.5;
+    --ribbon: inset 2px 0 0 var(--house, var(--color-line));
+    box-shadow: var(--ribbon);
   }
 
   .card.is-selected {
