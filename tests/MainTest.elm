@@ -6,7 +6,8 @@ import Expect
 import Format.Json as Json
 import Html.Attributes as Attr
 import Json.Encode as Encode
-import Main exposing (Model, Msg(..))
+import Layout exposing (StubAction(..))
+import Main exposing (LayoutStyle(..), Model, Msg(..))
 import Sample
 import Test exposing (Test)
 import Test.Html.Event as Event
@@ -209,6 +210,37 @@ suite =
                 in
                 [ cardCount opened, cardCount focused, cardCount (step ShowWholeTree focused) ]
                     |> Expect.equal [ 15, 6, 15 ]
+        , Test.test "the hourglass prototype folds side branches into chips that unfold them" <|
+            \() ->
+                let
+                    cardCount : Model -> Int
+                    cardCount =
+                        .file >> Maybe.map (.layout >> .boxes >> Dict.size) >> Maybe.withDefault 0
+
+                    hourglass : Model
+                    hourglass =
+                        step (UseLayout Hourglass) opened
+                in
+                Expect.all
+                    [ \_ -> [ cardCount hourglass, cardCount (step (StubClicked (Unfold [ "thomas", "ellen" ] 2)) hourglass) ] |> Expect.equal [ 11, 13 ]
+                    , \_ ->
+                        Main.view hourglass
+                            |> Query.fromHtml
+                            |> button "+2"
+                            |> Event.simulate Event.click
+                            |> Event.expect (StubClicked (Unfold [ "thomas", "ellen" ] 2))
+                    , \_ -> cardCount (step (UseLayout Rows) hourglass) |> Expect.equal 15
+                    ]
+                    ()
+        , Test.test "in the hourglass, the panel can centre it on someone else" <|
+            \() ->
+                step (UseLayout Hourglass) opened
+                    |> step (Select "thomas")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> button "Centre the hourglass here"
+                    |> Event.simulate Event.click
+                    |> Event.expect (CentreTreeOn "thomas")
         , Test.test "a focused chart says whose it is and shows the whole tree again" <|
             \() ->
                 Main.view (step (FocusOn "margaret" Descendants) opened)

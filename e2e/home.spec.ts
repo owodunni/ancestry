@@ -131,6 +131,27 @@ test("selecting someone highlights their line, and focus shows only it", async (
   await expect(page.getByText("Margaret Okafor’s ancestors")).toBeHidden();
 });
 
+test("the hourglass prototype folds side branches until a chip unfolds them", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  const rose = page.getByRole("button", { name: /^Rose Hartley/ });
+
+  await page
+    .getByRole("group", { name: "Layout" })
+    .getByRole("button", { name: "Hourglass (prototype)" })
+    .click();
+  await expect(rose).toBeHidden();
+  await expect(page.locator(".card")).toHaveCount(11);
+
+  await page.getByRole("button", { name: "Show 2 more" }).click();
+  await expect(rose).toBeVisible();
+
+  await page.getByRole("button", { name: "Rows" }).click();
+  await expect(page.locator(".card")).toHaveCount(15);
+});
+
 test("exports the tree, with changes, to a file of the same name", async ({
   page,
 }) => {

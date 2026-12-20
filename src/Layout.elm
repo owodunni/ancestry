@@ -5,8 +5,17 @@ module Layout exposing
     , Layout
     , Segment
     , Size
+    , Stub
+    , StubAction(..)
+    , childLineAboveCard
+    , familyLines
     , generations
     , layout
+    , margin
+    , otherGap
+    , partnerGap
+    , rowGap
+    , siblingGap
     )
 
 {-| Places everyone in rows by generation: partners side by side, children
@@ -58,11 +67,25 @@ type alias Connector =
 
 type alias Layout =
     { boxes : Dict PersonId Box
+    , stubs : List Stub
     , connectors : List Connector
     , bands : List GenerationBand
     , width : Float
     , height : Float
     }
+
+
+{-| A small chip standing in for people drawn elsewhere or folded away.
+-}
+type alias Stub =
+    { box : Box
+    , action : StubAction
+    }
+
+
+type StubAction
+    = GoTo PersonId
+    | Unfold (List PersonId) Int
 
 
 type alias GenerationBand =
@@ -148,6 +171,7 @@ packFamiliesOnShelves parts =
             (List.foldl place { x = 0, y = 0, shelf = 0, placed = [] } parts).placed
     in
     { boxes = List.foldl (.boxes >> Dict.union) Dict.empty placed
+    , stubs = List.concatMap .stubs placed
     , connectors = List.concatMap .connectors placed
     , bands = List.head parts |> Maybe.map .bands |> Maybe.withDefault []
     , width = placed |> List.map .width |> List.maximum |> Maybe.withDefault 0
@@ -158,6 +182,7 @@ packFamiliesOnShelves parts =
 moveBy : Float -> Float -> Layout -> Layout
 moveBy dx dy part =
     { boxes = Dict.map (\_ b -> { b | x = b.x + dx, y = b.y + dy }) part.boxes
+    , stubs = List.map (\stub -> { stub | box = (\b -> { b | x = b.x + dx, y = b.y + dy }) stub.box }) part.stubs
     , connectors = List.map (\c -> { c | segments = List.map (\s -> { s | x = s.x + dx, y = s.y + dy }) c.segments }) part.connectors
     , bands = List.map (\b -> { b | top = b.top + dy }) part.bands
     , width = part.width + dx
@@ -309,6 +334,7 @@ layoutFamily sizeOf tree =
             Dict.values boxes
     in
     { boxes = boxes
+    , stubs = []
     , connectors = List.concatMap (\family -> connectorsFor boxes (trackOf family) family) tree.families
     , bands = bands
     , width = (all |> List.map (\b -> b.x + b.width) |> List.maximum |> Maybe.withDefault 0) + margin
@@ -880,10 +906,26 @@ barTracks widthOf xs rowOf families =
 
 connectorsFor : Dict PersonId Box -> (PersonId -> Int) -> Family -> List Connector
 connectorsFor boxes trackOf family =
+    familyLines family.partners
+        (family.partners |> List.filterMap (\p -> Dict.get p boxes))
+        (family.children
+            |> List.filterMap
+                (\c ->
+                    Dict.get c boxes
+                        |> Maybe.map (\child -> { people = [ c ], box = child, busY = child.y - childLineAboveCard - toFloat (trackOf c) * barSpacing })
+                )
+        )
+
+
+{-| The marriage line between the partners, and a line from them down to
+each child, running across at the child's `busY`.
+-}
+familyLines : List PersonId -> List Box -> List { people : List PersonId, box : Box, busY : Float } -> List Connector
+familyLines family partnerBoxes children =
     let
         partners : List Box
         partners =
-            family.partners |> List.filterMap (\p -> Dict.get p boxes) |> List.sortBy .x
+            List.sortBy .x partnerBoxes
 
         start : Maybe ( Float, Float )
         start =
@@ -902,8 +944,8 @@ connectorsFor boxes trackOf family =
         marriage =
             case partners of
                 first :: second :: _ ->
-                    [ { family = family.partners
-                      , people = family.partners
+                    [ { family = family
+                      , people = family
                       , segments = [ across (first.y + marriageLineBelowCardTop) (first.x + first.width) second.x ]
                       }
                     ]
@@ -915,31 +957,23 @@ connectorsFor boxes trackOf family =
         descent =
             case start of
                 Just ( x, y ) ->
-                    family.children
-                        |> List.filterMap
-                            (\c ->
-                                Dict.get c boxes
-                                    |> Maybe.map
-                                        (\child ->
-                                            let
-                                                busY : Float
-                                                busY =
-                                                    child.y - childLineAboveCard - toFloat (trackOf c) * barSpacing
-
-                                                childX : Float
-                                                childX =
-                                                    child.x + child.width / 2
-                                            in
-                                            { family = family.partners
-                                            , people = family.partners ++ [ c ]
-                                            , segments =
-                                                [ down x y busY
-                                                , across busY x childX
-                                                , down childX busY child.y
-                                                ]
-                                            }
-                                        )
-                            )
+                    List.map
+                        (\child ->
+                            let
+                                childX : Float
+                                childX =
+                                    child.box.x + child.box.width / 2
+                            in
+                            { family = family
+                            , people = family ++ child.people
+                            , segments =
+                                [ down x y child.busY
+                                , across child.busY x childX
+                                , down childX child.busY child.box.y
+                                ]
+                            }
+                        )
+                        children
 
                 Nothing ->
                     []

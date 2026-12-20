@@ -1,4 +1,4 @@
-module Main exposing (Focus, Model, Msg(..), OpenFile, Pointer, init, main, update, view)
+module Main exposing (Focus, LayoutStyle(..), Model, Msg(..), OpenFile, Pointer, init, main, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -15,10 +15,12 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Knowledge
-import Layout exposing (Layout)
+import Layout exposing (Layout, StubAction(..))
 import Process
+import Set exposing (Set)
 import Task
 import Tree exposing (Lineage(..), Person, PersonId, Tree)
+import TreeLayout
 
 
 main : Program () Model Msg
@@ -51,6 +53,9 @@ type alias OpenFile =
     -- Cached: slow to compute for a big tree.
     , layout : Layout
     , focus : Maybe Focus
+    , style : LayoutStyle
+    , mainPerson : Maybe PersonId
+    , unfolded : Set (List PersonId)
     , selected : Maybe PersonId
     , camera : Camera
     , settledZoom : Float
@@ -67,6 +72,14 @@ type alias Focus =
     { on : PersonId
     , lineage : Lineage
     }
+
+
+{-| The hourglass is a prototype, kept beside the rows by birth year to
+compare them.
+-}
+type LayoutStyle
+    = Rows
+    | Hourglass
 
 
 type alias Pointer =
@@ -96,6 +109,11 @@ type Msg
     | FocusOn PersonId Lineage
     | ShowWholeTree
     | Relayout
+    | UseLayout LayoutStyle
+    | StubClicked StubAction
+    | CentreOn PersonId Dom.Viewport
+    | CentreTreeOn PersonId
+    | FoldSideBranches
     | ZoomBy Float
     | ZoomAround Float Point
     | StepZoomAround Float Point
@@ -141,8 +159,11 @@ update msg model =
                             Just
                                 { name = name
                                 , tree = tree
-                                , layout = layoutOf tree Nothing
+                                , layout = Layout.layout (Chart.sizeOf tree) tree
                                 , focus = Nothing
+                                , style = Rows
+                                , mainPerson = TreeLayout.mainPerson tree
+                                , unfolded = Set.empty
                                 , selected = Nothing
                                 , camera = Camera.initial
                                 , settledZoom = Camera.initial.zoom
@@ -203,7 +224,44 @@ update msg model =
             refocus Nothing model
 
         Relayout ->
-            ( mapFile (\file -> { file | layout = layoutOf file.tree file.focus }) model, Cmd.none )
+            ( mapFile withLayout model, Cmd.none )
+
+        UseLayout style ->
+            ( mapFile (\file -> withLayout { file | style = style }) model, zoomToFit )
+
+        StubClicked (GoTo id) ->
+            ( mapFile (\file -> { file | selected = Just id }) model
+            , Dom.getViewportOf chartId |> Task.attempt (Result.map (CentreOn id) >> Result.withDefault NoOp)
+            )
+
+        StubClicked (Unfold family _) ->
+            ( mapFile (\file -> withLayout { file | unfolded = Set.insert family file.unfolded }) model, Cmd.none )
+
+        CentreOn id { viewport } ->
+            ( mapFile
+                (\file ->
+                    case Dict.get id file.layout.boxes of
+                        Just box ->
+                            { file
+                                | camera =
+                                    { x = viewport.width / 2 - (box.x + box.width / 2) * file.camera.zoom
+                                    , y = viewport.height / 2 - (box.y + box.height / 2) * file.camera.zoom
+                                    , zoom = file.camera.zoom
+                                    }
+                            }
+
+                        Nothing ->
+                            file
+                )
+                model
+            , Cmd.none
+            )
+
+        CentreTreeOn id ->
+            ( mapFile (\file -> withLayout { file | mainPerson = Just id, unfolded = Set.empty }) model, zoomToFit )
+
+        FoldSideBranches ->
+            ( mapFile (\file -> withLayout { file | unfolded = Set.empty }) model, Cmd.none )
 
         ZoomBy factor ->
             ( model
@@ -494,21 +552,36 @@ pointInView =
 {-| Cards are sized from the whole tree, so that a card shows the same facts
 whether or not the focus hides the people they mention.
 -}
-layoutOf : Tree -> Maybe Focus -> Layout
-layoutOf tree focus =
-    Layout.layout (Chart.sizeOf tree)
-        (case focus of
-            Just { on, lineage } ->
-                Tree.focus lineage on tree
+withLayout : OpenFile -> OpenFile
+withLayout file =
+    let
+        shown : Tree
+        shown =
+            case file.focus of
+                Just { on, lineage } ->
+                    Tree.focus lineage on file.tree
 
-            Nothing ->
-                tree
-        )
+                Nothing ->
+                    file.tree
+
+        sizeOf : Person -> Layout.Size
+        sizeOf =
+            Chart.sizeOf file.tree
+    in
+    { file
+        | layout =
+            case ( file.style, Maybe.map (.on >> Just) file.focus |> Maybe.withDefault file.mainPerson ) of
+                ( Hourglass, Just centre ) ->
+                    TreeLayout.layout sizeOf file.unfolded centre shown
+
+                _ ->
+                    Layout.layout sizeOf shown
+    }
 
 
 refocus : Maybe Focus -> Model -> ( Model, Cmd Msg )
 refocus focus model =
-    ( mapFile (\file -> { file | focus = focus, layout = layoutOf file.tree focus }) model, zoomToFit )
+    ( mapFile (\file -> withLayout { file | focus = focus }) model, zoomToFit )
 
 
 isGedcom : String -> Bool
@@ -603,7 +676,7 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, layout, focus, selected, camera, settledZoom, moving } =
+viewTree { tree, layout, focus, style, selected, camera, settledZoom, moving } =
     Html.main_ [ Attr.class "relative flex min-h-0 flex-1 flex-wrap" ]
         [ Html.section
             ([ Attr.id chartId
@@ -619,10 +692,12 @@ viewTree { tree, layout, focus, selected, camera, settledZoom, moving } =
                 , layout = layout
                 , selected = selected
                 , onSelect = Select
+                , onStub = StubClicked
                 , camera = camera
                 , settledZoom = settledZoom
                 , moving = moving
                 }
+            , viewLayoutSwitch style
             ]
         , viewZoomButtons camera.zoom
         , focus
@@ -630,9 +705,46 @@ viewTree { tree, layout, focus, selected, camera, settledZoom, moving } =
             |> Maybe.withDefault (Html.text "")
         , selected
             |> Maybe.andThen (\id -> Tree.person id tree)
-            |> Maybe.map (viewPanel tree focus)
+            |> Maybe.map (viewPanel tree focus style)
             |> Maybe.withDefault (Html.text "")
         ]
+
+
+viewLayoutSwitch : LayoutStyle -> Html Msg
+viewLayoutSwitch current =
+    let
+        option : LayoutStyle -> String -> Html Msg
+        option style label =
+            Html.button
+                [ Attr.type_ "button"
+                , Attr.classList
+                    [ ( "min-h-11 cursor-pointer px-3.5 font-medium not-first:border-l not-first:border-rule", True )
+                    , ( "bg-ink text-paper", style == current )
+                    ]
+                , ariaPressed (style == current)
+                , Events.onClick (UseLayout style)
+                ]
+                [ Html.text label ]
+    in
+    Html.div
+        [ Attr.class "absolute top-4 right-4 flex overflow-hidden rounded-lg border border-rule bg-card font-sans text-[15px] shadow-sm print:hidden"
+        , Attr.attribute "role" "group"
+        , Attr.attribute "aria-label" "Layout"
+        ]
+        [ option Rows "Rows"
+        , option Hourglass "Hourglass (prototype)"
+        ]
+
+
+ariaPressed : Bool -> Html.Attribute msg
+ariaPressed pressed =
+    Attr.attribute "aria-pressed"
+        (if pressed then
+            "true"
+
+         else
+            "false"
+        )
 
 
 viewZoomButtons : Float -> Html Msg
@@ -699,8 +811,8 @@ generationsSurnamesAndSpan { tree, layout } =
     String.fromInt generations ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
 
 
-viewPanel : Tree -> Maybe Focus -> Person -> Html Msg
-viewPanel tree focus p =
+viewPanel : Tree -> Maybe Focus -> LayoutStyle -> Person -> Html Msg
+viewPanel tree focus style p =
     let
         focusButton : Lineage -> String -> Html Msg
         focusButton lineage label =
@@ -715,13 +827,7 @@ viewPanel tree focus p =
                     [ ( "min-h-11 flex-1 cursor-pointer font-medium not-first:border-l not-first:border-rule", True )
                     , ( "bg-ink text-paper", pressed )
                     ]
-                , Attr.attribute "aria-pressed"
-                    (if pressed then
-                        "true"
-
-                     else
-                        "false"
-                    )
+                , ariaPressed pressed
                 , Events.onClick
                     (if pressed then
                         ShowWholeTree
@@ -778,6 +884,14 @@ viewPanel tree focus p =
             , focusButton Descendants "Descendants"
             , focusButton Both "Both"
             ]
+        , if style == Hourglass then
+            Html.div [ Attr.class "flex shrink-0 gap-2" ]
+                [ fileButton [ Events.onClick (CentreTreeOn p.id), Attr.class "flex-1" ] "Centre the hourglass here"
+                , fileButton [ Events.onClick FoldSideBranches ] "Fold side branches"
+                ]
+
+          else
+            Html.text ""
         , Html.dl [ Attr.class "grid grid-cols-[auto_1fr]" ]
             (List.concatMap
                 (\fact ->

@@ -12,7 +12,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Lazy
 import Knowledge exposing (Level(..))
-import Layout exposing (Box, Connector, GenerationBand, Layout, Segment, Size)
+import Layout exposing (Box, Connector, GenerationBand, Layout, Segment, Size, Stub, StubAction(..))
 import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
@@ -28,6 +28,7 @@ type alias Config msg =
     , layout : Layout
     , selected : Maybe PersonId
     , onSelect : PersonId -> msg
+    , onStub : StubAction -> msg
     , camera : Camera
     , settledZoom : Float
     , moving : Bool
@@ -94,12 +95,12 @@ view config =
                 )
             ]
             -- Lazy so that panning and zooming leave the cards alone.
-            [ Html.Lazy.lazy4 viewDrawing config.onSelect config.tree config.layout config.selected ]
+            [ Html.Lazy.lazy5 viewDrawing config.onSelect config.onStub config.tree config.layout config.selected ]
         ]
 
 
-viewDrawing : (PersonId -> msg) -> Tree -> Layout -> Maybe PersonId -> Html msg
-viewDrawing onSelect tree layout selected =
+viewDrawing : (PersonId -> msg) -> (StubAction -> msg) -> Tree -> Layout -> Maybe PersonId -> Html msg
+viewDrawing onSelect onStub tree layout selected =
     let
         styles : Dict String ( String, String )
         styles =
@@ -129,7 +130,35 @@ viewDrawing onSelect tree layout selected =
                                 |> Maybe.map (viewCard onSelect tree selected (isFaded p.id) styles p)
                         )
                )
+            ++ List.map (viewStub onStub tree) layout.stubs
         )
+
+
+viewStub : (StubAction -> msg) -> Tree -> Stub -> Html msg
+viewStub onStub tree stub =
+    let
+        ( label, description ) =
+            case stub.action of
+                GoTo id ->
+                    Tree.person id tree
+                        |> Maybe.map (\p -> ( "↗ " ++ p.given ++ " " ++ p.surname, "Go to " ++ p.given ++ " " ++ p.surname ))
+                        |> Maybe.withDefault ( "↗", "Go to" )
+
+                Unfold _ count ->
+                    ( "+" ++ String.fromInt count, "Show " ++ String.fromInt count ++ " more" )
+    in
+    Html.button
+        [ Attr.type_ "button"
+        , Attr.class "stub"
+        , Attr.style "left" (px stub.box.x)
+        , Attr.style "top" (px stub.box.y)
+        , Attr.style "width" (px stub.box.width)
+        , Attr.style "height" (px stub.box.height)
+        , Attr.title description
+        , Attr.attribute "aria-label" description
+        , Events.onClick (onStub stub.action)
+        ]
+        [ Html.text label ]
 
 
 {-| Drawn in the view, not on the chart, so they run right across it.

@@ -162,6 +162,14 @@
     @apply border-line;
   }
 
+  .stub {
+    @apply absolute cursor-pointer truncate rounded-full border border-dashed border-line bg-card px-3 font-sans text-[13px] text-ink-soft;
+  }
+
+  .stub:hover {
+    @apply border-solid text-ink;
+  }
+
   /* A double gold frame, like a portrait on a gallery wall. */
   .card--featured {
     @apply border-gold bg-card-featured;
