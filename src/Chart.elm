@@ -158,9 +158,13 @@ viewCard onSelect tree selectedId surnameStyles p box =
         optional toHtml value =
             value |> Maybe.map (\v -> [ toHtml v ]) |> Maybe.withDefault []
 
+        surnameStyle : (( String, String ) -> String) -> String -> String
+        surnameStyle pick name =
+            Dict.get name surnameStyles |> Maybe.map pick |> Maybe.withDefault ""
+
         surname : String -> Html msg
         surname name =
-            Html.span [ Attr.class (Dict.get name surnameStyles |> Maybe.map Tuple.first |> Maybe.withDefault "") ] [ Html.text name ]
+            Html.span [ Attr.class (surnameStyle Tuple.first name) ] [ Html.text name ]
 
         star : List (Html msg)
         star =
@@ -179,7 +183,7 @@ viewCard onSelect tree selectedId surnameStyles p box =
         , Attr.classList
             [ ( "card", True )
             , ( "card--" ++ levelName shown.level, True )
-            , ( Dict.get p.birthSurname surnameStyles |> Maybe.map Tuple.second |> Maybe.withDefault "", True )
+            , ( surnameStyle Tuple.second p.birthSurname, True )
             , ( "is-selected", selected )
             ]
         , ariaPressed selected

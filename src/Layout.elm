@@ -135,9 +135,9 @@ packFamiliesOnShelves parts =
         placed =
             (List.foldl place { x = 0, y = 0, shelf = 0, placed = [] } parts).placed
     in
-    { boxes = List.foldl (\part acc -> Dict.union part.boxes acc) Dict.empty placed
+    { boxes = List.foldl (.boxes >> Dict.union) Dict.empty placed
     , connectors = List.concatMap .connectors placed
-    , bands = placed |> List.reverse |> List.head |> Maybe.map .bands |> Maybe.withDefault []
+    , bands = List.head parts |> Maybe.map .bands |> Maybe.withDefault []
     , width = placed |> List.map .width |> List.maximum |> Maybe.withDefault 0
     , height = placed |> List.map .height |> List.maximum |> Maybe.withDefault 0
     }
@@ -156,19 +156,13 @@ moveBy dx dy part =
 separateFamiliesLargestFirst : Tree -> List Tree
 separateFamiliesLargestFirst tree =
     let
+        members : Family -> List PersonId
+        members family =
+            family.partners ++ family.children
+
         neighbours : Dict PersonId (List PersonId)
         neighbours =
-            List.foldl
-                (\family acc ->
-                    let
-                        members : List PersonId
-                        members =
-                            family.partners ++ family.children
-                    in
-                    List.foldl (\m -> Dict.update m (\old -> Just (members ++ Maybe.withDefault [] old))) acc members
-                )
-                Dict.empty
-                tree.families
+            indexBy members members tree
 
         reach : List PersonId -> Set PersonId -> Set PersonId
         reach stack seen =
@@ -181,33 +175,29 @@ separateFamiliesLargestFirst tree =
                         reach rest seen
 
                     else
-                        reach (Maybe.withDefault [] (Dict.get id neighbours) ++ rest) (Set.insert id seen)
+                        reach (lookup neighbours id ++ rest) (Set.insert id seen)
 
-        split : List PersonId -> Set PersonId -> List (Set PersonId) -> List (Set PersonId)
-        split ids seen acc =
-            case ids of
-                [] ->
-                    acc
+        addPartOf : PersonId -> Person -> ( Set PersonId, List (Set PersonId) ) -> ( Set PersonId, List (Set PersonId) )
+        addPartOf id _ ( seen, parts ) =
+            if Set.member id seen then
+                ( seen, parts )
 
-                id :: rest ->
-                    if Set.member id seen then
-                        split rest seen acc
-
-                    else
-                        let
-                            part : Set PersonId
-                            part =
-                                reach [ id ] Set.empty
-                        in
-                        split rest (Set.union part seen) (part :: acc)
+            else
+                let
+                    part : Set PersonId
+                    part =
+                        reach [ id ] Set.empty
+                in
+                ( Set.union part seen, part :: parts )
     in
-    split (Dict.keys tree.people) Set.empty []
+    Dict.foldl addPartOf ( Set.empty, [] ) tree.people
+        |> Tuple.second
         |> List.sortBy (\part -> ( negate (Set.size part), Set.toList part ))
         |> List.map
             (\part ->
                 { tree
                     | people = Dict.filter (\id _ -> Set.member id part) tree.people
-                    , families = List.filter (\family -> List.any (\p -> Set.member p part) (family.partners ++ family.children)) tree.families
+                    , families = List.filter (\family -> List.any (\p -> Set.member p part) (members family)) tree.families
                 }
             )
 
@@ -257,22 +247,12 @@ layoutFamily sizeOf tree =
 
         boxes : Dict PersonId Box
         boxes =
-            List.foldl
-                (\( row, top, _ ) acc ->
-                    List.foldl
-                        (\id inner ->
-                            case ( Dict.get id xs, Dict.get id sizes ) of
-                                ( Just x, Just size ) ->
-                                    Dict.insert id (Box x top size.width size.height) inner
-
-                                _ ->
-                                    inner
-                        )
-                        acc
-                        row
-                )
-                Dict.empty
-                rowsWithTopAndHeight
+            rowsWithTopAndHeight
+                |> List.concatMap
+                    (\( row, top, _ ) ->
+                        List.filterMap (\id -> Maybe.map2 (\x size -> ( id, Box x top size.width size.height )) (Dict.get id xs) (Dict.get id sizes)) row
+                    )
+                |> Dict.fromList
 
         bands : List GenerationBand
         bands =
@@ -300,6 +280,28 @@ layoutFamily sizeOf tree =
 median : List Int -> Maybe Int
 median years =
     List.head (List.drop (List.length years // 2) (List.sort years))
+
+
+average : List Float -> Maybe Float
+average values =
+    if List.isEmpty values then
+        Nothing
+
+    else
+        Just (List.sum values / toFloat (List.length values))
+
+
+indexBy : (Family -> List PersonId) -> (Family -> List a) -> Tree -> Dict PersonId (List a)
+indexBy keys values tree =
+    List.foldl
+        (\family acc -> List.foldl (\key -> Dict.update key (\old -> Just (values family ++ Maybe.withDefault [] old))) acc (keys family))
+        Dict.empty
+        tree.families
+
+
+lookup : Dict PersonId (List a) -> PersonId -> List a
+lookup dict id =
+    Dict.get id dict |> Maybe.withDefault []
 
 
 
@@ -454,20 +456,13 @@ its parents (sweeping down) or children (sweeping up).
 untangle : Tree -> PartnerAndSiblingLookup -> List (List PersonId) -> List (List PersonId)
 untangle tree links rows =
     let
-        linked : (Family -> List PersonId) -> (Family -> List PersonId) -> Dict PersonId (List PersonId)
-        linked from to =
-            List.foldl
-                (\family acc -> List.foldl (\id -> Dict.update id (\old -> Just (to family ++ Maybe.withDefault [] old))) acc (from family))
-                Dict.empty
-                tree.families
-
         parents : Dict PersonId (List PersonId)
         parents =
-            linked .children .partners
+            indexBy .children .partners tree
 
         children : Dict PersonId (List PersonId)
         children =
-            linked .partners .children
+            indexBy .partners .children tree
 
         sweep : Dict PersonId (List PersonId) -> List PersonId -> ( List (List PersonId), Dict PersonId Float ) -> ( List (List PersonId), Dict PersonId Float )
         sweep neighbours row ( done, placed ) =
@@ -482,12 +477,11 @@ untangle tree links rows =
 
                 key : Int -> List PersonId -> Float
                 key index group =
-                    case group |> List.concatMap (\id -> Maybe.withDefault [] (Dict.get id neighbours)) |> List.filterMap (\id -> Dict.get id placed) of
-                        [] ->
-                            (toFloat index + 0.5) / count
-
-                        places ->
-                            List.sum places / toFloat (List.length places)
+                    group
+                        |> List.concatMap (lookup neighbours)
+                        |> List.filterMap (\id -> Dict.get id placed)
+                        |> average
+                        |> Maybe.withDefault ((toFloat index + 0.5) / count)
 
                 ordered : List PersonId
                 ordered =
@@ -556,33 +550,25 @@ xPositions tree links widthOf rows =
     let
         childOf : Dict PersonId (List Family)
         childOf =
-            List.foldl (\family acc -> List.foldl (\c -> Dict.update c (\old -> Just (family :: Maybe.withDefault [] old))) acc family.children) Dict.empty tree.families
+            indexBy .children List.singleton tree
 
         partnerIn : Dict PersonId (List Family)
         partnerIn =
-            List.foldl (\family acc -> List.foldl (\p -> Dict.update p (\old -> Just (family :: Maybe.withDefault [] old))) acc family.partners) Dict.empty tree.families
-
-        familiesFrom : Dict PersonId (List Family) -> PersonId -> List Family
-        familiesFrom dict id =
-            Maybe.withDefault [] (Dict.get id dict)
+            indexBy .partners List.singleton tree
 
         start : Dict PersonId Float
         start =
-            List.foldl (\row xs -> placeRow links widthOf (\_ _ -> Nothing) row xs) Dict.empty rows
+            List.foldl (placeRow links widthOf (always Nothing)) Dict.empty rows
 
         wanted : Dict PersonId Float -> List ( PersonId, Float ) -> Maybe ( Float, Float )
         wanted xs members =
             let
-                offsetOf : PersonId -> Float
-                offsetOf id =
-                    members |> List.filter (\( m, _ ) -> m == id) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault 0
-
                 fromParents : List Float
                 fromParents =
                     members
                         |> List.concatMap
                             (\( m, offset ) ->
-                                familiesFrom childOf m
+                                lookup childOf m
                                     |> List.filterMap (descentLineStartX widthOf xs)
                                     |> List.map (\anchor -> anchor - offset - widthOf m / 2)
                             )
@@ -590,32 +576,23 @@ xPositions tree links widthOf rows =
                 fromChildren : List Float
                 fromChildren =
                     members
-                        |> List.concatMap (\( m, _ ) -> familiesFrom partnerIn m)
+                        |> List.concatMap (\( m, _ ) -> lookup partnerIn m)
                         |> List.filterMap
                             (\family ->
-                                let
-                                    here : List PersonId
-                                    here =
-                                        members |> List.map Tuple.first |> List.filter (\m -> List.member m family.partners)
-                                in
-                                Maybe.map2 (\centre anchor -> centre - anchor)
+                                Maybe.map2 (-)
                                     (childrenCentre widthOf xs family)
-                                    (descentLineStartX widthOf (Dict.fromList (List.map (\m -> ( m, offsetOf m )) here)) { family | partners = here })
+                                    (descentLineStartX widthOf (Dict.fromList members) family)
                             )
 
                 all : List Float
                 all =
                     fromParents ++ fromChildren
             in
-            if List.isEmpty all then
-                Nothing
-
-            else
-                Just ( List.sum all / toFloat (List.length all), toFloat (List.length all) )
+            average all |> Maybe.map (\mean -> ( mean, toFloat (List.length all) ))
 
         sweep : List (List PersonId) -> Dict PersonId Float -> Dict PersonId Float
         sweep order xs =
-            List.foldl (\row acc -> placeRow links widthOf (\_ members -> wanted acc members) row acc) xs order
+            List.foldl (\row acc -> placeRow links widthOf (wanted acc) row acc) xs order
     in
     List.foldl (\_ xs -> xs |> sweep rows |> sweep (List.reverse rows)) start (List.range 1 6)
         -- End going down, so children end up centred under their parents.
@@ -625,7 +602,7 @@ xPositions tree links widthOf rows =
 {-| Weighted least squares on each group's wanted left edge, keeping order
 and without overlaps.
 -}
-placeRow : PartnerAndSiblingLookup -> (PersonId -> Float) -> (Float -> List ( PersonId, Float ) -> Maybe ( Float, Float )) -> List PersonId -> Dict PersonId Float -> Dict PersonId Float
+placeRow : PartnerAndSiblingLookup -> (PersonId -> Float) -> (List ( PersonId, Float ) -> Maybe ( Float, Float )) -> List PersonId -> Dict PersonId Float -> Dict PersonId Float
 placeRow links widthOf wanted row xs =
     let
         groups : List (List ( PersonId, Float ))
@@ -653,54 +630,38 @@ placeRow links widthOf wanted row xs =
         lastOf =
             List.reverse >> firstOf
 
-        -- Each group's left edge if packed tight, from the left of the row.
-        packed : List Float
-        packed =
-            List.map2 Tuple.pair groups (Nothing :: List.map Just groups)
-                |> List.foldl
-                    (\( group, previous ) ( left, acc ) ->
-                        let
-                            gap : Float
-                            gap =
-                                case Maybe.map2 (gapBetween links) (Maybe.andThen lastOf previous) (firstOf group) of
-                                    Just g ->
-                                        g
-
-                                    Nothing ->
-                                        0
-
-                            here : Float
-                            here =
-                                left + gap
-                        in
-                        ( here + widthOfGroup group, here :: acc )
-                    )
-                    ( 0, [] )
-                |> Tuple.second
-                |> List.reverse
+        packedLefts : List Float
+        packedLefts =
+            List.foldl
+                (\group ( right, previous, acc ) ->
+                    let
+                        left : Float
+                        left =
+                            right + (Maybe.map2 (gapBetween links) previous (firstOf group) |> Maybe.withDefault 0)
+                    in
+                    ( left + widthOfGroup group, lastOf group, left :: acc )
+                )
+                ( 0, Nothing, [] )
+                groups
+                |> (\( _, _, acc ) -> List.reverse acc)
 
         targets : List ( Float, Float )
         targets =
             List.map2
                 (\group offset ->
-                    let
-                        currentLeft : Float
-                        currentLeft =
-                            group |> firstOf |> Maybe.andThen (\id -> Dict.get id xs) |> Maybe.withDefault offset
-                    in
-                    case wanted currentLeft group of
+                    case wanted group of
                         Just ( left, weight ) ->
                             ( left - offset, weight )
 
                         Nothing ->
-                            ( currentLeft - offset, 0.01 )
+                            ( (group |> firstOf |> Maybe.andThen (\id -> Dict.get id xs) |> Maybe.withDefault offset) - offset, 0.01 )
                 )
                 groups
-                packed
+                packedLefts
 
         lefts : List Float
         lefts =
-            List.map2 (+) (poolAdjacentViolators targets) packed
+            List.map2 (+) (poolAdjacentViolators targets) packedLefts
     in
     List.map2 Tuple.pair groups lefts
         |> List.foldl (\( group, left ) acc -> List.foldl (\( id, offset ) -> Dict.insert id (left + offset)) acc group) xs
@@ -738,36 +699,21 @@ merge next pools =
 
 
 type alias PartnerAndSiblingLookup =
-    { partners : Dict PersonId (Set PersonId)
-    , siblings : Dict PersonId (Set PersonId)
+    { partners : Dict PersonId (List PersonId)
+    , siblings : Dict PersonId (List PersonId)
     }
 
 
 linksOf : Tree -> PartnerAndSiblingLookup
 linksOf tree =
-    let
-        among : (Family -> List PersonId) -> Dict PersonId (Set PersonId)
-        among members =
-            List.foldl
-                (\family acc ->
-                    let
-                        group : Set PersonId
-                        group =
-                            Set.fromList (members family)
-                    in
-                    Set.foldl (\id -> Dict.update id (Maybe.withDefault Set.empty >> Set.union (Set.remove id group) >> Just)) acc group
-                )
-                Dict.empty
-                tree.families
-    in
-    { partners = among .partners
-    , siblings = among .children
+    { partners = indexBy .partners .partners tree
+    , siblings = indexBy .children .children tree
     }
 
 
-related : Dict PersonId (Set PersonId) -> PersonId -> PersonId -> Bool
+related : Dict PersonId (List PersonId) -> PersonId -> PersonId -> Bool
 related dict a b =
-    Dict.get a dict |> Maybe.map (Set.member b) |> Maybe.withDefault False
+    List.member b (lookup dict a)
 
 
 gapBetween : PartnerAndSiblingLookup -> PersonId -> PersonId -> Float
@@ -789,15 +735,23 @@ arePartners links =
 
 descentLineStartX : (PersonId -> Float) -> Dict PersonId Float -> Family -> Maybe Float
 descentLineStartX widthOf xs family =
-    case family.partners |> List.filterMap (\p -> Dict.get p xs |> Maybe.map (Tuple.pair p)) |> List.sortBy Tuple.second of
+    family.partners
+        |> List.filterMap (\p -> Dict.get p xs |> Maybe.map (\x -> { x = x, width = widthOf p }))
+        |> List.sortBy .x
+        |> lineStartX
+
+
+lineStartX : List { a | x : Float, width : Float } -> Maybe Float
+lineStartX partnersByX =
+    case partnersByX of
         [] ->
             Nothing
 
-        [ ( only, x ) ] ->
-            Just (x + widthOf only / 2)
+        [ only ] ->
+            Just (only.x + only.width / 2)
 
-        ( first, x ) :: ( _, nextX ) :: _ ->
-            Just ((x + widthOf first + nextX) / 2)
+        first :: second :: _ ->
+            Just ((first.x + first.width + second.x) / 2)
 
 
 childrenCentre : (PersonId -> Float) -> Dict PersonId Float -> Family -> Maybe Float
@@ -835,15 +789,16 @@ connectorsFor boxes family =
 
         start : Maybe ( Float, Float )
         start =
-            case partners of
-                [] ->
-                    Nothing
+            Maybe.map2
+                (\x first ->
+                    if List.length partners == 1 then
+                        ( x, first.y + first.height )
 
-                [ only ] ->
-                    Just ( only.x + only.width / 2, only.y + only.height )
-
-                first :: second :: _ ->
-                    Just ( (first.x + first.width + second.x) / 2, first.y + marriageLineBelowCardTop )
+                    else
+                        ( x, first.y + marriageLineBelowCardTop )
+                )
+                (lineStartX partners)
+                (List.head partners)
 
         marriage : List Connector
         marriage =
