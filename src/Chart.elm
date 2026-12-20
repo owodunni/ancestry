@@ -13,6 +13,7 @@ import Html.Events as Events
 import Html.Lazy
 import Knowledge exposing (Level(..))
 import Layout exposing (Box, GenerationBand, Layout, Segment, Size)
+import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
 import Tree exposing (Death(..), Person, PersonId, Tree)
@@ -103,15 +104,29 @@ viewDrawing onSelect tree layout selected =
         styles : Dict String ( String, String )
         styles =
             surnameColourClasses tree
+
+        isFaded : PersonId -> Bool
+        isFaded =
+            case selected of
+                Just id ->
+                    let
+                        line : Set PersonId
+                        line =
+                            Tree.directLine id tree
+                    in
+                    \other -> not (Set.member other line)
+
+                Nothing ->
+                    \_ -> False
     in
     Html.div [ Attr.class "absolute inset-0" ]
-        (viewConnectors layout
+        (viewConnectors isFaded layout
             :: (tree.people
                     |> Dict.values
                     |> List.filterMap
                         (\p ->
                             Dict.get p.id layout.boxes
-                                |> Maybe.map (viewCard onSelect tree selected styles p)
+                                |> Maybe.map (viewCard onSelect tree selected (isFaded p.id) styles p)
                         )
                )
         )
@@ -152,8 +167,10 @@ bandLabelHeight =
     17
 
 
-viewConnectors : Layout -> Html msg
-viewConnectors layout =
+{-| A line stays bright only where it joins two people on the direct line.
+-}
+viewConnectors : (PersonId -> Bool) -> Layout -> Html msg
+viewConnectors isFaded layout =
     Svg.svg
         [ SvgAttr.class "connectors absolute inset-0"
         , SvgAttr.width (String.fromFloat layout.width)
@@ -165,7 +182,13 @@ viewConnectors layout =
             (\connector ->
                 Svg.path
                     [ SvgAttr.d (String.join " " (List.map pathOf connector.segments))
-                    , SvgAttr.class "connector"
+                    , SvgAttr.class
+                        (if List.length (List.filter (not << isFaded) connector.people) < 2 then
+                            "connector is-faded"
+
+                         else
+                            "connector"
+                        )
                     ]
                     []
             )
@@ -173,8 +196,8 @@ viewConnectors layout =
         )
 
 
-viewCard : (PersonId -> msg) -> Tree -> Maybe PersonId -> Dict String ( String, String ) -> Person -> Box -> Html msg
-viewCard onSelect tree selectedId surnameStyles p box =
+viewCard : (PersonId -> msg) -> Tree -> Maybe PersonId -> Bool -> Dict String ( String, String ) -> Person -> Box -> Html msg
+viewCard onSelect tree selectedId faded surnameStyles p box =
     let
         shown : CardContent
         shown =
@@ -219,6 +242,7 @@ viewCard onSelect tree selectedId surnameStyles p box =
             , ( "card--" ++ levelName shown.level, True )
             , ( surnameStyle Tuple.second p.birthSurname, True )
             , ( "is-selected", selected )
+            , ( "is-faded", faded )
             ]
         , ariaPressed selected
         , Attr.style "left" (px box.x)

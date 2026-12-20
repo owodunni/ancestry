@@ -1,4 +1,4 @@
-module Main exposing (Model, Msg(..), OpenFile, Pointer, init, main, update, view)
+module Main exposing (Focus, Model, Msg(..), OpenFile, Pointer, init, main, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -18,7 +18,7 @@ import Knowledge
 import Layout exposing (Layout)
 import Process
 import Task
-import Tree exposing (Person, PersonId, Tree)
+import Tree exposing (Lineage(..), Person, PersonId, Tree)
 
 
 main : Program () Model Msg
@@ -50,6 +50,7 @@ type alias OpenFile =
 
     -- Cached: slow to compute for a big tree.
     , layout : Layout
+    , focus : Maybe Focus
     , selected : Maybe PersonId
     , camera : Camera
     , settledZoom : Float
@@ -57,6 +58,14 @@ type alias OpenFile =
     , moving : Bool
     , pressedPointers : Dict Int Point
     , dragDistance : Float
+    }
+
+
+{-| Shows only part of the tree; the file keeps the whole of it.
+-}
+type alias Focus =
+    { on : PersonId
+    , lineage : Lineage
     }
 
 
@@ -84,6 +93,8 @@ type Msg
     | Export
     | Select PersonId
     | SetFeatured PersonId Bool
+    | FocusOn PersonId Lineage
+    | ShowWholeTree
     | Relayout
     | ZoomBy Float
     | ZoomAround Float Point
@@ -130,7 +141,8 @@ update msg model =
                             Just
                                 { name = name
                                 , tree = tree
-                                , layout = layoutOf tree
+                                , layout = layoutOf tree Nothing
+                                , focus = Nothing
                                 , selected = Nothing
                                 , camera = Camera.initial
                                 , settledZoom = Camera.initial.zoom
@@ -184,8 +196,14 @@ update msg model =
             , Process.sleep 30 |> Task.perform (\_ -> Relayout)
             )
 
+        FocusOn id lineage ->
+            refocus (Just (Focus id lineage)) model
+
+        ShowWholeTree ->
+            refocus Nothing model
+
         Relayout ->
-            ( mapFile (\file -> { file | layout = layoutOf file.tree }) model, Cmd.none )
+            ( mapFile (\file -> { file | layout = layoutOf file.tree file.focus }) model, Cmd.none )
 
         ZoomBy factor ->
             ( model
@@ -473,9 +491,24 @@ pointInView =
         (Decode.map2 (-) (Decode.field "pageY" Decode.float) (viewOffsetFromPage "offsetTop"))
 
 
-layoutOf : Tree -> Layout
-layoutOf tree =
-    Layout.layout (Chart.sizeOf tree) tree
+{-| Cards are sized from the whole tree, so that a card shows the same facts
+whether or not the focus hides the people they mention.
+-}
+layoutOf : Tree -> Maybe Focus -> Layout
+layoutOf tree focus =
+    Layout.layout (Chart.sizeOf tree)
+        (case focus of
+            Just { on, lineage } ->
+                Tree.focus lineage on tree
+
+            Nothing ->
+                tree
+        )
+
+
+refocus : Maybe Focus -> Model -> ( Model, Cmd Msg )
+refocus focus model =
+    ( mapFile (\file -> { file | focus = focus, layout = layoutOf file.tree focus }) model, zoomToFit )
 
 
 isGedcom : String -> Bool
@@ -570,7 +603,7 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, layout, selected, camera, settledZoom, moving } =
+viewTree { tree, layout, focus, selected, camera, settledZoom, moving } =
     Html.main_ [ Attr.class "relative flex min-h-0 flex-1 flex-wrap" ]
         [ Html.section
             ([ Attr.id chartId
@@ -592,9 +625,12 @@ viewTree { tree, layout, selected, camera, settledZoom, moving } =
                 }
             ]
         , viewZoomButtons camera.zoom
+        , focus
+            |> Maybe.andThen (\{ on, lineage } -> Tree.person on tree |> Maybe.map (viewFocus lineage))
+            |> Maybe.withDefault (Html.text "")
         , selected
             |> Maybe.andThen (\id -> Tree.person id tree)
-            |> Maybe.map (viewPanel tree)
+            |> Maybe.map (viewPanel tree focus)
             |> Maybe.withDefault (Html.text "")
         ]
 
@@ -611,6 +647,27 @@ viewZoomButtons zoom =
             [ Html.text (String.fromInt (round (zoom * 100)) ++ "%") ]
         , zoomButton [ Events.onClick (ZoomBy 1.5), Attr.disabled (zoom >= Camera.maxZoom), Attr.attribute "aria-label" "Zoom in" ] "+"
         , zoomButton [ Events.onClick Fit, Attr.class "border-l border-rule px-3 font-medium" ] "Fit"
+        ]
+
+
+viewFocus : Lineage -> Person -> Html Msg
+viewFocus lineage p =
+    let
+        shown : String
+        shown =
+            case lineage of
+                Ancestors ->
+                    "ancestors"
+
+                Descendants ->
+                    "descendants"
+
+                Both ->
+                    "ancestors and descendants"
+    in
+    Html.div [ Attr.class "absolute top-4 left-4 flex items-center gap-3 rounded-lg border border-rule bg-card py-1 pr-1 pl-3.5 font-sans text-[15px] shadow-sm print:hidden" ]
+        [ Html.p [] [ Html.text (p.given ++ " " ++ p.surname ++ "’s " ++ shown) ]
+        , fileButton [ Events.onClick ShowWholeTree ] "Show whole tree"
         ]
 
 
@@ -642,8 +699,39 @@ generationsSurnamesAndSpan { tree, layout } =
     String.fromInt generations ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
 
 
-viewPanel : Tree -> Person -> Html Msg
-viewPanel tree p =
+viewPanel : Tree -> Maybe Focus -> Person -> Html Msg
+viewPanel tree focus p =
+    let
+        focusButton : Lineage -> String -> Html Msg
+        focusButton lineage label =
+            let
+                pressed : Bool
+                pressed =
+                    focus == Just (Focus p.id lineage)
+            in
+            Html.button
+                [ Attr.type_ "button"
+                , Attr.classList
+                    [ ( "min-h-11 flex-1 cursor-pointer font-medium not-first:border-l not-first:border-rule", True )
+                    , ( "bg-ink text-paper", pressed )
+                    ]
+                , Attr.attribute "aria-pressed"
+                    (if pressed then
+                        "true"
+
+                     else
+                        "false"
+                    )
+                , Events.onClick
+                    (if pressed then
+                        ShowWholeTree
+
+                     else
+                        FocusOn p.id lineage
+                    )
+                ]
+                [ Html.text label ]
+    in
     Html.aside
         [ Attr.class "flex flex-[1_1_340px] flex-col gap-3.5 overflow-y-auto border-t md:max-h-full border-rule bg-panel p-7 font-sans text-[15px] md:max-w-[420px] md:border-t-0 md:border-l print:hidden"
         , Attr.attribute "aria-label" "Selected person"
@@ -680,6 +768,15 @@ viewPanel tree p =
                 ]
                 []
             , Html.text "Feature on the chart"
+            ]
+        , Html.div
+            [ Attr.class "flex shrink-0 overflow-hidden rounded-lg border border-rule bg-card"
+            , Attr.attribute "role" "group"
+            , Attr.attribute "aria-label" "Show only"
+            ]
+            [ focusButton Ancestors "Ancestors"
+            , focusButton Descendants "Descendants"
+            , focusButton Both "Both"
             ]
         , Html.dl [ Attr.class "grid grid-cols-[auto_1fr]" ]
             (List.concatMap

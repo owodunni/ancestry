@@ -66,15 +66,15 @@ than the current layout (62–69k px).
       camera (one CSS transform) instead of CSS zoom and scrolling. Drag or
       wheel to pan, Ctrl+wheel or pinch to zoom around the pointer; cards
       change detail and text redraws sharp only once a gesture settles.
-- [ ] Focus on a person; choose ancestors, descendants or both.
+- [x] Focus on a person; choose ancestors, descendants or both.
 - [ ] Visual style: palette, typography, ornaments, optional family shields
       (CK3-inspired, original art).
 - [x] Importance levels from how much is known (dates, places, occupation,
       marriage, photo, story, sources), plus a "feature" checkbox per person
       (`src/Knowledge.elm`).
 - [x] Theme in Tailwind (`@theme` in `src/style.css`), with dark mode.
-- [ ] Highlight a direct line, a surname or people needing research; fade
-      the rest. Tried and taken out for now; revisit once the chart settles.
+- [x] Highlight the selected person's direct line; fade the rest.
+- [ ] Highlight a surname or people needing research; fade the rest.
 - [ ] Line style for children born outside marriage.
 - [ ] More chart styles: ancestor fan, hourglass, lifetime timeline, lineage
       scroll.

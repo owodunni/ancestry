@@ -106,6 +106,31 @@ test("clicking the open person again closes the panel", async ({ page }) => {
   await expect(william).toHaveAttribute("aria-pressed", "false");
 });
 
+test("selecting someone highlights their line, and focus shows only it", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  const margaret = page.getByRole("button", { name: /^Margaret Okafor/ });
+  const rose = page.getByRole("button", { name: /^Rose Hartley/ });
+
+  await margaret.click();
+  await expect(rose).toHaveClass(/is-faded/);
+  await expect(margaret).not.toHaveClass(/is-faded/);
+
+  await page
+    .getByRole("group", { name: "Show only" })
+    .getByRole("button", { name: "Ancestors" })
+    .click();
+  await expect(page.getByText("Margaret Okafor’s ancestors")).toBeVisible();
+  await expect(rose).toBeHidden();
+  await expect(page.locator(".card")).toHaveCount(7);
+
+  await page.getByRole("button", { name: "Show whole tree" }).click();
+  await expect(page.locator(".card")).toHaveCount(15);
+  await expect(page.getByText("Margaret Okafor’s ancestors")).toBeHidden();
+});
+
 test("exports the tree, with changes, to a file of the same name", async ({
   page,
 }) => {

@@ -12,6 +12,7 @@ import Test exposing (Test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
+import Tree exposing (Lineage(..))
 
 
 suite : Test
@@ -151,6 +152,51 @@ suite =
                     |> .file
                     |> Maybe.andThen .selected
                     |> Expect.equal (Just "thomas")
+        , Test.test "selecting someone fades everyone off their direct line" <|
+            \() ->
+                Main.view (step (Select "margaret") opened)
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ card "Albert" >> Query.hasNot [ Selector.class "is-faded" ]
+                        , card "Lily" >> Query.hasNot [ Selector.class "is-faded" ]
+                        , card "Rose" >> Query.has [ Selector.class "is-faded" ]
+                        , card "Raymond" >> Query.has [ Selector.class "is-faded" ]
+                        ]
+        , Test.test "with nobody selected nothing is faded" <|
+            \() ->
+                Main.view opened
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.class "is-faded" ]
+                    |> Query.count (Expect.equal 0)
+        , Test.test "the panel focuses the chart on the person's ancestors" <|
+            \() ->
+                Main.view (step (Select "margaret") opened)
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "aside" ]
+                    |> button "Ancestors"
+                    |> Event.simulate Event.click
+                    |> Event.expect (FocusOn "margaret" Ancestors)
+        , Test.test "focusing lays out only that part of the tree, until the whole tree is shown again" <|
+            \() ->
+                let
+                    cardCount : Model -> Int
+                    cardCount =
+                        .file >> Maybe.map (.layout >> .boxes >> Dict.size) >> Maybe.withDefault 0
+
+                    focused : Model
+                    focused =
+                        step (FocusOn "margaret" Descendants) opened
+                in
+                [ cardCount opened, cardCount focused, cardCount (step ShowWholeTree focused) ]
+                    |> Expect.equal [ 15, 6, 15 ]
+        , Test.test "a focused chart says whose it is and shows the whole tree again" <|
+            \() ->
+                Main.view (step (FocusOn "margaret" Descendants) opened)
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.has [ Selector.text "Margaret Okafor’s descendants" ]
+                        , button "Show whole tree" >> Event.simulate Event.click >> Event.expect ShowWholeTree
+                        ]
         , Test.test "the panel lists the details but not photo or story" <|
             \() ->
                 Main.view (step (Select "johan") opened)
