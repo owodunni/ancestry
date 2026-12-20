@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -16,13 +16,13 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-/** Waits for the page to draw this many frames, for zooming to scroll. */
-async function afterFrames(page: Page, frames: number): Promise<void> {
-  await page.evaluate(async (count) => {
-    for (let i = 0; i < count; i++) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    }
-  }, frames);
+/** Where a card is on the screen, or fails if it is not drawn. */
+async function boxOf(
+  locator: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  return box ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
 async function importFile(
@@ -246,40 +246,76 @@ test("zooming out shows less on each card, down to the shape of the family", asy
   expect(errors).toEqual([]);
 });
 
-test("pinching zooms around the pointer", async ({ page }) => {
+test("pinching zooms around the pointer, and the cards sharpen once it stops", async ({
+  page,
+}) => {
   await page.goto("./");
   await importFile(page, hartley);
-  // Zoomed in far enough that the chart scrolls, with Albert in the middle.
-  const zoomIn = page.getByRole("button", { name: "Zoom in" });
-  await zoomIn.click();
-  await zoomIn.click();
-  await afterFrames(page, 5);
+  const chart = page.locator(".chart");
   const albert = page.getByRole("button", { name: /^Albert Hartley/ });
-  await albert.evaluate((card) => {
-    card.scrollIntoView({ block: "center", inline: "center" });
-  });
   const zoomBefore = await page.locator("output").textContent();
-  const box = await albert.boundingBox();
-  expect(box).not.toBeNull();
-  const before = box ?? { x: 0, y: 0, width: 1, height: 1 };
+  const before = await boxOf(albert);
   await page.mouse.move(before.x + 10, before.y + 10);
 
   await page.keyboard.down("Control");
-  await page.mouse.wheel(0, -40);
+  await page.mouse.wheel(0, 40);
   await page.keyboard.up("Control");
 
   await expect(page.locator("output")).not.toHaveText(zoomBefore ?? "");
-  // The point under the pointer stays under it: Albert's card grows by the
+  // The point under the pointer stays under it: Albert's card shrinks by the
   // zoom, around that point.
+  const after = await boxOf(albert);
+  const zoom = after.width / before.width;
+  expect(zoom).toBeLessThan(1);
+  expect(
+    Math.hypot(
+      after.x + 10 * zoom - (before.x + 10),
+      after.y + 10 * zoom - (before.y + 10),
+    ),
+  ).toBeLessThan(2);
+  await expect(chart).not.toHaveClass(/is-moving/);
+});
+
+test("dragging pans the chart without selecting the card it started on", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  const albert = page.getByRole("button", { name: /^Albert Hartley/ });
+  const before = await boxOf(albert);
+
+  await page.mouse.move(before.x + 20, before.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 70, before.y + 50, { steps: 5 });
+  await page.mouse.move(before.x + 100, before.y + 20, { steps: 5 });
+  await page.mouse.up();
+
+  const after = await boxOf(albert);
+  expect(after.x - before.x).toBeCloseTo(80, 0);
+  expect(after.y - before.y).toBeCloseTo(0, 0);
+  await expect(
+    page.getByRole("complementary", { name: "Selected person" }),
+  ).toBeHidden();
+
+  await albert.click();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Albert Hartley" }),
+  ).toBeVisible();
+});
+
+test("the wheel pans the chart", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  const albert = page.getByRole("button", { name: /^Albert Hartley/ });
+  const before = await boxOf(albert);
+  await page.mouse.move(before.x + 10, before.y + 10);
+
+  await page.mouse.wheel(30, 60);
+
   await expect
     .poll(async () => {
-      const after = await albert.boundingBox();
-      if (after === null) return Infinity;
-      const zoom = after.width / before.width;
-      return Math.hypot(
-        after.x + 10 * zoom - (before.x + 10),
-        after.y + 10 * zoom - (before.y + 10),
-      );
+      const after = await boxOf(albert);
+      return [after.x - before.x, after.y - before.y];
     })
-    .toBeLessThan(2);
+    .toEqual([-30, -60]);
 });

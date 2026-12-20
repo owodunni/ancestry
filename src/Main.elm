@@ -1,10 +1,10 @@
-module Main exposing (Anchor, Model, Msg(..), OpenFile, Scroll, init, main, update, view)
+module Main exposing (Model, Msg(..), OpenFile, Pointer, init, main, update, view)
 
 import Browser
 import Browser.Dom as Dom
-import Browser.Events
+import Camera exposing (Camera, Point)
 import Chart
-import Dict
+import Dict exposing (Dict)
 import File exposing (File)
 import File.Download
 import File.Select
@@ -27,7 +27,7 @@ main =
         { init = \() -> ( init, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = subscriptions
+        , subscriptions = \_ -> Sub.none
         }
 
 
@@ -51,23 +51,25 @@ type alias OpenFile =
     -- Cached: slow to compute for a big tree.
     , layout : Layout
     , selected : Maybe PersonId
-    , zoomLevel : Float
-    , scrollTo : Maybe Scroll
+    , camera : Camera
+    , settledZoom : Float
+
+    -- Counts camera moves, so that a pause after the last one settles it.
+    , moves : Int
+    , moving : Bool
+
+    -- Fingers or the mouse button on the chart, by pointer id.
+    , pointers : Dict Int Point
+
+    -- How far the pointers have dragged the chart since they went down: a
+    -- drag is not a click on the card it started on.
+    , dragged : Float
     }
 
 
-type alias Scroll =
-    { x : Float
-    , y : Float
-    , framesToWaitForResize : Int
-    }
-
-
-type alias Anchor =
-    { scrollX : Float
-    , scrollY : Float
-    , x : Float
-    , y : Float
+type alias Pointer =
+    { id : Int
+    , at : Point
     }
 
 
@@ -91,11 +93,17 @@ type Msg
     | SetFeatured PersonId Bool
     | Relayout
     | ZoomBy Float
-    | ZoomAround Float Anchor
+    | ZoomAround Float Point
+    | StepZoomAround Float Point
+    | PanBy Float Float
+    | PointerDown Pointer
+    | PointerMove Pointer
+    | PointerUp Int
+    | ForgetDrag
+    | Settle Int
+    | ScrolledBy Float Float
     | Fit
     | Fitted Dom.Viewport
-    | Frame
-    | Scrolled Scroll Dom.Viewport
     | NoOp
 
 
@@ -125,7 +133,21 @@ update msg model =
                     Json.decode text
             of
                 Ok tree ->
-                    ( { file = Just { name = name, tree = tree, layout = layoutOf tree, selected = Nothing, zoomLevel = 1, scrollTo = Nothing }, importError = Nothing }
+                    ( { file =
+                            Just
+                                { name = name
+                                , tree = tree
+                                , layout = layoutOf tree
+                                , selected = Nothing
+                                , camera = Camera.initial
+                                , settledZoom = Camera.initial.zoom
+                                , moves = 0
+                                , moving = False
+                                , pointers = Dict.empty
+                                , dragged = 0
+                                }
+                      , importError = Nothing
+                      }
                     , zoomToFit
                     )
 
@@ -142,14 +164,18 @@ update msg model =
         Select id ->
             ( mapFile
                 (\file ->
-                    { file
-                        | selected =
-                            if file.selected == Just id then
-                                Nothing
+                    if file.dragged > clickSlop then
+                        file
 
-                            else
-                                Just id
-                    }
+                    else
+                        { file
+                            | selected =
+                                if file.selected == Just id then
+                                    Nothing
+
+                                else
+                                    Just id
+                        }
                 )
                 model
             , Cmd.none
@@ -172,30 +198,124 @@ update msg model =
             ( model
             , Dom.getViewportOf chartId
                 |> Task.attempt
-                    (Result.map (\{ viewport } -> ZoomAround factor (Anchor viewport.x viewport.y (viewport.width / 2) (viewport.height / 2)))
+                    (Result.map (\{ viewport } -> StepZoomAround factor (Point (viewport.width / 2) (viewport.height / 2)))
                         >> Result.withDefault NoOp
                     )
             )
 
-        ZoomAround factor anchor ->
+        ZoomAround factor at ->
+            moveCamera (Camera.zoomAround factor at) model
+
+        StepZoomAround factor at ->
             ( mapFile
                 (\file ->
                     let
-                        zoom : Float
-                        zoom =
-                            clamp minZoom maxZoom (file.zoomLevel * factor)
-
-                        scale : Float -> Float -> Float
-                        scale scrolled at =
-                            (scrolled + at) / file.zoomLevel * zoom - at
-
-                        ( scrollX, scrollY ) =
-                            file.scrollTo |> Maybe.map (\s -> ( s.x, s.y )) |> Maybe.withDefault ( anchor.scrollX, anchor.scrollY )
+                        camera : Camera
+                        camera =
+                            Camera.zoomAround factor at file.camera
                     in
-                    { file | zoomLevel = zoom, scrollTo = Just (Scroll (scale scrollX anchor.x) (scale scrollY anchor.y) 10) }
+                    { file | camera = camera, settledZoom = camera.zoom }
                 )
                 model
             , Cmd.none
+            )
+
+        PanBy dx dy ->
+            moveCamera (Camera.panBy dx dy) model
+
+        PointerDown pointer ->
+            ( mapFile
+                (\file ->
+                    { file
+                        | pointers = Dict.insert pointer.id pointer.at file.pointers
+                        , dragged =
+                            if Dict.isEmpty file.pointers then
+                                0
+
+                            else
+                                file.dragged
+                    }
+                )
+                model
+            , Cmd.none
+            )
+
+        PointerMove pointer ->
+            case model.file |> Maybe.andThen (\file -> Dict.get pointer.id file.pointers |> Maybe.map (Tuple.pair file)) of
+                Just ( file, from ) ->
+                    let
+                        pointers : Dict Int Point
+                        pointers =
+                            Dict.insert pointer.id pointer.at file.pointers
+
+                        follow : Camera -> Camera
+                        follow =
+                            case ( Dict.values file.pointers, Dict.values pointers ) of
+                                ( [ a, b ], [ a2, b2 ] ) ->
+                                    Camera.pinch ( a, b ) ( a2, b2 )
+
+                                _ ->
+                                    Camera.panBy (pointer.at.x - from.x) (pointer.at.y - from.y)
+                    in
+                    moveCamera follow
+                        { model
+                            | file =
+                                Just
+                                    { file
+                                        | pointers = pointers
+                                        , dragged = file.dragged + abs (pointer.at.x - from.x) + abs (pointer.at.y - from.y)
+                                    }
+                        }
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        PointerUp id ->
+            case model.file of
+                Just file ->
+                    ( { model | file = Just { file | pointers = Dict.remove id file.pointers } }
+                    , Cmd.batch
+                        [ settleAfterPause file.moves
+
+                        -- After the click that ends this drag, if there is one.
+                        , Process.sleep 0 |> Task.perform (\_ -> ForgetDrag)
+                        ]
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ForgetDrag ->
+            ( mapFile
+                (\file ->
+                    if Dict.isEmpty file.pointers then
+                        { file | dragged = 0 }
+
+                    else
+                        file
+                )
+                model
+            , Cmd.none
+            )
+
+        Settle moves ->
+            ( mapFile
+                (\file ->
+                    if moves == file.moves && Dict.isEmpty file.pointers then
+                        { file | settledZoom = file.camera.zoom, moving = False }
+
+                    else
+                        file
+                )
+                model
+            , Cmd.none
+            )
+
+        ScrolledBy dx dy ->
+            -- The browser scrolls the view to show a card that gets focus;
+            -- move the camera instead, so the view itself never scrolls.
+            ( mapFile (\file -> { file | camera = Camera.panBy -dx -dy file.camera }) model
+            , Dom.setViewportOf chartId 0 0 |> Task.attempt (\_ -> NoOp)
             )
 
         Fit ->
@@ -204,50 +324,47 @@ update msg model =
         Fitted { viewport } ->
             ( mapFile
                 (\file ->
-                    { file
-                        | zoomLevel = clamp minZoom 1 (min (viewport.width / file.layout.width) (viewport.height / file.layout.height) |> max (viewport.width / file.layout.width / 4))
-                        , scrollTo = Just (Scroll 0 0 10)
-                    }
+                    let
+                        camera : Camera
+                        camera =
+                            Camera.fit { width = viewport.width, height = viewport.height }
+                                { width = file.layout.width, height = file.layout.height }
+                    in
+                    { file | camera = camera, settledZoom = camera.zoom }
                 )
                 model
             , Cmd.none
             )
 
-        Frame ->
-            ( model
-            , case model.file |> Maybe.andThen .scrollTo of
-                Just scroll ->
-                    Dom.getViewportOf chartId |> Task.attempt (Result.map (Scrolled scroll) >> Result.withDefault NoOp)
-
-                Nothing ->
-                    Cmd.none
-            )
-
-        Scrolled scroll { scene, viewport } ->
-            case model.file of
-                Just file ->
-                    if abs (scene.width - max viewport.width (file.layout.width * file.zoomLevel)) < 2 || scroll.framesToWaitForResize <= 0 then
-                        ( { model | file = Just { file | scrollTo = Nothing } }
-                        , Dom.setViewportOf chartId scroll.x scroll.y |> Task.attempt (\_ -> NoOp)
-                        )
-
-                    else
-                        ( { model | file = Just { file | scrollTo = Just { scroll | framesToWaitForResize = scroll.framesToWaitForResize - 1 } } }, Cmd.none )
-
-                Nothing ->
-                    ( model, Cmd.none )
-
         NoOp ->
             ( model, Cmd.none )
 
 
-subscriptions : Model -> Sub Msg
-subscriptions model =
-    if (model.file |> Maybe.andThen .scrollTo) == Nothing then
-        Sub.none
+{-| Moves the camera at once, and settles it once it has been still for a
+moment: only then do the cards change detail and the text redraw sharp.
+-}
+moveCamera : (Camera -> Camera) -> Model -> ( Model, Cmd Msg )
+moveCamera move model =
+    case model.file of
+        Just file ->
+            ( { model | file = Just { file | camera = move file.camera, moves = file.moves + 1, moving = True } }
+            , settleAfterPause (file.moves + 1)
+            )
 
-    else
-        Browser.Events.onAnimationFrame (\_ -> Frame)
+        Nothing ->
+            ( model, Cmd.none )
+
+
+settleAfterPause : Int -> Cmd Msg
+settleAfterPause moves =
+    Process.sleep 150 |> Task.perform (\_ -> Settle moves)
+
+
+{-| How far, in pixels, a press may wander and still be a click.
+-}
+clickSlop : Float
+clickSlop =
+    4
 
 
 zoomToFit : Cmd Msg
@@ -260,51 +377,109 @@ chartId =
     "chart"
 
 
-minZoom : Float
-minZoom =
-    0.03
+{-| Ctrl+wheel, and pinching a touchpad, zoom around the pointer; the wheel
+alone pans, sideways with Shift.
+-}
+panOrZoomOnWheel : Html.Attribute Msg
+panOrZoomOnWheel =
+    let
+        pixels : Decode.Decoder (Float -> Float)
+        pixels =
+            Decode.map
+                (\mode ->
+                    case mode of
+                        1 ->
+                            (*) 16
 
+                        2 ->
+                            (*) 400
 
-maxZoom : Float
-maxZoom =
-    2
-
-
-zoomOnPinchOrCtrlWheel : Html.Attribute Msg
-zoomOnPinchOrCtrlWheel =
-    Events.preventDefaultOn "wheel"
-        (Decode.field "ctrlKey" Decode.bool
-            |> Decode.andThen
-                (\ctrl ->
-                    if ctrl then
-                        Decode.map2 (\delta anchor -> ( ZoomAround (e ^ (clamp -50 50 delta * -0.01)) anchor, True ))
-                            (Decode.field "deltaY" Decode.float)
-                            anchorDecoder
-
-                    else
-                        Decode.fail "scrolling, not zooming"
+                        _ ->
+                            identity
                 )
+                (Decode.oneOf [ Decode.field "deltaMode" Decode.int, Decode.succeed 0 ])
+    in
+    Events.preventDefaultOn "wheel"
+        (Decode.map5
+            (\ctrl shift toPixels ( dx, dy ) at ->
+                ( if ctrl then
+                    ZoomAround (e ^ (clamp -50 50 (toPixels dy) * -0.01)) at
+
+                  else if shift && dx == 0 then
+                    PanBy -(toPixels dy) 0
+
+                  else
+                    PanBy -(toPixels dx) -(toPixels dy)
+                , True
+                )
+            )
+            (Decode.field "ctrlKey" Decode.bool)
+            (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
+            pixels
+            (Decode.map2 Tuple.pair
+                (Decode.oneOf [ Decode.field "deltaX" Decode.float, Decode.succeed 0 ])
+                (Decode.field "deltaY" Decode.float)
+            )
+            pointInView
         )
 
 
-anchorDecoder : Decode.Decoder Anchor
-anchorDecoder =
+{-| Drag with the mouse or a finger to pan, two fingers to pinch.
+-}
+panOrPinchOnPointers : List (Html.Attribute Msg)
+panOrPinchOnPointers =
     let
-        target : String -> Decode.Decoder Float
-        target field =
-            Decode.at [ "currentTarget", field ] Decode.float
+        pointer : Decode.Decoder Pointer
+        pointer =
+            Decode.map2 Pointer (Decode.field "pointerId" Decode.int) pointInView
 
-        chartOffsetFromPage : String -> Decode.Decoder Float
-        chartOffsetFromPage field =
+        primaryButton : Decode.Decoder Pointer
+        primaryButton =
+            Decode.field "button" Decode.int
+                |> Decode.andThen
+                    (\button ->
+                        if button == 0 then
+                            pointer
+
+                        else
+                            Decode.fail "only the primary button drags"
+                    )
+
+        up : Decode.Decoder Msg
+        up =
+            Decode.map PointerUp (Decode.field "pointerId" Decode.int)
+    in
+    [ Events.on "pointerdown" (Decode.map PointerDown primaryButton)
+    , Events.on "pointermove" (Decode.map PointerMove pointer)
+    , Events.on "pointerup" up
+    , Events.on "pointercancel" up
+    , Events.on "pointerleave" up
+    ]
+
+
+scrolledBy : Html.Attribute Msg
+scrolledBy =
+    Events.on "scroll"
+        (Decode.map2 ScrolledBy
+            (Decode.at [ "currentTarget", "scrollLeft" ] Decode.float)
+            (Decode.at [ "currentTarget", "scrollTop" ] Decode.float)
+        )
+
+
+{-| Where the event happened, from the top-left corner of the chart's view.
+-}
+pointInView : Decode.Decoder Point
+pointInView =
+    let
+        viewOffsetFromPage : String -> Decode.Decoder Float
+        viewOffsetFromPage field =
             Decode.map2 (+)
-                (target field)
+                (Decode.at [ "currentTarget", field ] Decode.float)
                 (Decode.oneOf [ Decode.at [ "currentTarget", "offsetParent", field ] Decode.float, Decode.succeed 0 ])
     in
-    Decode.map4 Anchor
-        (target "scrollLeft")
-        (target "scrollTop")
-        (Decode.map2 (-) (Decode.field "clientX" Decode.float) (chartOffsetFromPage "offsetLeft"))
-        (Decode.map2 (-) (Decode.field "clientY" Decode.float) (chartOffsetFromPage "offsetTop"))
+    Decode.map2 Point
+        (Decode.map2 (-) (Decode.field "pageX" Decode.float) (viewOffsetFromPage "offsetLeft"))
+        (Decode.map2 (-) (Decode.field "pageY" Decode.float) (viewOffsetFromPage "offsetTop"))
 
 
 layoutOf : Tree -> Layout
@@ -404,23 +579,28 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, layout, selected, zoomLevel } =
+viewTree { tree, layout, selected, camera, settledZoom, moving } =
     Html.main_ [ Attr.class "relative flex min-h-0 flex-1 flex-wrap" ]
         [ Html.section
-            [ Attr.id chartId
-            , Attr.class "min-h-[60vh] min-w-0 flex-[999_1_560px] overflow-auto md:max-h-full md:min-h-0 print:overflow-visible"
-            , Attr.attribute "aria-label" "Family tree"
-            , zoomOnPinchOrCtrlWheel
-            ]
+            ([ Attr.id chartId
+             , Attr.class "relative min-h-[60vh] min-w-0 flex-[999_1_560px] touch-none overflow-hidden md:max-h-full md:min-h-0 print:overflow-visible"
+             , Attr.attribute "aria-label" "Family tree"
+             , panOrZoomOnWheel
+             , scrolledBy
+             ]
+                ++ panOrPinchOnPointers
+            )
             [ Chart.view
                 { tree = tree
                 , layout = layout
                 , selected = selected
                 , onSelect = Select
-                , zoomLevel = zoomLevel
+                , camera = camera
+                , settledZoom = settledZoom
+                , moving = moving
                 }
             ]
-        , viewZoomButtons zoomLevel
+        , viewZoomButtons camera.zoom
         , selected
             |> Maybe.andThen (\id -> Tree.person id tree)
             |> Maybe.map (viewPanel tree)
@@ -435,10 +615,10 @@ viewZoomButtons zoom =
         , Attr.attribute "role" "group"
         , Attr.attribute "aria-label" "Zoom"
         ]
-        [ zoomButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= minZoom), Attr.attribute "aria-label" "Zoom out" ] "−"
+        [ zoomButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= Camera.minZoom), Attr.attribute "aria-label" "Zoom out" ] "−"
         , Html.output [ Attr.class "w-14 text-center tabular-nums", Attr.attribute "aria-live" "polite" ]
             [ Html.text (String.fromInt (round (zoom * 100)) ++ "%") ]
-        , zoomButton [ Events.onClick (ZoomBy 1.5), Attr.disabled (zoom >= maxZoom), Attr.attribute "aria-label" "Zoom in" ] "+"
+        , zoomButton [ Events.onClick (ZoomBy 1.5), Attr.disabled (zoom >= Camera.maxZoom), Attr.attribute "aria-label" "Zoom in" ] "+"
         , zoomButton [ Events.onClick Fit, Attr.class "border-l border-rule px-3 font-medium" ] "Fit"
         ]
 

@@ -68,13 +68,25 @@
 /* The chart's cards. Chart.sizeOf works out each card's height from the
    padding and line heights here: change both together. */
 @layer components {
-  /* Drawn at --zoom times full size. Lines and labels shrink less than the
-     cards so the shape of the family stays clear from far away. */
+  /* Moved and scaled by the camera's transform. Lines and short names are
+     sized for --zoom, the zoom once a gesture settles, so they shrink less
+     than the cards and the shape of the family stays clear from far away. */
   .chart {
-    zoom: var(--zoom);
+    @apply absolute top-0 left-0 origin-top-left select-none;
+  }
 
-    /* At least as wide as the view, so the bands run right across it. */
-    min-width: calc(100% / var(--zoom));
+  /* While moving, the browser slides and scales the chart as one picture
+     instead of redrawing it; once still, it redraws the text sharp. */
+  .chart.is-moving {
+    will-change: transform;
+  }
+
+  .chart img {
+    @apply pointer-events-none;
+  }
+
+  .bands {
+    @apply pointer-events-none absolute inset-0;
   }
 
   .band {
@@ -86,9 +98,7 @@
   }
 
   .band-label {
-    @apply sticky left-0 inline-block px-2 font-sans text-ink-soft tabular-nums;
-    font-size: min(calc(12px / var(--zoom)), 40px);
-    line-height: 1.4;
+    @apply inline-block px-2 font-sans text-xs/[1.4] text-ink-soft tabular-nums;
   }
 
   .connector {
@@ -234,6 +244,10 @@
 
 @media print {
   .chart {
-    zoom: 1;
+    @apply static transform-none!;
+  }
+
+  .bands {
+    @apply hidden;
   }
 }
