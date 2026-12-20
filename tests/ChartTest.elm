@@ -43,7 +43,7 @@ suite =
                                     ++ String.fromFloat config.layout.width
                                     ++ "px;height:"
                                     ++ String.fromFloat config.layout.height
-                                    ++ "px;--zoom:1;transform:translate(10px,-20px) scale(0.5)"
+                                    ++ "px;--settled-zoom:1;transform:translate(10px,-20px) scale(0.5)"
                                 )
                             )
                         ]

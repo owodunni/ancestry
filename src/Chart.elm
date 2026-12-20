@@ -28,9 +28,6 @@ type alias Config msg =
     , selected : Maybe PersonId
     , onSelect : PersonId -> msg
     , camera : Camera
-
-    -- The zoom once the last gesture settled: what the cards show, and how
-    -- thick lines are, change only then, not with every step of a pinch.
     , settledZoom : Float
     , moving : Bool
     }
@@ -78,13 +75,13 @@ view config =
                 , ( "is-moving", config.moving )
                 ]
 
-            -- Attr.style cannot set custom properties such as --zoom.
+            -- Attr.style cannot set custom properties such as --settled-zoom.
             , Attr.attribute "style"
                 ("width:"
                     ++ px config.layout.width
                     ++ ";height:"
                     ++ px config.layout.height
-                    ++ ";--zoom:"
+                    ++ ";--settled-zoom:"
                     ++ String.fromFloat config.settledZoom
                     ++ ";transform:translate("
                     ++ px config.camera.x
@@ -120,8 +117,7 @@ viewDrawing onSelect tree layout selected =
         )
 
 
-{-| Bands run right across the view, whatever part of the chart is in it, so
-they are drawn in the view rather than on the chart.
+{-| Drawn in the view, not on the chart, so they run right across it.
 -}
 viewBirthYearBands : Camera -> List GenerationBand -> Html msg
 viewBirthYearBands camera bands =
@@ -149,8 +145,7 @@ viewBirthYearBands camera bands =
         )
 
 
-{-| The height of a band's label in style.css: a band thinner than this
-leaves its label out rather than overlap the next.
+{-| Matches `.band-label` in style.css.
 -}
 bandLabelHeight : Float
 bandLabelHeight =

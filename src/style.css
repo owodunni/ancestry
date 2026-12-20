@@ -68,9 +68,8 @@
 /* The chart's cards. Chart.sizeOf works out each card's height from the
    padding and line heights here: change both together. */
 @layer components {
-  /* Moved and scaled by the camera's transform. Lines and short names are
-     sized for --zoom, the zoom once a gesture settles, so they shrink less
-     than the cards and the shape of the family stays clear from far away. */
+  /* Lines and short names shrink less than the cards, so the shape of the
+     family stays clear from far away. */
   .chart {
     @apply absolute top-0 left-0 origin-top-left select-none;
   }
@@ -104,7 +103,7 @@
   .connector {
     fill: none;
     stroke: var(--color-line);
-    stroke-width: min(calc(1.5px / var(--zoom)), 14px);
+    stroke-width: min(calc(1.5px / var(--settled-zoom)), 14px);
     stroke-linejoin: round;
   }
 
@@ -208,7 +207,7 @@
      The full name stays for screen readers. */
   .card-short {
     @apply hidden font-semibold;
-    font-size: calc(12px / var(--zoom));
+    font-size: calc(12px / var(--settled-zoom));
     line-height: 1.25;
   }
 
@@ -238,7 +237,7 @@
   }
 
   .chart--shape .card.is-selected {
-    outline: calc(3px / var(--zoom)) solid var(--color-ink);
+    outline: calc(3px / var(--settled-zoom)) solid var(--color-ink);
   }
 }
 

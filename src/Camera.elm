@@ -1,9 +1,4 @@
-module Camera exposing (Camera, Point, Size, fit, initial, maxZoom, minZoom, panBy, pinch, toScreen, zoomAround)
-
-{-| Where the chart sits in its view: a point on the chart at (cx, cy) is drawn
-at (x + cx \* zoom, y + cy \* zoom) in the view. Panning and zooming only
-change these three numbers, so the browser moves the chart as one picture.
--}
+module Camera exposing (Camera, Point, Size, chartToView, fit, initial, maxZoom, minZoom, panBy, pinch, zoomAround)
 
 
 type alias Camera =
@@ -13,8 +8,6 @@ type alias Camera =
     }
 
 
-{-| A point in the view, in CSS pixels from its top-left corner.
--}
 type alias Point =
     { x : Float
     , y : Float
@@ -42,8 +35,8 @@ maxZoom =
     2
 
 
-toScreen : Camera -> Point -> Point
-toScreen camera point =
+chartToView : Camera -> Point -> Point
+chartToView camera point =
     { x = camera.x + point.x * camera.zoom
     , y = camera.y + point.y * camera.zoom
     }
@@ -54,9 +47,6 @@ panBy dx dy camera =
     { camera | x = camera.x + dx, y = camera.y + dy }
 
 
-{-| Zooms by a factor, keeping what is under the given point of the view
-under it.
--}
 zoomAround : Float -> Point -> Camera -> Camera
 zoomAround factor at camera =
     let
@@ -74,12 +64,15 @@ zoomAround factor at camera =
     }
 
 
-{-| Two fingers moved from one pair of points to another: the chart follows
-the point between them and grows or shrinks as they spread or close.
--}
-pinch : ( Point, Point ) -> ( Point, Point ) -> Camera -> Camera
-pinch ( fromA, fromB ) ( toA, toB ) camera =
+pinch : { before : ( Point, Point ), after : ( Point, Point ) } -> Camera -> Camera
+pinch { before, after } camera =
     let
+        ( fromA, fromB ) =
+            before
+
+        ( toA, toB ) =
+            after
+
         from : Point
         from =
             midpoint fromA fromB
@@ -101,18 +94,21 @@ pinch ( fromA, fromB ) ( toA, toB ) camera =
         |> zoomAround spread to
 
 
-{-| The whole chart in view, centred, at no more than full size. A chart much
-wider than it is tall fills a quarter of the view's width at least, so its
-cards stay big enough to tell apart.
--}
 fit : Size -> Size -> Camera
 fit view chart =
     let
+        wholeChart : Float
+        wholeChart =
+            min (view.width / chart.width) (view.height / chart.height)
+
+        -- A long thin chart fit whole would have cards too small to tell apart.
+        aQuarterOfTheWidth : Float
+        aQuarterOfTheWidth =
+            view.width / chart.width / 4
+
         zoom : Float
         zoom =
-            min (view.width / chart.width) (view.height / chart.height)
-                |> max (view.width / chart.width / 4)
-                |> clamp minZoom 1
+            max wholeChart aQuarterOfTheWidth |> clamp minZoom 1
     in
     { x = (view.width - chart.width * zoom) / 2
     , y = max 0 ((view.height - chart.height * zoom) / 2)
