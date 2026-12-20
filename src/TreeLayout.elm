@@ -1,4 +1,4 @@
-module TreeLayout exposing (layout, mainPerson)
+module TreeLayout exposing (Direction(..), layout, mainPerson)
 
 {-| A prototype layout: an hourglass around one person. Their ancestors sit
 above them as a pedigree, father's side to the left and mother's side to
@@ -6,6 +6,10 @@ the right, and their descendants below. Side branches start folded into
 chips beside the line; unfolding one lays that branch out as a tidy tree.
 Someone met a second time, as in pedigree collapse, becomes a chip that
 leads to their card.
+
+Sideways, generations run left to right as columns instead. The layout is
+worked out the same way, with each card's width and height swapped, and
+turned at the end.
 
 Blocks are packed by their outline row by row, so a branch tucks in under
 a narrower one above it instead of keeping to its bounding box.
@@ -51,6 +55,9 @@ type alias Block =
 type alias Context =
     { tree : Tree
     , sizeOf : Person -> Size
+    , unfoldChip : Size
+    , goToChip : Size
+    , gaps : { partner : Float, sibling : Float, other : Float }
     , unfolded : Set (List PersonId)
     , birthFamily : Dict PersonId Family
     , families : Dict PersonId (List Family)
@@ -68,6 +75,11 @@ type Side
     | Right
 
 
+type Direction
+    = Downwards
+    | Sideways
+
+
 unfoldChip : Size
 unfoldChip =
     { width = 56, height = 32 }
@@ -81,12 +93,32 @@ goToChip =
 {-| Lays out `main`'s hourglass; the families in `unfolded` show their
 children instead of a chip.
 -}
-layout : (Person -> Size) -> Set (List PersonId) -> PersonId -> Tree -> Layout
-layout sizeOf unfolded main tree =
+layout : Direction -> (Person -> Size) -> Set (List PersonId) -> PersonId -> Tree -> Layout
+layout direction sizeOf unfolded main tree =
+    let
+        turn : Size -> Size
+        turn size =
+            case direction of
+                Downwards ->
+                    size
+
+                Sideways ->
+                    { width = size.height, height = size.width }
+    in
     if Dict.member main tree.people then
         hourglass
             { tree = tree
-            , sizeOf = sizeOf
+            , sizeOf = sizeOf >> turn
+            , unfoldChip = turn unfoldChip
+            , goToChip = turn goToChip
+            , gaps =
+                case direction of
+                    Downwards ->
+                        { partner = Layout.partnerGap, sibling = Layout.siblingGap, other = Layout.otherGap }
+
+                    -- Cards are far shorter than they are wide.
+                    Sideways ->
+                        { partner = 16, sibling = 8, other = 24 }
             , unfolded = unfolded
             , birthFamily = birthFamilies tree
             , families =
@@ -96,6 +128,13 @@ layout sizeOf unfolded main tree =
             }
             main
             |> toLayout tree
+            |> (case direction of
+                    Downwards ->
+                        identity
+
+                    Sideways ->
+                        turnLayout
+               )
 
     else
         { boxes = Dict.empty, stubs = [], connectors = [], bands = [], width = 0, height = 0 }
@@ -177,7 +216,7 @@ hourglass context main =
                         ( spouseSide, key, after ) =
                             up context Right 0 spouse drawn
                     in
-                    ( beside Layout.otherGap block spouseSide, keys ++ [ ( spouse, key ) ], after )
+                    ( beside context.gaps.other block spouseSide, keys ++ [ ( spouse, key ) ], after )
                 )
                 ( mainSide, [], afterMain )
                 spouses
@@ -206,7 +245,7 @@ up : Context -> Side -> Int -> PersonId -> Drawn -> ( Block, String, Drawn )
 up context side row id drawn =
     -- IGNORE TCO: recurses once per generation of ancestors
     if Set.member id drawn.people then
-        goTo row id drawn
+        goTo context row id drawn
 
     else
         let
@@ -241,7 +280,7 @@ up context side row id drawn =
                                         ( parentBlock, key, after ) =
                                             up context parentSide (row - 1) parent d
                                     in
-                                    ( beside Layout.otherGap block parentBlock, keys ++ [ key ], after )
+                                    ( beside context.gaps.other block parentBlock, keys ++ [ key ], after )
                                 )
                                 ( empty, [], marked )
 
@@ -260,10 +299,10 @@ up context side row id drawn =
                     placedSiblings =
                         case side of
                             Left ->
-                                shift (negate (clearance Layout.siblingGap siblingBlock core |> Maybe.withDefault 0)) siblingBlock
+                                shift (negate (clearance context.gaps.sibling siblingBlock core |> Maybe.withDefault 0)) siblingBlock
 
                             Right ->
-                                shift (clearance Layout.siblingGap core siblingBlock |> Maybe.withDefault 0) siblingBlock
+                                shift (clearance context.gaps.sibling core siblingBlock |> Maybe.withDefault 0) siblingBlock
                 in
                 ( merge core placedSiblings
                     |> withLine { family = family.partners, partners = parentKeys, children = id :: siblingKeys }
@@ -277,7 +316,7 @@ up context side row id drawn =
 down : Context -> Bool -> Int -> PersonId -> Drawn -> ( Block, String, Drawn )
 down context alwaysOpen row id drawn =
     if Set.member id drawn.people then
-        goTo row id drawn
+        goTo context row id drawn
 
     else
         let
@@ -294,12 +333,12 @@ down context alwaysOpen row id drawn =
                             let
                                 ( partnerBlock, key, after ) =
                                     if Set.member partner d.people then
-                                        goTo row partner d
+                                        goTo context row partner d
 
                                     else
                                         ( cardBlock context row partner, partner, { d | people = Set.insert partner d.people } )
                             in
-                            ( beside Layout.partnerGap block partnerBlock, Dict.insert partner key keys, after )
+                            ( beside context.gaps.partner block partnerBlock, Dict.insert partner key keys, after )
                         )
                         ( cardBlock context row id, Dict.empty, { drawn | people = Set.insert id drawn.people } )
 
@@ -321,7 +360,7 @@ childrenOf context alwaysOpen row families keyOf drawn =
                 ( familyBlock, keys, after ) =
                     branches context alwaysOpen row family family.children d
             in
-            ( beside Layout.otherGap block (familyBlock |> withLine { family = family.partners, partners = List.map keyOf family.partners, children = keys })
+            ( beside context.gaps.other block (familyBlock |> withLine { family = family.partners, partners = List.map keyOf family.partners, children = keys })
             , after
             )
         )
@@ -344,7 +383,7 @@ branches context alwaysOpen row family children drawn =
                     ( childBlock, key, after ) =
                         down context alwaysOpen row child d
                 in
-                ( beside Layout.siblingGap block childBlock, keys ++ [ key ], after )
+                ( beside context.gaps.sibling block childBlock, keys ++ [ key ], after )
             )
             ( empty, [], drawn )
             children
@@ -355,20 +394,20 @@ branches context alwaysOpen row family children drawn =
             key =
                 "chip-" ++ String.fromInt drawn.chips
         in
-        ( single key (Chip (Unfold family.partners (List.length children))) unfoldChip row
+        ( single key (Chip (Unfold family.partners (List.length children))) context.unfoldChip row
         , [ key ]
         , { drawn | chips = drawn.chips + 1 }
         )
 
 
-goTo : Int -> PersonId -> Drawn -> ( Block, String, Drawn )
-goTo row id drawn =
+goTo : Context -> Int -> PersonId -> Drawn -> ( Block, String, Drawn )
+goTo context row id drawn =
     let
         key : String
         key =
             "chip-" ++ String.fromInt drawn.chips
     in
-    ( single key (Chip (GoTo id)) goToChip row, key, { drawn | chips = drawn.chips + 1 } )
+    ( single key (Chip (GoTo id)) context.goToChip row, key, { drawn | chips = drawn.chips + 1 } )
 
 
 cardBlock : Context -> Int -> PersonId -> Block
@@ -599,6 +638,28 @@ toLayout tree block =
                 )
     , width = (all |> List.map (\b -> b.x + b.width) |> List.maximum |> Maybe.withDefault 0) + Layout.margin
     , height = (all |> List.map (\b -> b.y + b.height) |> List.maximum |> Maybe.withDefault 0) + Layout.margin
+    }
+
+
+{-| Swaps across and down. The birth-year bands are dropped: they only
+run across the chart.
+-}
+turnLayout : Layout -> Layout
+turnLayout turned =
+    let
+        turnBox : Box -> Box
+        turnBox b =
+            { x = b.y, y = b.x, width = b.height, height = b.width }
+    in
+    { boxes = Dict.map (\_ b -> turnBox b) turned.boxes
+    , stubs = List.map (\stub -> { stub | box = turnBox stub.box }) turned.stubs
+    , connectors =
+        List.map
+            (\c -> { c | segments = List.map (\seg -> { seg | x = seg.y, y = seg.x, horizontal = not seg.horizontal }) c.segments })
+            turned.connectors
+    , bands = []
+    , width = turned.height
+    , height = turned.width
     }
 
 

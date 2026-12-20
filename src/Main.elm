@@ -74,12 +74,12 @@ type alias Focus =
     }
 
 
-{-| The hourglass is a prototype, kept beside the rows by birth year to
+{-| The hourglasses are prototypes, kept beside the rows by birth year to
 compare them.
 -}
 type LayoutStyle
     = Rows
-    | Hourglass
+    | Hourglass TreeLayout.Direction
 
 
 type alias Pointer =
@@ -571,8 +571,8 @@ withLayout file =
     { file
         | layout =
             case ( file.style, Maybe.map (.on >> Just) file.focus |> Maybe.withDefault file.mainPerson ) of
-                ( Hourglass, Just centre ) ->
-                    TreeLayout.layout sizeOf file.unfolded centre shown
+                ( Hourglass direction, Just centre ) ->
+                    TreeLayout.layout direction sizeOf file.unfolded centre shown
 
                 _ ->
                     Layout.layout sizeOf shown
@@ -732,7 +732,8 @@ viewLayoutSwitch current =
         , Attr.attribute "aria-label" "Layout"
         ]
         [ option Rows "Rows"
-        , option Hourglass "Hourglass (prototype)"
+        , option (Hourglass TreeLayout.Downwards) "Hourglass (prototype)"
+        , option (Hourglass TreeLayout.Sideways) "Sideways (prototype)"
         ]
 
 
@@ -884,7 +885,7 @@ viewPanel tree focus style p =
             , focusButton Descendants "Descendants"
             , focusButton Both "Both"
             ]
-        , if style == Hourglass then
+        , if style /= Rows then
             Html.div [ Attr.class "flex shrink-0 gap-2" ]
                 [ fileButton [ Events.onClick (CentreTreeOn p.id), Attr.class "flex-1" ] "Centre the hourglass here"
                 , fileButton [ Events.onClick FoldSideBranches ] "Fold side branches"

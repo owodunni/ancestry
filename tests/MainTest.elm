@@ -14,6 +14,7 @@ import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 import Tree exposing (Lineage(..))
+import TreeLayout exposing (Direction(..))
 
 
 suite : Test
@@ -219,7 +220,7 @@ suite =
 
                     hourglass : Model
                     hourglass =
-                        step (UseLayout Hourglass) opened
+                        step (UseLayout (Hourglass Downwards)) opened
                 in
                 Expect.all
                     [ \_ -> [ cardCount hourglass, cardCount (step (StubClicked (Unfold [ "thomas", "ellen" ] 2)) hourglass) ] |> Expect.equal [ 11, 13 ]
@@ -234,7 +235,7 @@ suite =
                     ()
         , Test.test "in the hourglass, the panel can centre it on someone else" <|
             \() ->
-                step (UseLayout Hourglass) opened
+                step (UseLayout (Hourglass Downwards)) opened
                     |> step (Select "thomas")
                     |> Main.view
                     |> Query.fromHtml

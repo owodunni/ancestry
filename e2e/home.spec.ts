@@ -148,6 +148,10 @@ test("the hourglass prototype folds side branches until a chip unfolds them", as
   await page.getByRole("button", { name: "Show 2 more" }).click();
   await expect(rose).toBeVisible();
 
+  await page.getByRole("button", { name: "Sideways (prototype)" }).click();
+  await expect(rose).toBeVisible();
+  await expect(page.locator(".card")).toHaveCount(13);
+
   await page.getByRole("button", { name: "Rows" }).click();
   await expect(page.locator(".card")).toHaveCount(15);
 });

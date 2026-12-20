@@ -46,12 +46,34 @@ suite =
                         [ .boxes >> Dict.keys >> Expect.equal [ "a", "b", "c", "d", "e", "g1", "g2", "x", "y" ]
                         , .stubs >> List.map .action >> List.filter ((/=) (Unfold [ "g1", "g2" ] 1)) >> Expect.equal [ GoTo "g1", GoTo "g2" ]
                         ]
+        , Test.test "sideways, generations run left to right, and nothing overlaps" <|
+            \() ->
+                let
+                    result : Layout
+                    result =
+                        TreeLayout.layout TreeLayout.Sideways (\_ -> { width = 200, height = 50 }) (Sample.tree.families |> List.map .partners |> Set.fromList) "lily" Sample.tree
+
+                    left : String -> Float
+                    left id =
+                        Dict.get id result.boxes |> Maybe.map .x |> Maybe.withDefault -1
+                in
+                Expect.all
+                    [ \_ -> List.map left [ "thomas", "albert", "margaret", "grace", "lily" ] |> isIncreasing |> Expect.equal True
+                    , \_ -> overlaps result |> Expect.equal []
+                    , \_ -> Dict.get "lily" result.boxes |> Maybe.map (\b -> ( b.width, b.height )) |> Expect.equal (Just ( 200, 50 ))
+                    ]
+                    ()
         , Test.test "a missing main person lays out to nothing" <|
             \() ->
                 hourglass Set.empty "nobody" Sample.tree
                     |> .boxes
                     |> Expect.equal Dict.empty
         ]
+
+
+isIncreasing : List Float -> Bool
+isIncreasing values =
+    List.map2 (\a b -> a < b) values (List.drop 1 values) |> List.all identity
 
 
 unfolds : StubAction -> ( List PersonId, Int )
@@ -66,7 +88,7 @@ unfolds action =
 
 hourglass : Set (List PersonId) -> PersonId -> Tree -> Layout
 hourglass unfolded main tree =
-    TreeLayout.layout (\_ -> { width = 100, height = 50 }) unfolded main tree
+    TreeLayout.layout TreeLayout.Downwards (\_ -> { width = 100, height = 50 }) unfolded main tree
 
 
 overlaps : Layout -> List ( Box, Box )
