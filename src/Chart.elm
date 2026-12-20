@@ -1,4 +1,4 @@
-module Chart exposing (Config, Detail(..), detailAt, lifespan, sizeOf, view)
+module Chart exposing (Config, ZoomDetail(..), lifespan, sizeOf, view, zoomDetail)
 
 {-| Draws a laid-out tree. Each person is a card: a box on the chart with
 their name and dates, plus more lines the more we know about them. Lines
@@ -9,8 +9,9 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Html.Lazy
 import Knowledge exposing (Level(..))
-import Layout exposing (Band, Box, Layout, Segment, Size)
+import Layout exposing (Box, GenerationBand, Layout, Segment, Size)
 import Svg
 import Svg.Attributes as SvgAttr
 import Tree exposing (Death(..), Person, PersonId, Tree)
@@ -25,38 +26,28 @@ type alias Config msg =
     , layout : Layout
     , selected : Maybe PersonId
     , onSelect : PersonId -> msg
-
-    -- How large the chart is drawn: 1 is full size.
-    , zoom : Float
+    , zoomLevel : Float
     }
 
 
-{-| How much each card shows at a zoom: everything close up, names and
-dates further out, and from far away only the shape of the family, each
-card a block in the colour of the family it was born into.
--}
-type Detail
-    = Close
-    | Names
-    | Shape
+type ZoomDetail
+    = AllDetails
+    | NamesOnly
+    | ShapeOnly
 
 
-detailAt : Float -> Detail
-detailAt zoom =
-    if zoom >= 0.6 then
-        Close
+zoomDetail : Float -> ZoomDetail
+zoomDetail zoomLevel =
+    if zoomLevel >= 0.6 then
+        AllDetails
 
-    else if zoom >= 0.25 then
-        Names
+    else if zoomLevel >= 0.25 then
+        NamesOnly
 
     else
-        Shape
+        ShapeOnly
 
 
-{-| The lines on one person's card. Which of them are filled in depends on
-the card's level: a sparse card shows only the name and dates, a featured
-one everything we have.
--}
 type alias CardContent =
     { level : Level
     , photoUrl : Maybe String
@@ -73,37 +64,40 @@ type alias CardContent =
 
 view : Config msg -> Html msg
 view config =
+    Html.div
+        [ Attr.class ("chart relative chart--" ++ zoomDetailName (zoomDetail config.zoomLevel))
+
+        -- Attr.style cannot set custom properties such as --zoom.
+        , Attr.attribute "style"
+            ("width:" ++ px config.layout.width ++ ";height:" ++ px config.layout.height ++ ";--zoom:" ++ String.fromFloat config.zoomLevel)
+        ]
+        -- Lazy so that zooming leaves the cards to the browser's CSS zoom.
+        [ Html.Lazy.lazy4 viewDrawing config.onSelect config.tree config.layout config.selected ]
+
+
+viewDrawing : (PersonId -> msg) -> Tree -> Layout -> Maybe PersonId -> Html msg
+viewDrawing onSelect tree layout selected =
     let
         styles : Dict String ( String, String )
         styles =
-            surnameClasses config.tree
+            surnameColourClasses tree
     in
-    Html.div
-        [ Attr.class ("chart relative chart--" ++ detailName (detailAt config.zoom))
-
-        -- One style attribute, because Attr.style cannot set custom
-        -- properties such as --zoom.
-        , Attr.attribute "style"
-            ("width:" ++ px config.layout.width ++ ";height:" ++ px config.layout.height ++ ";--zoom:" ++ String.fromFloat config.zoom)
-        ]
-        (viewBands config.layout.bands
-            :: viewConnectors config.layout
-            :: (config.tree.people
+    Html.div [ Attr.class "absolute inset-0" ]
+        (viewBirthYearBands layout.bands
+            :: viewConnectors layout
+            :: (tree.people
                     |> Dict.values
                     |> List.filterMap
                         (\p ->
-                            Dict.get p.id config.layout.boxes
-                                |> Maybe.map (viewCard config styles p)
+                            Dict.get p.id layout.boxes
+                                |> Maybe.map (viewCard onSelect tree selected styles p)
                         )
                )
         )
 
 
-{-| A stripe behind each row, labelled with when its people were born, so
-the chart reads as a timeline at any zoom.
--}
-viewBands : List Band -> Html msg
-viewBands bands =
+viewBirthYearBands : List GenerationBand -> Html msg
+viewBirthYearBands bands =
     Html.div [ Attr.class "bands", Attr.attribute "aria-hidden" "true" ]
         (List.map
             (\band ->
@@ -112,7 +106,7 @@ viewBands bands =
                     , Attr.style "top" (px band.top)
                     , Attr.style "height" (px band.height)
                     ]
-                    [ case band.born of
+                    [ case band.typicalBirthYear of
                         Just year ->
                             Html.span [ Attr.class "band-label" ] [ Html.text ("born c. " ++ String.fromInt (year // 10 * 10)) ]
 
@@ -124,9 +118,6 @@ viewBands bands =
         )
 
 
-{-| All the lines, as one SVG drawing behind the cards: one path for each
-marriage and each line of descent.
--}
 viewConnectors : Layout -> Html msg
 viewConnectors layout =
     Svg.svg
@@ -148,16 +139,16 @@ viewConnectors layout =
         )
 
 
-viewCard : Config msg -> Dict String ( String, String ) -> Person -> Box -> Html msg
-viewCard config surnameStyles p box =
+viewCard : (PersonId -> msg) -> Tree -> Maybe PersonId -> Dict String ( String, String ) -> Person -> Box -> Html msg
+viewCard onSelect tree selectedId surnameStyles p box =
     let
         shown : CardContent
         shown =
-            cardContent config.tree p
+            cardContent tree p
 
         selected : Bool
         selected =
-            config.selected == Just p.id
+            selectedId == Just p.id
 
         line : String -> String -> Html msg
         line class text =
@@ -197,7 +188,7 @@ viewCard config surnameStyles p box =
         , Attr.style "width" (px box.width)
         , Attr.style "height" (px box.height)
         , Attr.title (p.given ++ " " ++ p.surname ++ ", " ++ lifespan p)
-        , Events.onClick (config.onSelect p.id)
+        , Events.onClick (onSelect p.id)
         ]
         ((case shown.photoUrl of
             Just url ->
@@ -357,12 +348,8 @@ cardContent tree p =
     }
 
 
-{-| Each surname keeps one colour wherever it appears: a class for its text,
-text-surname-1 to text-surname-6 from the theme in style.css, and one,
-house-1 to house-6, for the cards of those born with it.
--}
-surnameClasses : Tree -> Dict String ( String, String )
-surnameClasses tree =
+surnameColourClasses : Tree -> Dict String ( String, String )
+surnameColourClasses tree =
     let
         -- Written out in full so that Tailwind finds them.
         classes : List ( String, String )
@@ -380,16 +367,16 @@ surnameClasses tree =
         |> Dict.fromList
 
 
-detailName : Detail -> String
-detailName detail =
+zoomDetailName : ZoomDetail -> String
+zoomDetailName detail =
     case detail of
-        Close ->
+        AllDetails ->
             "close"
 
-        Names ->
+        NamesOnly ->
             "names"
 
-        Shape ->
+        ShapeOnly ->
             "shape"
 
 
