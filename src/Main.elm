@@ -138,21 +138,19 @@ update msg model =
         Read name text ->
             case
                 if isGedcom name then
-                    Gedcom.parse text
+                    Gedcom.parse text |> Result.map Document.fromTree
 
                 else
                     Json.decode text
             of
-                Ok imported ->
+                Ok document ->
                     let
-                        ( document, seed ) =
-                            Document.fromTree model.seed imported
-
                         tree : Tree
                         tree =
                             Document.toTree document
                     in
-                    ( { file =
+                    ( { model
+                        | file =
                             Just
                                 { name = name
                                 , document = document
@@ -167,8 +165,7 @@ update msg model =
                                 , pressedPointers = Dict.empty
                                 , dragDistance = 0
                                 }
-                      , importError = Nothing
-                      , seed = seed
+                        , importError = Nothing
                       }
                     , zoomToFit
                     )
@@ -179,7 +176,7 @@ update msg model =
         Export ->
             ( model
             , model.file
-                |> Maybe.map (\file -> File.Download.string (jsonName file.name) "application/json" (Json.encode file.tree))
+                |> Maybe.map (\file -> File.Download.string (jsonName file.name) "application/json" (Json.encode file.document))
                 |> Maybe.withDefault Cmd.none
             )
 

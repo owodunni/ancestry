@@ -131,7 +131,7 @@ test("selecting someone highlights their line, and focus shows only it", async (
   await expect(page.getByText("Margaret Okafor’s ancestors")).toBeHidden();
 });
 
-test("exports the tree, with changes, to a file of the same name", async ({
+test("exports the tree, with its changes and their versions, to a file of the same name", async ({
   page,
 }) => {
   await page.goto("./");
@@ -147,10 +147,20 @@ test("exports the tree, with changes, to a file of the same name", async ({
   const original = JSON.parse(await readFile(hartley, "utf8")) as {
     people: { id: string; featured: boolean }[];
   };
+  // Rose's change is recorded with its version, so this file can later be
+  // reconciled with another copy of it.
   const expected = {
     ...original,
+    version: 2,
     people: original.people.map((person) =>
-      person.id === "rose" ? { ...person, featured: true } : person,
+      person.id === "rose"
+        ? {
+            ...person,
+            featured: true,
+            version: 2,
+            nonce: expect.any(Number),
+          }
+        : person,
     ),
   };
   expect(JSON.parse(await readFile(await saved.path(), "utf8"))).toEqual(
