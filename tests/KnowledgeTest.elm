@@ -1,6 +1,6 @@
 module KnowledgeTest exposing (suite)
 
-import Dict
+import Document
 import Expect
 import Knowledge exposing (Level(..))
 import Sample
@@ -78,10 +78,5 @@ levelOf id =
 
 
 setFeatured : PersonId -> Bool -> Tree
-setFeatured id featured =
-    { tree | people = Dict.update id (Maybe.map (\p -> { p | featured = featured })) tree.people }
-
-
-tree : Tree
-tree =
-    Sample.tree
+setFeatured id isFeatured =
+    Sample.document |> Sample.setFeatured 0 id isFeatured |> Document.toTree

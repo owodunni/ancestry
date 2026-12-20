@@ -50,43 +50,38 @@ encode document =
                   , ( "version", Encode.int version )
                   , ( "name", Encode.string document.name.value )
                   ]
-                , if isImported document.name then
+                , if List.isEmpty (stampFields document.name) then
                     []
 
                   else
                     [ ( "renamed", Encode.object (stampFields document.name) ) ]
                 , [ ( "people", Encode.list (\p -> Encode.object (personFields p.value ++ stampFields p)) (Dict.values document.people) )
-                  , ( "families", Encode.list (encodeFamily (childrenByFamily document)) (Dict.toList document.families) )
+                  , ( "families", Encode.list (encodeFamily (Document.childrenByFamily document)) (Dict.toList document.families) )
                   ]
                 ]
             )
         )
 
 
-isImported : Versioned a -> Bool
-isImported element =
-    element.version == 1 && element.tieBreaker == 0 && not element.deleted
-
-
 stampFields : Versioned a -> List ( String, Encode.Value )
 stampFields element =
-    List.concat
-        [ if element.version == 1 then
-            []
+    optional "version" Encode.int (unless fresh.version element.version)
+        ++ optional "tieBreaker" Encode.int (unless fresh.tieBreaker element.tieBreaker)
+        ++ optional "deleted" Encode.bool (unless fresh.deleted element.deleted)
 
-          else
-            [ ( "version", Encode.int element.version ) ]
-        , if element.tieBreaker == 0 then
-            []
 
-          else
-            [ ( "tieBreaker", Encode.int element.tieBreaker ) ]
-        , if element.deleted then
-            [ ( "deleted", Encode.bool True ) ]
+fresh : Versioned ()
+fresh =
+    Document.imported ()
 
-          else
-            []
-        ]
+
+unless : a -> a -> Maybe a
+unless default value =
+    if value == default then
+        Nothing
+
+    else
+        Just value
 
 
 personFields : Person -> List ( String, Encode.Value )
@@ -117,16 +112,6 @@ personFields p =
         ]
 
 
-childrenByFamily : Document -> Dict FamilyId (List ( PersonId, Versioned ChildPlace ))
-childrenByFamily document =
-    document.children
-        |> Dict.toList
-        |> List.sortBy (\( _, place ) -> place.value.order)
-        |> List.foldr
-            (\( ( family, child ), place ) -> Dict.update family (Maybe.withDefault [] >> (::) ( child, place ) >> Just))
-            Dict.empty
-
-
 encodeFamily : Dict FamilyId (List ( PersonId, Versioned ChildPlace )) -> ( FamilyId, Versioned Partnership ) -> Encode.Value
 encodeFamily children ( id, family ) =
     Encode.object
@@ -143,7 +128,7 @@ encodeFamily children ( id, family ) =
 
 encodeChild : Int -> ( PersonId, Versioned ChildPlace ) -> Encode.Value
 encodeChild position ( child, place ) =
-    if isImported place && place.value.order == position then
+    if List.isEmpty (stampFields place) && place.value.order == position then
         Encode.string child
 
     else
@@ -203,10 +188,7 @@ decoder =
 
                 else
                     Decode.map3 check
-                        (Decode.map2 (\name stamp -> stamp name)
-                            (Decode.field "name" Decode.string)
-                            (maybeField "renamed" stampDecoder |> Decode.map (Maybe.withDefault Document.imported))
-                        )
+                        (Decode.map2 (|>) (Decode.field "name" Decode.string) (fieldOr "renamed" stampDecoder Document.imported))
                         (Decode.field "people" (Decode.list (versioned personDecoder)))
                         (Decode.field "families" (indexedList familyDecoder))
             )
@@ -248,9 +230,9 @@ versioned valueDecoder =
 stampDecoder : Decoder (a -> Versioned a)
 stampDecoder =
     Decode.map3 (\v tieBreaker deleted value -> { version = v, tieBreaker = tieBreaker, deleted = deleted, value = value })
-        (maybeField "version" Decode.int |> Decode.map (Maybe.withDefault 1))
-        (maybeField "tieBreaker" Decode.int |> Decode.map (Maybe.withDefault 0))
-        (maybeField "deleted" Decode.bool |> Decode.map (Maybe.withDefault False))
+        (fieldOr "version" Decode.int fresh.version)
+        (fieldOr "tieBreaker" Decode.int fresh.tieBreaker)
+        (fieldOr "deleted" Decode.bool fresh.deleted)
 
 
 personDecoder : Decoder Person
@@ -279,8 +261,8 @@ personDecoder =
         (maybeField "photoUrl" Decode.string)
         (maybeField "story" Decode.string)
         (Decode.map2 Tuple.pair
-            (maybeField "sources" Decode.int |> Decode.map (Maybe.withDefault 0))
-            (maybeField "featured" Decode.bool |> Decode.map (Maybe.withDefault False))
+            (fieldOr "sources" Decode.int 0)
+            (fieldOr "featured" Decode.bool False)
         )
 
 
@@ -314,7 +296,7 @@ familyDecoder position =
                 (maybeField "married" Decode.int)
             )
         )
-        (maybeField "children" (indexedList childDecoder) |> Decode.map (Maybe.withDefault []))
+        (fieldOr "children" (indexedList childDecoder) [])
 
 
 {-| A child, given their place in the list, which is their order unless the
@@ -326,7 +308,7 @@ childDecoder position =
         [ Decode.string |> Decode.map (\child -> ( child, Document.imported { order = position } ))
         , Decode.map2 Tuple.pair
             (Decode.field "id" Decode.string)
-            (versioned (maybeField "order" Decode.int |> Decode.map (Maybe.withDefault position >> ChildPlace)))
+            (versioned (Decode.map ChildPlace (fieldOr "order" Decode.int position)))
         ]
 
 
@@ -334,16 +316,14 @@ indexedList : (Int -> Decoder a) -> Decoder (List a)
 indexedList itemDecoder =
     Decode.list Decode.value
         |> Decode.andThen
-            (\values ->
-                List.foldr
-                    (\( position, value ) rest ->
-                        Result.map2 (::) (Decode.decodeValue (itemDecoder position) value) rest
-                    )
-                    (Ok [])
-                    (List.indexedMap Tuple.pair values)
-                    |> Result.map Decode.succeed
-                    |> Result.withDefault (Decode.fail "an item cannot be read")
+            (List.indexedMap (\position _ -> Decode.index position (itemDecoder position))
+                >> List.foldr (Decode.map2 (::)) (Decode.succeed [])
             )
+
+
+fieldOr : String -> Decoder a -> a -> Decoder a
+fieldOr key valueDecoder default =
+    maybeField key valueDecoder |> Decode.map (Maybe.withDefault default)
 
 
 {-| A field that may be missing or null, but is decoded strictly when it is
