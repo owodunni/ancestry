@@ -4,6 +4,7 @@ module Document exposing
     , Partnership
     , TieBreaker
     , Versioned
+    , childrenByFamily
     , fromTree
     , imported
     , randomTieBreaker
@@ -88,15 +89,20 @@ toTree document =
         people =
             live document.people
 
-        childrenByFamily : Dict FamilyId (List PersonId)
-        childrenByFamily =
-            live document.children
-                |> Dict.toList
-                |> List.filter (\( ( _, child ), _ ) -> Dict.member child people)
-                |> List.sortBy (\( _, place ) -> place.order)
-                |> List.foldr
-                    (\( ( family, child ), _ ) -> Dict.update family (Maybe.withDefault [] >> (::) child >> Just))
-                    Dict.empty
+        children : Dict FamilyId (List ( PersonId, Versioned ChildPlace ))
+        children =
+            childrenByFamily document
+
+        liveChildren : List ( PersonId, Versioned ChildPlace ) -> List PersonId
+        liveChildren =
+            List.filterMap
+                (\( child, place ) ->
+                    if place.deleted || not (Dict.member child people) then
+                        Nothing
+
+                    else
+                        Just child
+                )
     in
     { name = document.name.value
     , people = people
@@ -108,10 +114,20 @@ toTree document =
                     { id = id
                     , partners = List.filter (\p -> Dict.member p people) partnership.partners
                     , married = partnership.married
-                    , children = Dict.get id childrenByFamily |> Maybe.withDefault []
+                    , children = Dict.get id children |> Maybe.withDefault [] |> liveChildren
                     }
                 )
     }
+
+
+childrenByFamily : Document -> Dict FamilyId (List ( PersonId, Versioned ChildPlace ))
+childrenByFamily document =
+    document.children
+        |> Dict.toList
+        |> List.sortBy (\( _, place ) -> place.value.order)
+        |> List.foldr
+            (\( ( family, child ), place ) -> Dict.update family (Maybe.withDefault [] >> (::) ( child, place ) >> Just))
+            Dict.empty
 
 
 live : Dict comparable (Versioned a) -> Dict comparable a

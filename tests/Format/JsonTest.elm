@@ -6,37 +6,25 @@ import Expect
 import Format.Json as Json
 import Sample
 import Test exposing (Test)
-import Tree exposing (Death(..), PersonId, Tree)
+import Tree exposing (Death(..), Tree)
 
 
 suite : Test
 suite =
     Test.describe "Format.Json"
-        [ Test.test "a saved tree opens as it was" <|
+        [ Test.test "a saved document opens as it was, versions, deletions and the order of children included" <|
             \() ->
-                Json.encode sample
-                    |> Json.decode
-                    |> Expect.equal (Ok sample)
-        , Test.test "versions, tie-breakers, deletions and the order of children are kept" <|
-            \() ->
-                Json.encode changed
-                    |> Json.decode
-                    |> Expect.equal (Ok changed)
+                [ Sample.document, changed ]
+                    |> List.map (Json.encode >> Json.decode)
+                    |> Expect.equal [ Ok Sample.document, Ok changed ]
         , Test.test "a tree that has not changed since it was imported is saved without versions" <|
             \() ->
-                Json.encode sample
+                Json.encode Sample.document
                     |> (\text -> List.map (\key -> String.contains key text) [ "tieBreaker", "deleted", "renamed", "order" ])
                     |> Expect.equal [ False, False, False, False ]
-        , Test.test "two saved copies of a file reconcile, keeping the changes in each" <|
-            \() ->
-                Result.map2 Document.reconcile
-                    (Json.decode (Json.encode (featured 5 "rose" sample)))
-                    (Json.decode (Json.encode (featured 9 "albert" sample)))
-                    |> Result.map (Document.toTree >> .people >> Dict.filter (\_ p -> p.featured) >> Dict.keys)
-                    |> Expect.equal (Ok [ "albert", "lily", "rose", "william" ])
         , Test.test "unknown facts are left out of the file" <|
             \() ->
-                Json.encode sample
+                Json.encode Sample.document
                     |> String.contains "null"
                     |> Expect.equal False
         , Test.test "only id, given name and surname are needed" <|
@@ -116,16 +104,6 @@ decodeTree =
     Json.decode >> Result.map Document.toTree
 
 
-sample : Document
-sample =
-    Document.fromTree Sample.tree
-
-
-featured : Document.TieBreaker -> PersonId -> Document -> Document
-featured tieBreaker id =
-    Document.updatePerson tieBreaker id (\p -> { p | featured = True })
-
-
 {-| Rose featured, Albert deleted, the tree renamed and William moved after his
 siblings.
 -}
@@ -134,7 +112,7 @@ changed =
     let
         document : Document
         document =
-            featured -12 "rose" sample
+            Sample.setFeatured -12 "rose" True Sample.document
     in
     { document
         | name = { version = 2, tieBreaker = 3, deleted = False, value = "The Hartleys" }

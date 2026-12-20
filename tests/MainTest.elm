@@ -2,7 +2,6 @@ module MainTest exposing (suite)
 
 import Camera exposing (Camera)
 import Dict
-import Document
 import Expect
 import Format.Json as Json
 import Html.Attributes as Attr
@@ -68,7 +67,7 @@ suite =
             \() ->
                 Main.init
                     |> step (Read "notes.txt" "hello")
-                    |> step (Read "hartley.json" (Json.encode (Document.fromTree Sample.tree)))
+                    |> step (Read "hartley.json" (Json.encode Sample.document))
                     |> .importError
                     |> Expect.equal Nothing
         , Test.test "a GEDCOM file opens too" <|
@@ -277,7 +276,7 @@ suite =
                     |> Expect.equal [ Just 168, Just 168, Just 250 ]
         , Test.test "a tree opens at full size, then zooms to fit" <|
             \() ->
-                Main.update (Read "hartley.json" (Json.encode (Document.fromTree Sample.tree))) Main.init
+                Main.update (Read "hartley.json" (Json.encode Sample.document)) Main.init
                     |> Tuple.first
                     |> zoomOf
                     |> Expect.equal (Just 1)
@@ -425,7 +424,7 @@ cameraOf =
 -}
 opened : Model
 opened =
-    step (Read "hartley.json" (Json.encode (Document.fromTree Sample.tree))) Main.init
+    step (Read "hartley.json" (Json.encode Sample.document)) Main.init
 
 
 step : Msg -> Model -> Model

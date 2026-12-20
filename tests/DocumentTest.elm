@@ -14,56 +14,56 @@ suite =
     Test.describe "Document"
         [ Test.test "a tree comes back out as it went in" <|
             \() ->
-                Document.toTree sample
-                    |> Expect.equal { tree | families = List.sortBy .id tree.families }
+                Document.toTree Sample.document
+                    |> Expect.equal (sortedFamilies Sample.tree)
         , Test.test "every imported element starts at version 1 with no tie-breaker, so two imports of one file are the same" <|
             \() ->
                 List.concat
-                    [ Dict.values sample.people |> List.map (\p -> ( p.version, p.tieBreaker ))
-                    , Dict.values sample.families |> List.map (\family -> ( family.version, family.tieBreaker ))
-                    , Dict.values sample.children |> List.map (\place -> ( place.version, place.tieBreaker ))
+                    [ Dict.values Sample.document.people |> List.map (\p -> ( p.version, p.tieBreaker ))
+                    , Dict.values Sample.document.families |> List.map (\family -> ( family.version, family.tieBreaker ))
+                    , Dict.values Sample.document.children |> List.map (\place -> ( place.version, place.tieBreaker ))
                     ]
                     |> List.all ((==) ( 1, 0 ))
                     |> Expect.equal True
         , Test.test "changing someone raises their version and changes only them" <|
             \() ->
-                sample
+                Sample.document
                     |> feature 7 "rose"
                     |> Expect.all
                         [ \document -> Dict.get "rose" document.people |> Maybe.map (\rose -> ( rose.version, rose.value.featured )) |> Expect.equal (Just ( 2, True ))
-                        , \document -> Dict.remove "rose" document.people |> Expect.equal (Dict.remove "rose" sample.people)
+                        , \document -> Dict.remove "rose" document.people |> Expect.equal (Dict.remove "rose" Sample.document.people)
                         ]
         , Test.test "the later change wins, whichever copy has it" <|
             \() ->
                 let
                     changed : Document
                     changed =
-                        feature 7 "rose" sample
+                        feature 7 "rose" Sample.document
                 in
-                [ Document.reconcile sample changed, Document.reconcile changed sample ]
+                [ Document.reconcile Sample.document changed, Document.reconcile changed Sample.document ]
                     |> Expect.equal [ changed, changed ]
         , Test.test "changes to different people in two copies are both kept" <|
             \() ->
-                Document.reconcile (feature 7 "rose" sample) (feature 8 "albert" sample)
+                Document.reconcile (feature 7 "rose" Sample.document) (feature 8 "albert" Sample.document)
                     |> Document.toTree
-                    |> featured
+                    |> Sample.featured
                     |> Expect.equal [ "albert", "lily", "rose", "william" ]
         , Test.fuzz (Fuzz.pair Fuzz.int (Fuzz.intAtLeast 1)) "two changes from the same version settle the same way on both copies" <|
             \( ourTieBreaker, gap ) ->
                 let
                     ours : Document
                     ours =
-                        feature ourTieBreaker "rose" sample
+                        feature ourTieBreaker "rose" Sample.document
 
                     theirs : Document
                     theirs =
-                        Document.updatePerson (ourTieBreaker + gap) "rose" (\p -> { p | given = "Rosie" }) sample
+                        Document.updatePerson (ourTieBreaker + gap) "rose" (\p -> { p | given = "Rosie" }) Sample.document
                 in
                 Document.reconcile ours theirs
                     |> Expect.equal (Document.reconcile theirs ours)
         , Test.test "children added to one family in two copies are both kept" <|
             \() ->
-                Document.reconcile (withChild "samuel" sample) (withChild "grace" sample)
+                Document.reconcile (withChild "samuel" Sample.document) (withChild "grace" Sample.document)
                     |> Document.toTree
                     |> .families
                     |> List.filter (\family -> family.id == "grace-david")
@@ -74,9 +74,9 @@ suite =
                 let
                     withoutAlbert : Document
                     withoutAlbert =
-                        { sample | people = Dict.update "albert" (Maybe.map (\p -> { p | version = p.version + 1, deleted = True })) sample.people }
+                        Sample.document |> (\document -> { document | people = Dict.update "albert" (Maybe.map (\p -> { p | version = p.version + 1, deleted = True })) document.people })
                 in
-                Document.reconcile sample withoutAlbert
+                Document.reconcile Sample.document withoutAlbert
                     |> Document.toTree
                     |> Expect.all
                         [ Tree.person "albert" >> Expect.equal Nothing
@@ -87,29 +87,19 @@ suite =
                         ]
         , Test.test "reconciling a copy with itself changes nothing" <|
             \() ->
-                Document.reconcile sample sample
-                    |> Expect.equal sample
+                Document.reconcile Sample.document Sample.document
+                    |> Expect.equal Sample.document
         ]
 
 
-tree : Tree
-tree =
-    Sample.tree
-
-
-sample : Document
-sample =
-    Document.fromTree tree
+sortedFamilies : Tree -> Tree
+sortedFamilies tree =
+    { tree | families = List.sortBy .id tree.families }
 
 
 feature : Document.TieBreaker -> PersonId -> Document -> Document
 feature tieBreaker id =
-    Document.updatePerson tieBreaker id (\p -> { p | featured = True })
-
-
-featured : Tree -> List PersonId
-featured t =
-    Dict.values t.people |> List.filter .featured |> List.map .id
+    Sample.setFeatured tieBreaker id True
 
 
 withChild : PersonId -> Document -> Document
@@ -117,6 +107,6 @@ withChild child document =
     { document
         | children =
             Dict.insert ( "grace-david", child )
-                { version = 1, tieBreaker = 0, deleted = False, value = { order = 1 } }
+                (Document.imported { order = 1 })
                 document.children
     }

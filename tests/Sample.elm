@@ -1,11 +1,27 @@
-module Sample exposing (tree)
+module Sample exposing (document, featured, setFeatured, tree)
 
 {-| A made-up family to test with: five generations and four
 surnames, some people well documented and some barely known.
 -}
 
 import Dict
+import Document exposing (Document)
 import Tree exposing (Death(..), Person, PersonId, Tree)
+
+
+document : Document
+document =
+    Document.fromTree tree
+
+
+setFeatured : Document.TieBreaker -> PersonId -> Bool -> Document -> Document
+setFeatured tieBreaker id isFeatured =
+    Document.updatePerson tieBreaker id (\p -> { p | featured = isFeatured })
+
+
+featured : Tree -> List PersonId
+featured t =
+    Dict.values t.people |> List.filter .featured |> List.map .id
 
 
 tree : Tree
