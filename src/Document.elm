@@ -9,6 +9,7 @@ module Document exposing
     , imported
     , randomTieBreaker
     , reconcile
+    , restore
     , toTree
     , updatePerson
     )
@@ -176,3 +177,52 @@ newer a b =
 
     else
         a
+
+
+{-| Writes back, as new versions, every element that differs between `from`
+and `to`, so undo reverts only that change and still wins over older copies.
+-}
+restore : TieBreaker -> { from : Document, to : Document } -> Document -> Document
+restore tieBreaker { from, to } document =
+    { name =
+        if sameVersion from.name to.name then
+            document.name
+
+        else
+            rewrittenAs tieBreaker to.name document.name
+    , people = restoreElements tieBreaker from.people to.people document.people
+    , families = restoreElements tieBreaker from.families to.families document.families
+    , children = restoreElements tieBreaker from.children to.children document.children
+    }
+
+
+restoreElements : TieBreaker -> Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Dict comparable (Versioned a)
+restoreElements tieBreaker from to current =
+    let
+        restoreTo : comparable -> Versioned a -> Dict comparable (Versioned a) -> Dict comparable (Versioned a)
+        restoreTo key target =
+            Dict.update key (Maybe.withDefault target >> rewrittenAs tieBreaker target >> Just)
+    in
+    Dict.merge
+        (\key added -> Dict.update key (Maybe.map (\element -> rewrittenAs tieBreaker { added | deleted = True } element)))
+        (\key a b ->
+            if sameVersion a b then
+                identity
+
+            else
+                restoreTo key b
+        )
+        restoreTo
+        from
+        to
+        current
+
+
+rewrittenAs : TieBreaker -> Versioned a -> Versioned a -> Versioned a
+rewrittenAs tieBreaker target element =
+    revised tieBreaker (always target.value) { element | deleted = target.deleted }
+
+
+sameVersion : Versioned a -> Versioned a -> Bool
+sameVersion a b =
+    ( a.version, a.tieBreaker ) == ( b.version, b.tieBreaker )

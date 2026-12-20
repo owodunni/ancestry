@@ -123,6 +123,31 @@ suite =
                     |> Query.find [ Selector.tag "input" ]
                     |> Event.simulate (Event.check True)
                     |> Event.expect (SetFeatured "rose" True)
+        , Test.test "undo and redo are off until there is something to undo or redo" <|
+            \() ->
+                Main.view opened
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ button "Undo" >> Query.has [ Selector.disabled True ]
+                        , button "Redo" >> Query.has [ Selector.disabled True ]
+                        ]
+        , Test.test "the header undoes the last change" <|
+            \() ->
+                Main.view (step (SetFeatured "rose" True) opened)
+                    |> Query.fromHtml
+                    |> button "Undo"
+                    |> Event.simulate Event.click
+                    |> Event.expect Undo
+        , Test.test "undo takes the change back, and redo puts it back again" <|
+            \() ->
+                let
+                    undone : Model
+                    undone =
+                        opened |> step (SetFeatured "rose" True) |> step Undo
+                in
+                [ undone, step Redo undone ]
+                    |> List.map (.file >> Maybe.map (.tree >> Sample.featured))
+                    |> Expect.equal [ Just [ "lily", "william" ], Just [ "lily", "rose", "william" ] ]
         , Test.test "a featured person gets a featured card" <|
             \() ->
                 Main.view (step (SetFeatured "rose" True) opened)

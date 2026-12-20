@@ -129,8 +129,9 @@ for merging copies of a file, and later for editing together.
 - [ ] Select a person and edit their details in a side panel.
 - [ ] Add parent, spouse, child or sibling from the tree.
 - [ ] Delete people and relationships.
-- [ ] Undo and redo as a log of element changes: undo writes the earlier
-      element back as a new version, so it only reverts your own changes.
+- [x] Undo and redo as a log of element changes: undo writes the earlier
+      element back as a new version, so it only reverts your own changes
+      (`src/History.elm`). Header buttons, Ctrl/⌘+Z and Ctrl/⌘+Shift+Z.
 - [ ] Warn before leaving with unsaved changes.
 
 ## Google Drive
