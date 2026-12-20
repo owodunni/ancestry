@@ -158,7 +158,7 @@ test("exports the tree, with its changes and their versions, to a file of the sa
             ...person,
             featured: true,
             version: 2,
-            nonce: expect.any(Number),
+            tieBreaker: expect.any(Number),
           }
         : person,
     ),

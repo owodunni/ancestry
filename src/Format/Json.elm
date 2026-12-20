@@ -14,12 +14,10 @@ is alive; anyone else has died, with `"death"` holding the year and place if
 they are known.
 
 The file holds the whole `Document`, so that two copies of it can be
-reconciled. A person or family that has been changed carries its
-`"version"` and `"nonce"`, and one that has been deleted `"deleted": true`;
-those left out are 1, 0 and false, as for anything just imported. A child is
-written as their id, or, once their place in the family has changed, as
-`{ "id": ..., "order": ..., "version": ..., "nonce": ... }`. A renamed tree
-keeps its name's version and nonce under `"renamed"`.
+reconciled. `"version"`, `"tieBreaker"` and `"deleted"` are written only when
+they differ from a fresh import (1, 0, false). A child is written as their
+id, or as `{ "id", "order", "version", "tieBreaker" }` once moved. A renamed
+tree keeps its name's version and tie-breaker under `"renamed"`.
 
 Version 1 files are read too: they are version 2 files where nothing has
 changed yet, except that a family may have no `"id"`. It is then named after
@@ -67,7 +65,7 @@ encode document =
 
 isImported : Versioned a -> Bool
 isImported element =
-    element.version == 1 && element.nonce == 0 && not element.deleted
+    element.version == 1 && element.tieBreaker == 0 && not element.deleted
 
 
 stampFields : Versioned a -> List ( String, Encode.Value )
@@ -78,11 +76,11 @@ stampFields element =
 
           else
             [ ( "version", Encode.int element.version ) ]
-        , if element.nonce == 0 then
+        , if element.tieBreaker == 0 then
             []
 
           else
-            [ ( "nonce", Encode.int element.nonce ) ]
+            [ ( "tieBreaker", Encode.int element.tieBreaker ) ]
         , if element.deleted then
             [ ( "deleted", Encode.bool True ) ]
 
@@ -249,9 +247,9 @@ versioned valueDecoder =
 
 stampDecoder : Decoder (a -> Versioned a)
 stampDecoder =
-    Decode.map3 (\v nonce deleted value -> { version = v, nonce = nonce, deleted = deleted, value = value })
+    Decode.map3 (\v tieBreaker deleted value -> { version = v, tieBreaker = tieBreaker, deleted = deleted, value = value })
         (maybeField "version" Decode.int |> Decode.map (Maybe.withDefault 1))
-        (maybeField "nonce" Decode.int |> Decode.map (Maybe.withDefault 0))
+        (maybeField "tieBreaker" Decode.int |> Decode.map (Maybe.withDefault 0))
         (maybeField "deleted" Decode.bool |> Decode.map (Maybe.withDefault False))
 
 

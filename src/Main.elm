@@ -23,12 +23,10 @@ import Task
 import Tree exposing (Lineage(..), Person, PersonId, Tree)
 
 
-{-| Takes a random number to seed the nonces of this copy's changes.
--}
 main : Program Int Model Msg
 main =
     Browser.element
-        { init = \randomNumber -> ( { init | seed = Random.initialSeed randomNumber }, Cmd.none )
+        { init = \randomSeed -> ( { init | seed = Random.initialSeed randomSeed }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Sub.none
@@ -201,7 +199,7 @@ update msg model =
             )
 
         SetFeatured id featured ->
-            ( edit (\nonce -> Document.updatePerson nonce id (\p -> { p | featured = featured })) model
+            ( edit (\tieBreaker -> Document.updatePerson tieBreaker id (\p -> { p | featured = featured })) model
               -- Deferred so the card repaints before the slow relayout.
             , Process.sleep 30 |> Task.perform (\_ -> Relayout)
             )
@@ -537,20 +535,18 @@ jsonName name =
         name
 
 
-{-| Change the document with a fresh nonce, and redraw the tree from it.
--}
-edit : (Document.Nonce -> Document -> Document) -> Model -> Model
+edit : (Document.TieBreaker -> Document -> Document) -> Model -> Model
 edit change model =
     let
-        ( nonce, seed ) =
-            Random.step Document.nonce model.seed
+        ( tieBreaker, seed ) =
+            Random.step Document.randomTieBreaker model.seed
     in
     mapFile
         (\file ->
             let
                 document : Document
                 document =
-                    change nonce file.document
+                    change tieBreaker file.document
             in
             { file | document = document, tree = Document.toTree document }
         )

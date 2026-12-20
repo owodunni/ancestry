@@ -106,13 +106,13 @@ can always be combined without asking anyone. This is the basis for undo,
 for merging copies of a file, and later for editing together.
 
 - [x] Elements: each person, family and child's place in a family has an
-      id, a version raised on every change, a random nonce and a deleted
+      id, a version raised on every change, a random tie-breaker and a deleted
       mark. Two copies reconcile element by element, the later change
       winning (`src/Document.elm`). Families have ids in the native JSON.
 - [x] Native JSON saves the document (format version 2), versions and
       deleted elements included, so a saved file can be reconciled with
       another copy of it. Imports start every element at version 1 with no
-      nonce, so two imports of the same file are the same document; version
+      tie-breaker, so two imports of the same file are the same document; version
       1 files still open.
 - [ ] Events, places and sources from the full data model as elements of
       their own.
