@@ -1,13 +1,15 @@
 module DocumentTest exposing (suite)
 
 import Dict exposing (Dict)
-import Document exposing (Document)
+import Document exposing (Document, NewIds, Relative(..))
 import Expect
 import Fuzz exposing (Fuzzer)
 import Fuzzers
+import Random
 import Sample
+import Set
 import Test exposing (Test)
-import Tree exposing (PersonId, Tree)
+import Tree exposing (Family, PersonId, Tree)
 
 
 suite : Test
@@ -108,6 +110,7 @@ suite =
                     versions (Document.reconcile ours theirs)
                         |> Expect.equal (Dict.map (\id v -> max v (Dict.get id (versions theirs) |> Maybe.withDefault 0)) (versions ours))
             ]
+        , addingAndRemoving
         , Test.fuzz Fuzzers.tree "any tree comes back out as it went in" <|
             \tree ->
                 Document.toTree (Document.fromTree tree)
@@ -165,3 +168,164 @@ threeCopiesEditedApart =
         )
         Fuzzers.tree
         (Fuzz.triple Fuzzers.edits Fuzzers.edits Fuzzers.edits)
+
+
+addingAndRemoving : Test
+addingAndRemoving =
+    Test.describe "adding and removing"
+        [ Test.fuzz (Fuzz.pair Fuzzers.treeWithSomeone relative) "a new relative is related as asked, and the tree stays well formed" <|
+            \( ( tree, id ), asked ) ->
+                case Document.addRelative newIds 7 asked id (Document.fromTree tree) |> Maybe.map Document.toTree of
+                    Just added ->
+                        Expect.all
+                            [ \_ -> Tree.person newIds.person added |> Maybe.map .given |> Expect.equal (Just "")
+                            , \_ -> isRelated asked id newIds.person added |> Expect.equal True
+                            , \_ -> wellFormed added |> Expect.equal True
+                            , \_ -> Dict.remove newIds.person added.people |> Expect.equal tree.people
+                            ]
+                            ()
+
+                    Nothing ->
+                        Tree.birthFamily id tree
+                            |> Maybe.map (.partners >> List.length)
+                            |> Expect.equal
+                                (case asked of
+                                    Parent ->
+                                        Just 2
+
+                                    _ ->
+                                        Nothing
+                                )
+        , Test.test "a third parent cannot be added, nor a sibling to someone without parents" <|
+            \() ->
+                [ Document.addRelative newIds 7 Parent "albert" Sample.document
+                , Document.addRelative newIds 7 Sibling "thomas" Sample.document
+                , Document.addRelative newIds 7 (Child (Just "thomas-ellen")) "albert" Sample.document
+                ]
+                    |> Expect.equal [ Nothing, Nothing, Nothing ]
+        , Test.test "a child goes after the family's other children" <|
+            \() ->
+                Document.addRelative newIds 7 (Child (Just "thomas-ellen")) "thomas" Sample.document
+                    |> Maybe.map (Document.toTree >> .families >> List.filter (\family -> family.id == "thomas-ellen") >> List.map .children)
+                    |> Expect.equal (Just [ [ "william", "albert", "rose", newIds.person ] ])
+        , Test.test "a spouse for someone raising children alone joins that family" <|
+            \() ->
+                Sample.document
+                    |> Document.addRelative newIds 7 (Child Nothing) "rose"
+                    |> Maybe.andThen (Document.addRelative { person = "rose-spouse", family = "unused" } 8 Spouse "rose")
+                    |> Maybe.map (Document.toTree >> Tree.familiesOf "rose" >> List.map (\family -> ( family.partners, family.children )))
+                    |> Expect.equal (Just [ ( [ "rose", "rose-spouse" ], [ newIds.person ] ) ])
+        , Test.fuzz Fuzzers.treeWithSomeone "deleting someone leaves no trace of them, and every family still joins someone to a partner" <|
+            \( tree, id ) ->
+                Document.fromTree tree
+                    |> Document.deletePerson 7 id
+                    |> Document.toTree
+                    |> Expect.all
+                        [ Tree.person id >> Expect.equal Nothing
+                        , .families >> List.concatMap (\family -> family.partners ++ family.children) >> List.member id >> Expect.equal False
+                        , .people >> Expect.equal (Dict.remove id tree.people)
+                        , \deleted ->
+                            let
+                                ( involved, untouched ) =
+                                    List.partition (\family -> List.member id (family.partners ++ family.children)) (Document.toTree (Document.fromTree tree)).families
+
+                                wasInvolved : Family -> Bool
+                                wasInvolved family =
+                                    List.member family.id (List.map .id involved)
+                            in
+                            ( List.filter (not << wasInvolved) deleted.families
+                            , List.filter wasInvolved deleted.families |> List.all familyJoinsSomeone
+                            )
+                                |> Expect.equal ( untouched, True )
+                        ]
+        , Test.test "deleting the only parent of an only child dissolves their family" <|
+            \() ->
+                Sample.document
+                    |> Document.deletePerson 7 "david"
+                    |> Document.deletePerson 8 "grace"
+                    |> Document.toTree
+                    |> Tree.birthFamily "lily"
+                    |> Expect.equal Nothing
+        , Test.test "unlinking a child keeps them in the tree, without parents" <|
+            \() ->
+                Sample.document
+                    |> Document.unlink 7 "thomas-ellen" "rose"
+                    |> Document.toTree
+                    |> (\tree -> ( Tree.person "rose" tree |> Maybe.map .id, Tree.birthFamily "rose" tree ))
+                    |> Expect.equal ( Just "rose", Nothing )
+        , Test.test "unlinking a spouse leaves the children with the other partner" <|
+            \() ->
+                Sample.document
+                    |> Document.unlink 7 "grace-david" "david"
+                    |> Document.toTree
+                    |> Tree.birthFamily "lily"
+                    |> Maybe.map (\family -> ( family.partners, family.children ))
+                    |> Expect.equal (Just ( [ "grace" ], [ "lily" ] ))
+        , Test.test "unlinking a spouse from a childless marriage ends it" <|
+            \() ->
+                Sample.document
+                    |> Document.addRelative newIds 7 Spouse "rose"
+                    |> Maybe.map (Document.unlink 8 newIds.family newIds.person >> Document.toTree >> Tree.familiesOf "rose")
+                    |> Expect.equal (Just [])
+        , Test.test "new ids differ each time" <|
+            \() ->
+                let
+                    ( first, seed ) =
+                        Random.step Document.newIds (Random.initialSeed 1)
+
+                    ( second, _ ) =
+                        Random.step Document.newIds seed
+                in
+                Set.size (Set.fromList [ first.person, first.family, second.person, second.family ])
+                    |> Expect.equal 4
+        ]
+
+
+newIds : NewIds
+newIds =
+    { person = "new-person", family = "new-family" }
+
+
+relative : Fuzzer Relative
+relative =
+    Fuzz.oneOfValues [ Parent, Spouse, Sibling, Child Nothing ]
+
+
+isRelated : Relative -> PersonId -> PersonId -> Tree -> Bool
+isRelated asked id other tree =
+    let
+        together : (Family -> List PersonId) -> (Family -> List PersonId) -> Bool
+        together first second =
+            List.any (\family -> List.member id (first family) && List.member other (second family)) tree.families
+    in
+    case asked of
+        Parent ->
+            together .children .partners
+
+        Spouse ->
+            together .partners .partners
+
+        Sibling ->
+            together .children .children
+
+        Child _ ->
+            together .partners .children
+
+
+{-| Everyone in a family is in the tree, and each child is born into one
+family only.
+-}
+wellFormed : Tree -> Bool
+wellFormed tree =
+    let
+        children : List PersonId
+        children =
+            List.concatMap .children tree.families
+    in
+    List.all (\id -> Dict.member id tree.people) (List.concatMap (\family -> family.partners ++ family.children) tree.families)
+        && (Set.size (Set.fromList children) == List.length children)
+
+
+familyJoinsSomeone : Family -> Bool
+familyJoinsSomeone family =
+    not (List.isEmpty family.partners) && List.length family.partners + List.length family.children >= 2

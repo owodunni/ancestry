@@ -1,8 +1,10 @@
 module HistoryTest exposing (suite)
 
 import Dict
-import Document exposing (Document)
+import Document exposing (Document, Relative(..))
 import Expect
+import Fuzz
+import Fuzzers
 import History exposing (History)
 import Sample
 import Test exposing (Test)
@@ -89,6 +91,23 @@ suite =
                     |> stepWith (History.undo 5)
                     |> Maybe.map (Tuple.first >> Document.toTree >> .families >> List.filter (\family -> family.id == "grace-david") >> List.map .children)
                     |> Expect.equal (Just [ [ "lily" ] ])
+        , Test.fuzz (Fuzz.pair Fuzzers.treeWithSomeone (Fuzz.oneOfValues [ Parent, Spouse, Sibling, Child Nothing ])) "undoing an added relative or a deletion gives back the tree as it was" <|
+            \( ( tree, id ), relative ) ->
+                let
+                    original : Document
+                    original =
+                        Document.fromTree tree
+
+                    changes : List (Document -> Document)
+                    changes =
+                        [ \document -> Document.addRelative { person = "new", family = "new" } 7 relative id document |> Maybe.withDefault document
+                        , Document.deletePerson 7 id
+                        ]
+                in
+                changes
+                    |> List.filterMap (\change -> recordChange change ( original, History.empty ) |> stepWith (History.undo 8) |> Maybe.map (Tuple.first >> Document.toTree))
+                    |> List.all ((==) (Document.toTree original))
+                    |> Expect.equal True
         , Test.test "a new change clears what could be redone" <|
             \() ->
                 roseFeatured

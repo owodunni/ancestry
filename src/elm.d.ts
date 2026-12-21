@@ -5,7 +5,13 @@ declare module "*.elm" {
       init: (options: {
         readonly node: HTMLElement | null;
         readonly flags: number;
-      }) => void;
+      }) => {
+        readonly ports: {
+          readonly warnBeforeLeaving: {
+            subscribe: (callback: (unsaved: boolean) => void) => void;
+          };
+        };
+      };
     };
   };
 }

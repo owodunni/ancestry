@@ -131,13 +131,18 @@ for merging copies of a file, and later for editing together.
 
 ## Editing
 
-- [ ] Select a person and edit their details in a side panel.
-- [ ] Add parent, spouse, child or sibling from the tree.
-- [ ] Delete people and relationships.
+- [x] Select a person and edit their details in a side panel: "Edit
+      details" turns the panel into fields, each one step to undo when it
+      is left (`src/PersonDetail.elm`).
+- [x] Add parent, spouse, child or sibling from the tree; the new person
+      gets random ids so copies never collide, and opens for editing.
+- [x] Delete people and relationships: a deleted person, or one unlinked
+      from a family, takes with them any family left joining nobody.
 - [x] Undo and redo as a log of element changes: undo writes the earlier
       element back as a new version, so it only reverts your own changes
       (`src/History.elm`). Header buttons, Ctrl/⌘+Z and Ctrl/⌘+Shift+Z.
-- [ ] Warn before leaving with unsaved changes.
+- [x] Warn before leaving with unsaved changes (since the last import or
+      export), through a `beforeunload` port.
 
 ## Google Drive
 

@@ -2,11 +2,13 @@ module MainTest exposing (suite)
 
 import Camera exposing (Camera)
 import Dict
+import Document exposing (Relative(..))
 import Expect
 import Format.Json as Json
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Main exposing (Model, Msg(..))
+import PersonDetail exposing (Detail(..))
 import Sample
 import Test exposing (Test)
 import Test.Html.Event as Event
@@ -123,6 +125,7 @@ suite =
                     |> Query.find [ Selector.tag "input" ]
                     |> Event.simulate (Event.check True)
                     |> Event.expect (SetFeatured "rose" True)
+        , editing
         , Test.test "undo and redo are off until there is something to undo or redo" <|
             \() ->
                 Main.view opened
@@ -428,6 +431,152 @@ suite =
                     |> Event.simulate Event.click
                     |> Event.expect (ZoomBy (1 / 1.5))
         ]
+
+
+editing : Test
+editing =
+    Test.describe "editing"
+        [ Test.test "the panel opens the selected person for editing" <|
+            \() ->
+                Main.view (step (Select "rose") opened)
+                    |> Query.fromHtml
+                    |> button "Edit details"
+                    |> Event.simulate Event.click
+                    |> Event.expect (Edit True)
+        , Test.test "each detail is a field that changes the person when it is left" <|
+            \() ->
+                Main.view editingRose
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.id "detail-given-names" ]
+                    |> Expect.all
+                        [ Query.has [ Selector.attribute (Attr.value "Rose") ]
+                        , Event.simulate (Event.custom "change" (Encode.object [ ( "target", Encode.object [ ( "value", Encode.string "Rosie" ) ] ) ]))
+                            >> Event.expect (SetDetail "rose" Given "Rosie")
+                        ]
+        , Test.test "what is typed in a field survives a redraw until the field is left" <|
+            \() ->
+                let
+                    givenField : Model -> Query.Single Msg
+                    givenField =
+                        Main.view >> Query.fromHtml >> Query.find [ Selector.id "detail-given-names" ]
+
+                    typing : Model
+                    typing =
+                        editingRose
+                            |> step (TypeInto "detail-given-names" "Ros")
+                            |> step (Settle 0)
+                in
+                Expect.all
+                    [ givenField >> Query.has [ Selector.attribute (Attr.value "Ros") ]
+                    , step (SetDetail "rose" Given "Rosa") >> givenField >> Query.has [ Selector.attribute (Attr.value "Rosa") ]
+                    , step (Select "albert") >> givenField >> Query.has [ Selector.attribute (Attr.value "Albert") ]
+                    ]
+                    typing
+        , Test.test "a changed detail shows on the card, and is one step to undo" <|
+            \() ->
+                let
+                    renamed : Model
+                    renamed =
+                        step (SetDetail "rose" Given "Rosie") editingRose
+                in
+                Expect.all
+                    [ \_ -> Main.view renamed |> Query.fromHtml |> card "Rosie" |> Query.has [ Selector.text "Hartley" ]
+                    , \_ -> Main.view (step Undo renamed) |> Query.fromHtml |> Query.findAll [ Selector.class "card", Selector.containing [ Selector.text "Rosie " ] ] |> Query.count (Expect.equal 0)
+                    ]
+                    ()
+        , Test.test "leaving a field unchanged records nothing to undo" <|
+            \() ->
+                editingRose
+                    |> step (SetDetail "rose" Given "Rose")
+                    |> .file
+                    |> Maybe.map (.history >> .past >> List.length)
+                    |> Expect.equal (Just 0)
+        , Test.test "the living have no death fields" <|
+            \() ->
+                editingRose
+                    |> step (SetLiving "rose" True)
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.id "detail-death-year" ]
+                    |> Query.count (Expect.equal 0)
+        , Test.test "a marriage year is edited on the marriage" <|
+            \() ->
+                Main.view (step (Edit True) (step (Select "albert") opened))
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "input", Selector.attribute (Attr.value "1922") ]
+                    |> Event.simulate (Event.custom "change" (Encode.object [ ( "target", Encode.object [ ( "value", Encode.string "1923" ) ] ) ]))
+                    |> Event.expect (SetMarried "albert-ingrid" "1923")
+        , Test.test "the panel adds relatives" <|
+            \() ->
+                Main.view editingRose
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Add a relative") ]
+                    |> Expect.all
+                        [ button "Spouse" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" Spouse)
+                        , button "Child" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (Child Nothing))
+                        , button "Parent" >> Query.has [ Selector.disabled True ]
+                        ]
+        , Test.test "an added relative gets a card at once and opens for editing" <|
+            \() ->
+                let
+                    added : Model
+                    added =
+                        step (AddRelative "rose" Spouse) editingRose
+                in
+                Expect.all
+                    [ \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
+                    , \_ -> added.file |> Maybe.map (\file -> ( file.editing, file.selected /= Just "rose" && file.selected /= Nothing )) |> Expect.equal (Just ( True, True ))
+                    ]
+                    ()
+        , Test.test "deleting someone takes their card away and closes the panel" <|
+            \() ->
+                editingRose
+                    |> step (DeletePerson "rose")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 14)
+                        , Query.hasNot [ Selector.tag "aside" ]
+                        ]
+        , Test.test "the panel deletes the person and unlinks their relatives" <|
+            \() ->
+                Main.view editingRose
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ button "Delete Rose Hartley" >> Event.simulate Event.click >> Event.expect (DeletePerson "rose")
+                        , Query.find [ Selector.attribute (Attr.attribute "aria-label" "Remove Rose Hartley from their parents") ]
+                            >> Event.simulate Event.click
+                            >> Event.expect (Unlink "thomas-ellen" "rose")
+                        ]
+        , Test.test "unlinking redraws the lines at once" <|
+            \() ->
+                editingRose
+                    |> step (Unlink "thomas-ellen" "rose")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
+                    |> Query.findAll [ Selector.tag "path" ]
+                    |> Query.count (Expect.equal (5 + 8))
+        , Test.test "changes are unsaved until exported, or undone" <|
+            \() ->
+                let
+                    changed : Model
+                    changed =
+                        step (SetDetail "rose" Given "Rosie") editingRose
+
+                    unsaved : Model -> Maybe Bool
+                    unsaved =
+                        .file >> Maybe.map .unsaved
+                in
+                [ opened, changed, step Export changed, step Undo changed ]
+                    |> List.map unsaved
+                    |> Expect.equal [ Just False, Just True, Just False, Just False ]
+        ]
+
+
+editingRose : Model
+editingRose =
+    opened |> step (Select "rose") |> step (Edit True)
 
 
 origin : Camera.Point

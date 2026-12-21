@@ -6,6 +6,7 @@ module Tree exposing
     , Person
     , PersonId
     , Tree
+    , birthFamily
     , directLine
     , familiesOf
     , focus
@@ -81,6 +82,14 @@ person id tree =
 familiesOf : PersonId -> Tree -> List Family
 familiesOf id tree =
     List.filter (\family -> List.member id family.partners) tree.families
+
+
+{-| The family this person was born into, if their parents are known.
+-}
+birthFamily : PersonId -> Tree -> Maybe Family
+birthFamily id tree =
+    List.filter (\family -> List.member id family.children) tree.families
+        |> List.head
 
 
 {-| Every surname in the tree, birth names included, in alphabetical order.
