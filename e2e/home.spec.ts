@@ -63,6 +63,21 @@ test("starts with an outlined card in place of a tree, and nothing to export", a
   expect(errors).toEqual([]);
 });
 
+test("the import picker offers GEDCOM and .ancestry files, not bare JSON", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import…" }).click();
+  const accepted = await (await chooser).element().getAttribute("accept");
+  expect(accepted?.split(",")).toEqual([
+    ".ged",
+    ".ancestry",
+    "application/zip",
+    ".zip",
+  ]);
+});
+
 test("imports a family from a file without errors or accessibility problems", async ({
   page,
 }) => {
@@ -833,7 +848,7 @@ async function choosePhoto(
   await (await chooser).setFiles(file);
 }
 
-test("uploads a photo, made smaller, and exports it with the tree as a zip that opens again", async ({
+test("uploads a photo, made smaller, and exports it with the tree as an .ancestry file that opens again", async ({
   page,
 }) => {
   const errors = collectErrors(page);
@@ -850,21 +865,21 @@ test("uploads a photo, made smaller, and exports it with the tree as a zip that 
       image.naturalWidth,
       image.naturalHeight,
     ]),
-  ).toEqual([1024, 768]);
+  ).toEqual([512, 384]);
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export" }).click();
   const saved = await download;
-  expect(saved.suggestedFilename()).toBe("hartley.zip");
-  const zip = await readFile(await saved.path());
-  expect(zip.subarray(0, 2).toString()).toBe("PK");
+  expect(saved.suggestedFilename()).toBe("hartley.ancestry");
+  const archive = await readFile(await saved.path());
+  expect(archive.subarray(0, 2).toString()).toBe("PK");
 
   await importFile(page, {
-    name: "copy.zip",
-    mimeType: "application/zip",
-    buffer: zip,
+    name: "copy.ancestry",
+    mimeType: "application/octet-stream",
+    buffer: archive,
   });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "The Hartley family",

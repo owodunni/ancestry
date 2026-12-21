@@ -645,25 +645,25 @@ editing =
                     |> card "Johan"
                     |> Query.find [ Selector.tag "img" ]
                     |> Query.has [ Selector.attribute (Attr.src pixel) ]
-        , Test.test "a zip file opens with its photos" <|
+        , Test.test "an .ancestry file opens with its photos" <|
             \() ->
                 Main.init
-                    |> step (ReadArchive "hartley.zip" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" pixel Media.empty) withJohansPhoto))
+                    |> step (ReadArchive "hartley.ancestry" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" pixel Media.empty) withJohansPhoto))
                     |> Main.view
                     |> Query.fromHtml
                     |> card "Johan"
                     |> Query.find [ Selector.tag "img" ]
                     |> Query.has [ Selector.attribute (Attr.src pixel) ]
-        , Test.test "a zip file that cannot be read says why" <|
+        , Test.test "an .ancestry file that cannot be read says why" <|
             \() ->
                 Main.init
-                    |> step (ReadArchive "hartley.zip" emptyBytes)
+                    |> step (ReadArchive "hartley.ancestry" emptyBytes)
                     |> alert
-                    |> Query.has [ Selector.text "hartley.zip: This is not a zip file." ]
-        , Test.test "a tree is exported as JSON, or as a zip once it has photos" <|
+                    |> Query.has [ Selector.text "hartley.ancestry: This is not an Ancestry file." ]
+        , Test.test "a tree is exported as JSON, or as .ancestry once it has photos" <|
             \() ->
-                List.map2 Main.exportName [ ".json", ".json", ".zip", ".zip", ".json" ] [ "hartley.json", "trad.ged", "hartley.json", "hartley.zip", "notes" ]
-                    |> Expect.equal [ "hartley.json", "trad.json", "hartley.zip", "hartley.zip", "notes.json" ]
+                List.map2 Main.exportName [ ".json", ".json", ".ancestry", ".ancestry", ".ancestry", ".json" ] [ "hartley.json", "trad.ged", "hartley.json", "hartley.zip", "hartley.ancestry", "notes" ]
+                    |> Expect.equal [ "hartley.json", "trad.json", "hartley.ancestry", "hartley.ancestry", "hartley.ancestry", "notes.json" ]
         , Test.test "the panel opens the selected person for editing" <|
             \() ->
                 Main.view (step (Select "rose") opened)
