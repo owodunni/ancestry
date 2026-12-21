@@ -7,8 +7,15 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 
 - [x] Data model, first cut: people, families, birth, death, occupation,
       marriage year, photo, story, source count (`src/Tree.elm`).
-- [ ] Data model, full: events, places, sources as records, plus a bag for
-      unknown records so round-trips are lossless.
+- [x] Data model for everything in `trad.ged`: whole dates in any wording
+      (`src/Date.elm`), sex, the name someone goes by, christening, burial,
+      place and note of a marriage, divorce, source notes, and details of the
+      tree itself. Imported GEDCOM lines with no field of their own are kept
+      on the person, family or tree as `otherRecords`, for the GEDCOM writer
+      to write back.
+- [ ] Data model, full: any number of events, places and sources as records
+      (a second occupation or divorce, and sources that point to a record,
+      are only in `otherRecords` so far).
 - [x] Sample tree (five generations) for tests
       (`tests/Sample.elm`, and `e2e/fixtures/hartley.json` as a file).
 - [x] Layout: generations in rows, couples side by side, children centred
@@ -119,8 +126,9 @@ than the current layout (62–69k px).
       `.ancestry` file beside photos, once sources are records of their own.
 - [ ] Media for big trees: a small thumbnail for cards beside the full
       photo, so a chart of hundreds of photos stays light.
-- [ ] Name a tree: a new tree is called "Our family" until it can be
-      renamed.
+- [x] Name a tree: clicking the title opens the details of the tree, to see
+      and to edit: name, description, author and contact details, and the file
+      it was imported from (`src/TreeDetail.elm`).
 - [ ] Save in place with the File System Access API.
 - [ ] GEDCOM 5.5.1 read and write.
 - [ ] GEDCOM 7 and GEDZIP read and write.

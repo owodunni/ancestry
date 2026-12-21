@@ -1,6 +1,6 @@
 {
   "format": "ancestry",
-  "version": 1,
+  "version": 3,
   "name": "The Hartley family",
   "people": [
     {
@@ -11,7 +11,7 @@
       "born": 1894,
       "birthPlace": "Leeds",
       "death": {
-        "year": 1968,
+        "date": 1968,
         "place": "Hull"
       },
       "occupation": "Dock labourer",
@@ -37,7 +37,7 @@
       "born": 1866,
       "birthPlace": "Cork",
       "death": {
-        "year": 1940,
+        "date": 1940,
         "place": "Leeds"
       },
       "sources": 3,
@@ -64,7 +64,7 @@
       "born": 1899,
       "birthPlace": "Hull",
       "death": {
-        "year": 1987,
+        "date": 1987,
         "place": "Hull"
       },
       "occupation": "Seamstress",
@@ -80,7 +80,7 @@
       "born": 1870,
       "birthPlace": "Gothenburg",
       "death": {
-        "year": 1944,
+        "date": 1944,
         "place": "Hull"
       },
       "occupation": "Ship’s carpenter",
@@ -111,7 +111,7 @@
       "born": 1925,
       "birthPlace": "Hull",
       "death": {
-        "year": 2011,
+        "date": 2011,
         "place": "London"
       },
       "occupation": "Nurse",
@@ -126,7 +126,7 @@
       "surname": "Lindqvist",
       "birthSurname": "Svensson",
       "death": {
-        "year": 1921,
+        "date": 1921,
         "place": "Hull"
       },
       "sources": 1,
@@ -140,7 +140,7 @@
       "born": 1928,
       "birthPlace": "Hull",
       "death": {
-        "year": 1930
+        "date": 1930
       },
       "sources": 1,
       "featured": false
@@ -153,7 +153,7 @@
       "born": 1922,
       "birthPlace": "Lagos",
       "death": {
-        "year": 1999,
+        "date": 1999,
         "place": "London"
       },
       "occupation": "Engineer",
@@ -180,7 +180,7 @@
       "born": 1955,
       "birthPlace": "London",
       "death": {
-        "year": 2019,
+        "date": 2019,
         "place": "Leeds"
       },
       "sources": 2,
@@ -194,7 +194,7 @@
       "born": 1862,
       "birthPlace": "Leeds",
       "death": {
-        "year": 1931,
+        "date": 1931,
         "place": "Leeds"
       },
       "occupation": "Wool comber",
@@ -209,7 +209,7 @@
       "born": 1891,
       "birthPlace": "Leeds",
       "death": {
-        "year": 1917,
+        "date": 1917,
         "place": "Passchendaele"
       },
       "occupation": "Soldier",

@@ -1,5 +1,6 @@
 module Format.JsonTest exposing (suite)
 
+import Date
 import Dict
 import Document exposing (Document)
 import Expect
@@ -7,7 +8,7 @@ import Format.Json as Json
 import Fuzzers
 import Sample
 import Test exposing (Test)
-import Tree exposing (Death(..), Tree)
+import Tree exposing (Death(..), Person, Tree)
 
 
 suite : Test
@@ -40,21 +41,19 @@ suite =
                     |> Result.map (\tree -> ( Dict.values tree.people, tree.families ))
                     |> Expect.equal
                         (Ok
-                            ( [ { id = "a"
-                                , given = "Ann"
-                                , surname = "Moss"
-                                , birthSurname = "Moss"
-                                , born = Nothing
-                                , birthPlace = Nothing
-                                , death = Died { year = Nothing, place = Nothing }
-                                , occupation = Nothing
-                                , photoUrl = Nothing
-                                , story = Nothing
-                                , sources = 0
-                                , featured = False
-                                }
-                              ]
-                            , [ { id = "f1", partners = [ "a" ], married = Nothing, children = [] } ]
+                            ( [ { ann | given = "Ann", surname = "Moss", birthSurname = "Moss", death = Died Tree.unknownEvent } ]
+                            , [ Sample.family "f1" [ "a" ] [] ]
+                            )
+                        )
+        , Test.test "a file from before dates had more than a year still opens" <|
+            \() ->
+                file """[ { "id": "a", "given": "Ann", "surname": "Moss", "born": 1850, "death": { "year": 1901, "place": "York" } } ]""" """[ { "partners": [ "a" ], "married": 1870 } ]"""
+                    |> decodeTree
+                    |> Result.map (\tree -> ( List.map (\p -> ( p.born, p.death )) (Dict.values tree.people), List.map (.marriage >> .date) tree.families ))
+                    |> Expect.equal
+                        (Ok
+                            ( [ ( Just (Date.fromYear 1850), Died { date = Just (Date.fromYear 1901), place = Just "York" } ) ]
+                            , [ Just (Date.fromYear 1870) ]
                             )
                         )
         , Test.test "null counts as unknown" <|
@@ -65,7 +64,7 @@ suite =
                     |> Expect.equal (Ok [ Nothing ])
         , Test.test "a fact of the wrong kind is an error, not unknown" <|
             \() ->
-                file """[ { "id": "a", "given": "Ann", "surname": "Moss", "born": "1900" } ]""" "[]"
+                file """[ { "id": "a", "given": "Ann", "surname": "Moss", "born": true } ]""" "[]"
                     |> Json.decode
                     |> Expect.equal (Err "This is not a family tree file.")
         , Test.test "other JSON is not a family tree file" <|
@@ -74,7 +73,7 @@ suite =
                     |> Expect.equal (List.repeat 4 (Err "This is not a family tree file."))
         , Test.test "a file from a newer version says so" <|
             \() ->
-                Json.decode """{ "format": "ancestry", "version": 3, "anything": "new" }"""
+                Json.decode """{ "format": "ancestry", "version": 4, "anything": "new" }"""
                     |> Expect.equal (Err "This file was saved by a newer version of Ancestry.")
         , Test.test "a family with someone missing is refused" <|
             \() ->
@@ -98,6 +97,11 @@ suite =
                     |> Json.decode
                     |> Expect.equal (Err "This file lists the same family twice.")
         ]
+
+
+ann : Person
+ann =
+    Tree.unnamed "a"
 
 
 file : String -> String -> String

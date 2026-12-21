@@ -12,6 +12,7 @@ import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Main exposing (Model, Msg(..), ResizedPhoto)
+import MarriageDetail exposing (Detail(..))
 import Media
 import PersonDetail exposing (Detail(..))
 import Sample
@@ -21,7 +22,8 @@ import Test.Html.Event as Event exposing (Event)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector exposing (Selector)
 import Time
-import Tree exposing (Lineage(..), PersonId)
+import Tree exposing (Lineage(..), PersonId, Sex(..))
+import TreeDetail exposing (Detail(..))
 
 
 suite : Test
@@ -59,7 +61,7 @@ suite =
                 Expect.all
                     [ Main.view >> Query.fromHtml >> Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 1)
                     , Main.view >> Query.fromHtml >> Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Our family" ]
-                    , .file >> Maybe.map (\file -> ( file.editing, file.selected /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
+                    , .file >> Maybe.map (\file -> ( file.editing, Main.selectedPerson file /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
                     ]
                     started
         , Test.test "after a reload, the tree carries on as it was left, unsaved changes and all" <|
@@ -250,6 +252,7 @@ suite =
                     |> Event.simulate (Event.check True)
                     |> Event.expect (SetFeatured "rose" True)
         , editing
+        , treeDetails
         , Test.test "undo and redo are off until there is something to undo or redo" <|
             \() ->
                 Main.view opened
@@ -332,7 +335,7 @@ suite =
                     |> step (Select "rose")
                     |> step (Select "thomas")
                     |> .file
-                    |> Maybe.andThen .selected
+                    |> Maybe.andThen Main.selectedPerson
                     |> Expect.equal (Just "thomas")
         , Test.fuzz (Fuzz.floatRange -200 300) "pulling the sheet down far enough closes it, and a shorter pull springs back" <|
             \pulledBy ->
@@ -342,7 +345,7 @@ suite =
                     |> step (PullSheet (500 + pulledBy))
                     |> step LetGoOfSheet
                     |> .file
-                    |> Maybe.andThen .selected
+                    |> Maybe.andThen Main.selectedPerson
                     |> Expect.equal
                         (if pulledBy >= 80 then
                             Nothing
@@ -360,7 +363,7 @@ suite =
                     |> step LetGoOfSheet
                     |> step TapSheetHandle
                 ]
-                    |> List.map (.file >> Maybe.andThen .selected)
+                    |> List.map (.file >> Maybe.andThen Main.selectedPerson)
                     |> Expect.equal [ Nothing, Just "rose" ]
         , Test.test "selecting someone fades everyone off their direct line" <|
             \() ->
@@ -528,7 +531,7 @@ suite =
                             |> step (Select "rose")
                 in
                 [ dragged, dragged |> step ForgetDrag |> step (Select "rose") ]
-                    |> List.map (.file >> Maybe.andThen .selected)
+                    |> List.map (.file >> Maybe.andThen Main.selectedPerson)
                     |> Expect.equal [ Nothing, Just "rose" ]
         , Test.test "a click that wobbles a little still selects" <|
             \() ->
@@ -538,7 +541,7 @@ suite =
                     |> step (PointerUp 1)
                     |> step (Select "rose")
                     |> .file
-                    |> Maybe.andThen .selected
+                    |> Maybe.andThen Main.selectedPerson
                     |> Expect.equal (Just "rose")
         , Test.test "when focus scrolls the view, the camera moves instead" <|
             \() ->
@@ -724,15 +727,15 @@ editing =
                     |> step (SetLiving "rose" True)
                     |> Main.view
                     |> Query.fromHtml
-                    |> Query.findAll [ Selector.id "detail-death-year" ]
+                    |> Query.findAll [ Selector.id "detail-death-date" ]
                     |> Query.count (Expect.equal 0)
-        , Test.test "a marriage year is edited on the marriage" <|
+        , Test.test "a marriage date is edited on the marriage" <|
             \() ->
                 Main.view (step (Edit True) (step (Select "albert") opened))
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "input", Selector.attribute (Attr.value "1922") ]
                     |> Event.simulate (changeTo "1923")
-                    |> Event.expect (SetMarried "albert-ingrid" "1923")
+                    |> Event.expect (SetMarriage "albert-ingrid" MarriageDate "1923")
         , Test.test "the panel adds relatives" <|
             \() ->
                 addRelativeGroup editingRose
@@ -769,7 +772,7 @@ editing =
                 in
                 Expect.all
                     [ \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
-                    , \_ -> added.file |> Maybe.map (\file -> ( file.editing, file.selected /= Just "rose" && file.selected /= Nothing )) |> Expect.equal (Just ( True, True ))
+                    , \_ -> added.file |> Maybe.map (\file -> ( file.editing, Main.selectedPerson file /= Just "rose" && Main.selectedPerson file /= Nothing )) |> Expect.equal (Just ( True, True ))
                     ]
                     ()
         , Test.test "deleting someone takes their card away and closes the panel" <|
@@ -909,7 +912,7 @@ editing =
                     |> step (AddRelative "rose" Spouse)
                     |> step Undo
                     |> .file
-                    |> Maybe.map (\file -> ( file.selected, file.editing ))
+                    |> Maybe.map (\file -> ( Main.selectedPerson file, file.editing ))
                     |> Expect.equal (Just ( Nothing, False ))
         , Test.test "undoing past a focused person's arrival shows the whole tree again" <|
             \() ->
@@ -919,15 +922,38 @@ editing =
                         step (AddRelative "rose" Spouse) editingRose
                 in
                 added.file
-                    |> Maybe.andThen .selected
+                    |> Maybe.andThen Main.selectedPerson
                     |> Maybe.map (\newcomer -> added |> step (FocusOn newcomer Both) |> step Undo |> .file |> Maybe.andThen .focus)
                     |> Expect.equal (Just Nothing)
-        , Test.test "a number field takes any text, so a half-typed year is not read as empty" <|
+        , Test.test "a number field takes any text, so a half-typed number is not read as empty" <|
             \() ->
                 Main.view editingRose
                     |> Query.fromHtml
-                    |> Query.find [ Selector.id "detail-birth-year" ]
+                    |> Query.find [ Selector.id "detail-sources" ]
                     |> Query.has [ Selector.attribute (Attr.type_ "text"), attribute "inputmode" "numeric" ]
+        , Test.test "the sex is chosen from a list" <|
+            \() ->
+                Main.view editingRose
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "select", Selector.containing [ Selector.text "Female" ] ]
+                    |> Event.simulate (changeTo "Female")
+                    |> Event.expect (SetSex "rose" (Just Female))
+        , Test.test "only the divorced have a divorce date" <|
+            \() ->
+                let
+                    divorceDates : Model -> Query.Multiple Msg
+                    divorceDates =
+                        Main.view >> Query.fromHtml >> Query.findAll [ Selector.tag "label", Selector.containing [ Selector.text "Divorce date" ] ]
+
+                    editingAlbert : Model
+                    editingAlbert =
+                        opened |> step (Select "albert") |> step (Edit True)
+                in
+                Expect.all
+                    [ divorceDates >> Query.count (Expect.equal 0)
+                    , step (SetDivorced "albert-ingrid" True) >> divorceDates >> Query.count (Expect.equal 1)
+                    ]
+                    editingAlbert
         , Test.test "a link that cannot be made says why" <|
             \() ->
                 editingRose
@@ -950,6 +976,60 @@ editing =
                 [ opened, changed, step Export changed, step Undo changed ]
                     |> List.map unsaved
                     |> Expect.equal [ Just False, Just True, Just False, Just False ]
+        ]
+
+
+treeDetails : Test
+treeDetails =
+    let
+        editingTree : Model
+        editingTree =
+            opened |> step ToggleTreePanel |> step (Edit True)
+
+        title : Model -> Query.Single Msg
+        title =
+            Main.view >> Query.fromHtml >> Query.find [ Selector.tag "h1" ]
+
+        aside : Model -> Query.Single Msg
+        aside =
+            Main.view >> Query.fromHtml >> Query.find [ Selector.tag "aside" ]
+
+        asides : Model -> Query.Multiple Msg
+        asides =
+            Main.view >> Query.fromHtml >> Query.findAll [ Selector.tag "aside" ]
+    in
+    Test.describe "details of the tree"
+        [ Test.test "clicking the title shows them, and clicking it again closes them" <|
+            \() ->
+                Expect.all
+                    [ title >> Query.find [ Selector.tag "button" ] >> Event.simulate Event.click >> Event.expect ToggleTreePanel
+                    , step ToggleTreePanel >> aside >> Query.has [ Selector.text "People", Selector.text "15", Selector.text "hartley.json" ]
+                    , step ToggleTreePanel >> step ToggleTreePanel >> asides >> Query.count (Expect.equal 0)
+                    ]
+                    opened
+        , Test.test "each detail is a field that changes the tree when it is left, one step to undo" <|
+            \() ->
+                Expect.all
+                    [ aside >> Query.find [ Selector.id "detail-author" ] >> Event.simulate (changeTo "Lily") >> Event.expect (SetTreeDetail Author "Lily")
+                    , step (SetTreeDetail Author " Lily ") >> step (Edit False) >> aside >> Query.has [ Selector.text "Lily" ]
+                    , step (SetTreeDetail Author "Lily") >> step Undo >> .file >> Maybe.map .unsaved >> Expect.equal (Just False)
+                    ]
+                    editingTree
+        , Test.test "renaming the tree changes the title, but a tree is never without a name" <|
+            \() ->
+                Expect.all
+                    [ aside >> Query.find [ Selector.id "detail-name-of-the-tree" ] >> Event.simulate (changeTo "Chens") >> Event.expect (RenameTree "Chens")
+                    , step (RenameTree "The Chens") >> title >> Query.has [ Selector.text "The Chens" ]
+                    , step (RenameTree "  ") >> title >> Query.has [ Selector.text "The Hartley family" ]
+                    ]
+                    editingTree
+        , Test.test "choosing someone while editing the tree shows them, not their editor" <|
+            \() ->
+                editingTree
+                    |> step (Select "rose")
+                    |> .file
+                    |> Maybe.map (\file -> ( Main.selectedPerson file, file.editing ))
+                    |> Expect.equal (Just ( Just "rose", False ))
         ]
 
 

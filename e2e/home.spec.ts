@@ -208,7 +208,6 @@ test("exports the tree, with its changes and their versions, to a file of the sa
   // reconciled with another copy of it.
   const expected = {
     ...original,
-    version: 2,
     people: original.people.map((person) =>
       person.id === "rose"
         ? {
@@ -674,7 +673,7 @@ test("links two people already in the tree, and says when it cannot", async ({
   await expect(page.getByRole("alert")).toBeHidden();
 });
 
-test("Ctrl+Z in a field undoes the typing, not the last change to the tree, and a half-typed year is kept", async ({
+test("Ctrl+Z in a field undoes the typing, not the last change to the tree, and a count that is not a number is not taken", async ({
   page,
 }) => {
   await page.goto("./");
@@ -691,10 +690,10 @@ test("Ctrl+Z in a field undoes the typing, not the last change to the tree, and 
   await occupation.press("ControlOrMeta+z");
   await expect(rosie).toBeVisible();
 
-  const born = page.getByRole("textbox", { name: "Birth year" });
-  await born.fill("abt 1897");
-  await born.press("Tab");
-  await expect(born).toHaveValue("1897");
+  const sources = page.getByRole("textbox", { name: "Sources" });
+  await sources.fill("1 or 2");
+  await sources.press("Tab");
+  await expect(sources).toHaveValue("1");
 });
 
 test("starts a new tree with its first person, and grows it from there", async ({
@@ -937,4 +936,77 @@ test("a file that is not a photo says so", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText(
     "That file is not a photo this browser can open.",
   );
+});
+
+test("clicking the title shows what is known about the tree, to edit and to undo", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("./");
+  await importFile(page, {
+    name: "trad.ged",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(
+      [
+        "0 HEAD",
+        "1 SOUR Disgen",
+        "2 VERS 8.2a",
+        "1 FILE trad.ged",
+        "0 @S@ SUBM",
+        "1 NAME Nils Andersson",
+        "0 @1@ INDI",
+        "1 NAME Anna /Persdotter/",
+        "0 TRLR",
+      ].join("\r\n"),
+      "latin1",
+    ),
+  });
+  const title = page.getByRole("heading", { level: 1 }).getByRole("button");
+  await title.click();
+
+  const panel = page.getByRole("complementary", { name: "About this tree" });
+  await expect(panel).toContainText("Nils Andersson");
+  await expect(panel).toContainText("Disgen 8.2a");
+  await panel.getByRole("button", { name: "Edit details" }).click();
+  const name = panel.getByRole("textbox", { name: "Name of the tree" });
+  await expect(name).toBeFocused();
+  await name.fill("The Anderssons");
+  await panel.getByRole("textbox", { name: "Description" }).fill("From Skåne");
+  await panel.getByRole("textbox", { name: "Description" }).press("Tab");
+  await expect(title).toHaveText("The Anderssons");
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  await panel.getByRole("button", { name: "Done" }).click();
+  await expect(panel).toContainText("From Skåne");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(panel).not.toContainText("From Skåne");
+  await expect(title).toHaveText("The Anderssons");
+  await title.click();
+  await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("records a full date, a christening and a divorce", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Albert Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  const panel = page.getByRole("complementary", { name: "Selected person" });
+
+  await panel.getByRole("textbox", { name: "Birth date" }).fill("16 May 1895");
+  const christened = panel.getByRole("textbox", { name: "Christening date" });
+  await christened.fill("about June 1895");
+  await christened.press("Tab");
+  await panel.getByRole("combobox", { name: "Sex" }).selectOption("Male");
+  await panel.getByRole("checkbox", { name: "Divorced" }).check();
+  await panel.getByRole("textbox", { name: "Divorce date" }).fill("1943");
+  await panel.getByRole("button", { name: "Done" }).click();
+
+  for (const fact of ["16 May 1895", "about June 1895", "Male", "1943"]) {
+    await expect(panel.getByText(fact, { exact: true })).toBeVisible();
+  }
+  await expect(
+    page.getByRole("button", { name: /^Albert Hartley.*1895/ }),
+  ).toBeVisible();
 });

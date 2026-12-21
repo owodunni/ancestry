@@ -1,23 +1,33 @@
 module Tree exposing
-    ( Death(..)
-    , DeathFacts
+    ( About
+    , Death(..)
+    , Divorce(..)
+    , Event
     , Family
     , FamilyId
     , Lineage(..)
+    , Marriage
     , Person
     , PersonId
+    , Sex(..)
     , Tangles
     , Tree
     , birthFamily
+    , birthYear
+    , deathYear
     , directLine
     , familiesOf
     , focus
     , joinsSomeone
+    , knownText
     , parentsOf
     , person
     , surnames
     , tangles
-    , unknownDeath
+    , unknownAbout
+    , unknownEvent
+    , unknownMarriage
+    , unnamed
     , wellFormed
     )
 
@@ -28,6 +38,7 @@ parents are not known simply has no family listing them as a child.
 
 -}
 
+import Date exposing (Date)
 import Dict exposing (Dict)
 import Set exposing (Set)
 
@@ -42,33 +53,95 @@ type alias PersonId =
 type alias Person =
     { id : PersonId
     , given : String
+
+    -- Which of the given names they went by, or a nickname.
+    , callName : Maybe String
     , surname : String
     , birthSurname : String
-    , born : Maybe Int
+    , sex : Maybe Sex
+    , born : Maybe Date
     , birthPlace : Maybe String
+    , christening : Event
     , death : Death
+    , burial : Event
     , occupation : Maybe String
     , photoUrl : Maybe String
     , story : Maybe String
     , sources : Int
+    , sourceNotes : Maybe String
     , featured : Bool
+
+    -- What an imported file said that has no field here, as lines of GEDCOM.
+    , otherRecords : Maybe String
     }
+
+
+type Sex
+    = Female
+    | Male
+    | OtherSex
 
 
 type Death
     = Living
-    | Died DeathFacts
+    | Died Event
 
 
-type alias DeathFacts =
-    { year : Maybe Int
+type alias Event =
+    { date : Maybe Date
     , place : Maybe String
     }
 
 
-unknownDeath : DeathFacts
-unknownDeath =
-    { year = Nothing, place = Nothing }
+unknownEvent : Event
+unknownEvent =
+    { date = Nothing, place = Nothing }
+
+
+unnamed : PersonId -> Person
+unnamed id =
+    { id = id
+    , given = ""
+    , callName = Nothing
+    , surname = ""
+    , birthSurname = ""
+    , sex = Nothing
+    , born = Nothing
+    , birthPlace = Nothing
+    , christening = unknownEvent
+    , death = Living
+    , burial = unknownEvent
+    , occupation = Nothing
+    , photoUrl = Nothing
+    , story = Nothing
+    , sources = 0
+    , sourceNotes = Nothing
+    , featured = False
+    , otherRecords = Nothing
+    }
+
+
+{-| Children were christened soon after birth, so the christening tells the
+year when the birth does not.
+-}
+birthYear : Person -> Maybe Int
+birthYear p =
+    yearOfFirstKnown [ p.born, p.christening.date ]
+
+
+deathYear : Person -> Maybe Int
+deathYear p =
+    case p.death of
+        Living ->
+            Nothing
+
+        Died death ->
+            yearOfFirstKnown [ death.date, p.burial.date ]
+
+
+yearOfFirstKnown : List (Maybe Date) -> Maybe Int
+yearOfFirstKnown =
+    List.filterMap (Maybe.andThen Date.year) >> List.head
 
 
 type alias FamilyId =
@@ -78,16 +151,76 @@ type alias FamilyId =
 type alias Family =
     { id : FamilyId
     , partners : List PersonId
-    , married : Maybe Int
+    , marriage : Marriage
     , children : List PersonId
+    , otherRecords : Maybe String
     }
+
+
+type alias Marriage =
+    { date : Maybe Date
+    , place : Maybe String
+    , note : Maybe String
+    , divorce : Divorce
+    }
+
+
+type Divorce
+    = NotDivorced
+    | Divorced (Maybe Date)
+
+
+unknownMarriage : Marriage
+unknownMarriage =
+    { date = Nothing, place = Nothing, note = Nothing, divorce = NotDivorced }
 
 
 type alias Tree =
     { name : String
+    , about : About
     , people : Dict PersonId Person
     , families : List Family
     }
+
+
+{-| About the tree as a whole: who keeps it, and the file it came from.
+-}
+type alias About =
+    { description : Maybe String
+    , author : Maybe String
+    , address : Maybe String
+    , phone : Maybe String
+    , email : Maybe String
+    , madeWith : Maybe String
+    , exportedOn : Maybe String
+    , originalFile : Maybe String
+    , otherRecords : Maybe String
+    }
+
+
+unknownAbout : About
+unknownAbout =
+    { description = Nothing
+    , author = Nothing
+    , address = Nothing
+    , phone = Nothing
+    , email = Nothing
+    , madeWith = Nothing
+    , exportedOn = Nothing
+    , originalFile = Nothing
+    , otherRecords = Nothing
+    }
+
+
+{-| Text without the spaces around it; blank text is not known.
+-}
+knownText : String -> Maybe String
+knownText text =
+    if String.isEmpty (String.trim text) then
+        Nothing
+
+    else
+        Just (String.trim text)
 
 
 person : PersonId -> Tree -> Maybe Person

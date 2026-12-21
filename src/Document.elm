@@ -22,9 +22,11 @@ module Document exposing
     , randomIds
     , randomTieBreaker
     , reconcile
+    , rename
     , revertUnlessChangedSince
     , toTree
     , unlink
+    , updateAbout
     , updateFamily
     , updatePerson
     )
@@ -37,11 +39,12 @@ that a deletion outranks older copies.
 import Dict exposing (Dict)
 import Random
 import Set
-import Tree exposing (Death(..), Family, FamilyId, Person, PersonId, Tree)
+import Tree exposing (About, Death(..), Family, FamilyId, Marriage, Person, PersonId, Tree)
 
 
 type alias Document =
     { name : Versioned String
+    , about : Versioned About
     , people : Dict PersonId (Versioned Person)
     , families : Dict FamilyId (Versioned Partnership)
     , children : Dict ( FamilyId, PersonId ) (Versioned ChildPlace)
@@ -62,7 +65,8 @@ type alias TieBreaker =
 
 type alias Partnership =
     { partners : List PersonId
-    , married : Maybe Int
+    , marriage : Marriage
+    , otherRecords : Maybe String
     }
 
 
@@ -79,10 +83,11 @@ randomTieBreaker =
 fromTree : Tree -> Document
 fromTree tree =
     { name = imported tree.name
+    , about = imported tree.about
     , people = Dict.map (\_ p -> imported p) tree.people
     , families =
         tree.families
-            |> List.map (\family -> ( family.id, imported { partners = family.partners, married = family.married } ))
+            |> List.map (\family -> ( family.id, imported { partners = family.partners, marriage = family.marriage, otherRecords = family.otherRecords } ))
             |> Dict.fromList
     , children =
         tree.families
@@ -94,7 +99,7 @@ fromTree tree =
 
 empty : String -> Document
 empty name =
-    fromTree { name = name, people = Dict.empty, families = [] }
+    fromTree { name = name, about = Tree.unknownAbout, people = Dict.empty, families = [] }
 
 
 {-| The same for every import, so two imports of one file are identical.
@@ -127,6 +132,7 @@ toTree document =
                 )
     in
     { name = document.name.value
+    , about = document.about.value
     , people = people
     , families =
         live document.families
@@ -135,8 +141,9 @@ toTree document =
                 (\( id, partnership ) ->
                     { id = id
                     , partners = List.filter (\p -> Dict.member p people) partnership.partners
-                    , married = partnership.married
+                    , marriage = partnership.marriage
                     , children = Dict.get id children |> Maybe.withDefault [] |> liveChildren
+                    , otherRecords = partnership.otherRecords
                     }
                 )
     }
@@ -157,6 +164,16 @@ live elements =
     elements
         |> Dict.filter (\_ element -> not element.deleted)
         |> Dict.map (\_ element -> element.value)
+
+
+rename : TieBreaker -> String -> Document -> Document
+rename tieBreaker name document =
+    { document | name = revised tieBreaker (\_ -> name) document.name }
+
+
+updateAbout : TieBreaker -> (About -> About) -> Document -> Document
+updateAbout tieBreaker change document =
+    { document | about = revised tieBreaker change document.about }
 
 
 updatePerson : TieBreaker -> PersonId -> (Person -> Person) -> Document -> Document
@@ -233,7 +250,7 @@ addRelative ids tieBreaker relative id document =
                         Living
 
                     else
-                        Died Tree.unknownDeath
+                        Died Tree.unknownEvent
 
                 surname : String
                 surname =
@@ -247,7 +264,7 @@ addRelative ids tieBreaker relative id document =
                         _ ->
                             anchor.birthSurname
             in
-            { document | people = Dict.insert ids.person (created tieBreaker (unnamed ids.person surname presumedDeath)) document.people }
+            { document | people = Dict.insert ids.person (created tieBreaker (newPerson ids.person surname presumedDeath)) document.people }
     in
     Dict.get id (live document.people)
         |> Result.fromMaybe NotInTree
@@ -256,24 +273,17 @@ addRelative ids tieBreaker relative id document =
 
 addPerson : TieBreaker -> PersonId -> Document -> Document
 addPerson tieBreaker id document =
-    { document | people = Dict.insert id (created tieBreaker (unnamed id "" Living)) document.people }
+    { document | people = Dict.insert id (created tieBreaker (newPerson id "" Living)) document.people }
 
 
-unnamed : PersonId -> String -> Death -> Person
-unnamed id surname death =
-    { id = id
-    , given = ""
-    , surname = surname
-    , birthSurname = surname
-    , born = Nothing
-    , birthPlace = Nothing
-    , death = death
-    , occupation = Nothing
-    , photoUrl = Nothing
-    , story = Nothing
-    , sources = 0
-    , featured = False
-    }
+newPerson : PersonId -> String -> Death -> Person
+newPerson id surname death =
+    let
+        blank : Person
+        blank =
+            Tree.unnamed id
+    in
+    { blank | surname = surname, birthSurname = surname, death = death }
 
 
 type LinkProblem
@@ -308,7 +318,7 @@ link tieBreaker newFamily relative id other document =
         startFamily : List PersonId -> List PersonId -> Document
         startFamily partners children =
             { document
-                | families = Dict.insert newFamily (created tieBreaker { partners = partners, married = Nothing }) document.families
+                | families = Dict.insert newFamily (created tieBreaker { partners = partners, marriage = Tree.unknownMarriage, otherRecords = Nothing }) document.families
                 , children =
                     List.indexedMap (\order child -> ( ( newFamily, child ), created tieBreaker { order = order } )) children
                         |> List.foldl (\( key, place ) -> Dict.insert key place) document.children
@@ -569,6 +579,7 @@ deletedBy tieBreaker element =
 reconcile : Document -> Document -> Document
 reconcile ours theirs =
     { name = newer ours.name theirs.name
+    , about = newer ours.about theirs.about
     , people = reconcileElements ours.people theirs.people
     , families = reconcileElements ours.families theirs.families
     , children = reconcileElements ours.children theirs.children
@@ -626,15 +637,39 @@ revertUnlessChangedSince tieBreaker change document =
         children =
             revertIn .children
 
-        nameOrUnchanged : Dict Int (Versioned String) -> Versioned String
-        nameOrUnchanged =
-            Dict.get 0 >> Maybe.withDefault document.name
+        about : Reverted Int About
+        about =
+            revertIn (.about >> Dict.singleton 0)
     in
-    ( { name = nameOrUnchanged name.document, people = people.document, families = families.document, children = children.document }
-    , { before = { name = nameOrUnchanged name.before, people = people.before, families = families.before, children = children.before }
-      , after = { name = nameOrUnchanged name.after, people = people.after, families = families.after, children = children.after }
+    ( { name = only document.name name.document
+      , about = only document.about about.document
+      , people = people.document
+      , families = families.document
+      , children = children.document
+      }
+    , { before =
+            { name = only document.name name.before
+            , about = only document.about about.before
+            , people = people.before
+            , families = families.before
+            , children = children.before
+            }
+      , after =
+            { name = only document.name name.after
+            , about = only document.about about.after
+            , people = people.after
+            , families = families.after
+            , children = children.after
+            }
       }
     )
+
+
+{-| The element of a `Dict.singleton 0`, or how it was if it is not there.
+-}
+only : Versioned a -> Dict Int (Versioned a) -> Versioned a
+only unchanged =
+    Dict.get 0 >> Maybe.withDefault unchanged
 
 
 {-| After `undone` was reverted by writing `reverse`, tells another step
@@ -669,16 +704,20 @@ carryInto undone reverse document =
                 )
                 (field document)
                 (field reverse.after)
+
+        carryOne : (Document -> Versioned a) -> Versioned a
+        carryOne field =
+            if versionOf (field reverse.after) /= versionOf (field reverse.before) && versionOf (field document) == versionOf (field undone.before) then
+                field reverse.after
+
+            else
+                field document
     in
     { people = carry .people
     , families = carry .families
     , children = carry .children
-    , name =
-        if versionOf reverse.after.name /= versionOf reverse.before.name && versionOf document.name == versionOf undone.before.name then
-            reverse.after.name
-
-        else
-            document.name
+    , name = carryOne .name
+    , about = carryOne .about
     }
 
 

@@ -313,7 +313,7 @@ layoutFamily sizeOf tree =
                 (\row ->
                     { top = row.top - gapAbove row.index / 2
                     , height = row.height + (gapAbove row.index + gapAbove (row.index + 1)) / 2
-                    , typicalBirthYear = row.people |> List.filterMap (\id -> Tree.person id tree |> Maybe.andThen .born) |> median
+                    , typicalBirthYear = row.people |> List.filterMap (\id -> Tree.person id tree |> Maybe.andThen Tree.birthYear) |> median
                     }
                 )
                 placedRows
@@ -366,11 +366,11 @@ generations tree =
     let
         earliest : Int
         earliest =
-            Dict.values tree.people |> List.filterMap .born |> List.minimum |> Maybe.withDefault 0
+            Dict.values tree.people |> List.filterMap Tree.birthYear |> List.minimum |> Maybe.withDefault 0
 
         byBirth : Dict PersonId Int
         byBirth =
-            Dict.map (\_ p -> p.born |> Maybe.map (\year -> (year - earliest) // typicalYearsBetweenParentAndChild) |> Maybe.withDefault 0) tree.people
+            Dict.map (\_ p -> Tree.birthYear p |> Maybe.map (\year -> (year - earliest) // typicalYearsBetweenParentAndChild) |> Maybe.withDefault 0) tree.people
 
         gens : Dict PersonId Int
         gens =
@@ -458,7 +458,7 @@ visitOrder tree gens =
         roots : List PersonId
         roots =
             Dict.values tree.people
-                |> List.sortBy (\p -> ( generationOf gens p.id, Maybe.withDefault 9999 p.born, p.id ))
+                |> List.sortBy (\p -> ( generationOf gens p.id, Maybe.withDefault 9999 (Tree.birthYear p), p.id ))
                 |> List.map .id
     in
     visit tree roots Set.empty []
@@ -498,7 +498,7 @@ siblingsByBirthMarriedLast tree =
 
               else
                 0
-            , Tree.person id tree |> Maybe.andThen .born |> Maybe.withDefault 9999
+            , Tree.person id tree |> Maybe.andThen Tree.birthYear |> Maybe.withDefault 9999
             )
         )
 

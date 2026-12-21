@@ -27,7 +27,7 @@ matching typed people =
                         in
                         List.all (\typedWord -> List.any (String.startsWith typedWord) names) typedWords
                     )
-                |> List.sortBy (\p -> ( p.surname, p.given, Maybe.withDefault 0 p.born ))
+                |> List.sortBy (\p -> ( p.surname, p.given, Maybe.withDefault 0 (Tree.birthYear p) ))
 
 
 words : String -> List String
