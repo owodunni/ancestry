@@ -3,8 +3,9 @@ module LayoutTest exposing (suite)
 import Chart
 import Dict exposing (Dict)
 import Expect
+import Fuzz exposing (Fuzzer)
 import Fuzzers
-import Layout exposing (Box, Layout)
+import Layout exposing (Box, Layout, Segment, SiblingBar)
 import Sample
 import Test exposing (Test)
 import Tree exposing (Death(..), Person, PersonId, Tree)
@@ -162,6 +163,11 @@ suite =
                 Layout.layout (\_ -> { width = 100, height = 50 }) intermarriedVillage
                     |> overlappingBars
                     |> Expect.equal []
+        , Test.test "a parent with several families gives each its own bar height" <|
+            \() ->
+                layoutOf parentOfThreeFamilies
+                    |> overlappingBars
+                    |> Expect.equal []
         , Test.test "the sample's sibling bars never overlap" <|
             \() ->
                 layoutOf Sample.tree
@@ -203,10 +209,51 @@ suite =
                     parentChildPairs tree
                         |> List.filter (\( parent, child ) -> top child <= top parent)
                         |> Expect.equal []
-            , Test.fuzz Fuzzers.treeWithOneMarriageEach "sibling bars never overlap" <|
+            , Test.fuzz Fuzzers.tree "sibling bars never overlap" <|
                 \tree ->
                     layoutOf tree
                         |> overlappingBars
+                        |> Expect.equal []
+            , Test.fuzz Fuzzers.tree "sibling bars never cross a card" <|
+                \tree ->
+                    let
+                        result : Layout
+                        result =
+                            layoutOf tree
+
+                        crosses : Segment -> Box -> Bool
+                        crosses bar box =
+                            box.y < bar.y && bar.y < box.y + box.height && box.x < bar.x + bar.length && bar.x < box.x + box.width
+                    in
+                    siblingBarSegments result
+                        |> List.filter (\( _, bar ) -> List.any (crosses bar) (Dict.values result.boxes))
+                        |> Expect.equal []
+            ]
+        , Test.describe "stacking any sibling bars"
+            [ Test.fuzz siblingBarsAndClearance "gives every bar a track" <|
+                \( bars, clearance ) ->
+                    stacked clearance bars
+                        |> List.length
+                        |> Expect.equal (List.length bars)
+            , Test.fuzz siblingBarsAndClearance "keeps the clearance between bars on one track" <|
+                \( bars, clearance ) ->
+                    let
+                        stack : List ( SiblingBar, Int )
+                        stack =
+                            stacked clearance bars
+                    in
+                    stack
+                        |> List.concatMap (\( a, track ) -> List.filter (\( b, other ) -> a.family < b.family && track == other && tooClose clearance a b) stack)
+                        |> Expect.equal []
+            , Test.fuzz siblingBarsAndClearance "raises a bar only past one it would come too close to" <|
+                \( bars, clearance ) ->
+                    let
+                        stack : List ( SiblingBar, Int )
+                        stack =
+                            stacked clearance bars
+                    in
+                    stack
+                        |> List.filter (\( a, track ) -> track > 0 && not (List.any (\( b, other ) -> other == track - 1 && tooClose clearance a b) stack))
                         |> Expect.equal []
             ]
         ]
@@ -228,53 +275,65 @@ outsideChart result =
         |> Dict.keys
 
 
+siblingBarsAndClearance : Fuzzer ( List SiblingBar, Float )
+siblingBarsAndClearance =
+    Fuzz.pair
+        (Fuzz.list (Fuzz.triple (Fuzz.intRange 0 2) (Fuzz.floatRange 0 500) (Fuzz.floatRange 0 200))
+            |> Fuzz.map (List.indexedMap (\index ( row, left, width ) -> SiblingBar (String.fromInt index) row left (left + width)))
+        )
+        (Fuzz.floatRange 1 40)
+
+
+stacked : Float -> List SiblingBar -> List ( SiblingBar, Int )
+stacked clearance bars =
+    let
+        tracks : Dict ( String, Int ) Int
+        tracks =
+            Layout.stackSiblingBars clearance bars
+    in
+    List.filterMap (\bar -> Dict.get ( bar.family, bar.row ) tracks |> Maybe.map (Tuple.pair bar)) bars
+
+
+tooClose : Float -> SiblingBar -> SiblingBar -> Bool
+tooClose clearance a b =
+    a.row == b.row && a.left < b.right + clearance && b.left < a.right + clearance
+
+
 parentChildPairs : Tree -> List ( PersonId, PersonId )
 parentChildPairs tree =
     List.concatMap (\family -> List.concatMap (\child -> List.map (\parent -> ( parent, child )) family.partners) family.children) tree.families
 
 
+{-| The horizontal middle of each three-part line from parents to a child.
+-}
+siblingBarSegments : Layout -> List ( List PersonId, Segment )
+siblingBarSegments result =
+    List.concatMap
+        (\connector ->
+            case connector.segments of
+                [ _, bar, _ ] ->
+                    [ ( connector.family, bar ) ]
+
+                _ ->
+                    []
+        )
+        result.connectors
+
+
 {-| Pairs of families whose sibling bars share a height and some width.
 -}
-overlappingBars : Layout -> List ( List String, List String )
+overlappingBars : Layout -> List ( List PersonId, List PersonId )
 overlappingBars result =
     let
-        bars : List ( List String, ( Float, Float, Float ) )
+        overlap : ( List PersonId, Segment ) -> ( List PersonId, Segment ) -> Bool
+        overlap ( familyA, a ) ( familyB, b ) =
+            familyA < familyB && a.y == b.y && a.x <= b.x + b.length && b.x <= a.x + a.length
+
+        bars : List ( List PersonId, Segment )
         bars =
-            result.connectors
-                |> List.filterMap
-                    (\connector ->
-                        case connector.segments of
-                            [ _, bar, _ ] ->
-                                Just ( ( connector.family, bar.y ), ( bar.x, bar.x + bar.length ) )
-
-                            _ ->
-                                Nothing
-                    )
-                |> List.foldl
-                    (\( key, ( left, right ) ) ->
-                        Dict.update key (Maybe.map (\( l, r ) -> ( min l left, max r right )) >> Maybe.withDefault ( left, right ) >> Just)
-                    )
-                    Dict.empty
-                |> Dict.toList
-                |> List.map (\( ( family, y ), ( left, right ) ) -> ( family, ( y, left, right ) ))
-
-        overlap : ( Float, Float, Float ) -> ( Float, Float, Float ) -> Bool
-        overlap ( y1, l1, r1 ) ( y2, l2, r2 ) =
-            y1 == y2 && l1 <= r2 && l2 <= r1
+            siblingBarSegments result
     in
-    bars
-        |> List.concatMap
-            (\( a, barA ) ->
-                List.filterMap
-                    (\( b, barB ) ->
-                        if a < b && overlap barA barB then
-                            Just ( a, b )
-
-                        else
-                            Nothing
-                    )
-                    bars
-            )
+    List.concatMap (\a -> List.filter (overlap a) bars |> List.map (\b -> ( Tuple.first a, Tuple.first b ))) bars
 
 
 overlappingBoxes : Dict PersonId Box -> List ( PersonId, PersonId )
@@ -290,11 +349,21 @@ overlappingBoxes boxes =
 
 bornIn : Int -> String -> Person
 bornIn year id =
+    let
+        person : Person
+        person =
+            birthUnknown id
+    in
+    { person | born = Just year }
+
+
+birthUnknown : String -> Person
+birthUnknown id =
     { id = id
     , given = id
     , surname = "Line"
     , birthSurname = "Line"
-    , born = Just year
+    , born = Nothing
     , birthPlace = Nothing
     , death = Living
     , occupation = Nothing
@@ -307,25 +376,8 @@ bornIn year id =
 
 loop : Tree
 loop =
-    let
-        somebody : String -> Person
-        somebody id =
-            { id = id
-            , given = id
-            , surname = "Loop"
-            , birthSurname = "Loop"
-            , born = Nothing
-            , birthPlace = Nothing
-            , death = Living
-            , occupation = Nothing
-            , photoUrl = Nothing
-            , story = Nothing
-            , sources = 0
-            , featured = False
-            }
-    in
     { name = "Loop"
-    , people = Dict.fromList [ ( "a", somebody "a" ), ( "b", somebody "b" ) ]
+    , people = Dict.fromList [ ( "a", birthUnknown "a" ), ( "b", birthUnknown "b" ) ]
     , families =
         [ { id = "f3", partners = [ "a" ], married = Nothing, children = [ "b" ] }
         , { id = "f4", partners = [ "b" ], married = Nothing, children = [ "a" ] }
@@ -363,4 +415,19 @@ intermarriedVillage =
     , families =
         List.map (\name -> { id = name, partners = [ name ++ "Father", name ++ "Mother" ], married = Nothing, children = [ name ++ "Eldest", name ++ "Late" ] }) villageHouses
             ++ List.map (\( left, right ) -> { id = left ++ right, partners = [ left ++ "Eldest", right ++ "Eldest" ], married = Nothing, children = [ left ++ right ++ "Child" ] }) pairs
+    }
+
+
+{-| One parent with children alone, a second time alone, and with a partner.
+-}
+parentOfThreeFamilies : Tree
+parentOfThreeFamilies =
+    { name = "Three families"
+    , people =
+        Dict.fromList (( "partner", bornIn 1500 "partner" ) :: List.map (\id -> ( id, birthUnknown id )) [ "parent", "a1", "a2", "b1", "c1" ])
+    , families =
+        [ { id = "alone", partners = [ "parent" ], married = Nothing, children = [ "a1", "a2" ] }
+        , { id = "together", partners = [ "parent", "partner" ], married = Nothing, children = [ "c1" ] }
+        , { id = "aloneAgain", partners = [ "parent" ], married = Nothing, children = [ "b1" ] }
+        ]
     }
