@@ -986,7 +986,7 @@ undoOrRedo shortcut =
 view : Model -> Html Msg
 view model =
     Html.div
-        [ Attr.class "flex min-h-screen flex-col md:h-screen"
+        [ Attr.class "flex h-dvh flex-col print:h-auto"
         , Events.preventDefaultOn "dragover" (Decode.succeed ( NoOp, True ))
         , Events.preventDefaultOn "drop" (Decode.map (\file -> ( Imported file, True )) droppedFile)
         ]
@@ -1082,7 +1082,7 @@ fileButton attributes label =
 viewTree : OpenFile -> Html Msg
 viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, settledZoom, moving, sheetPull } =
     Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
-        [ Html.div [ Attr.class "relative flex min-h-[60vh] min-w-0 flex-[999_1_560px] md:max-h-full md:min-h-0" ]
+        [ Html.div [ Attr.class "relative flex max-h-full min-h-0 min-w-0 flex-[999_1_560px]" ]
             [ Html.section
                 ([ Attr.id chartId
                  , Attr.class "relative min-w-0 flex-1 touch-none overflow-hidden print:overflow-visible"
@@ -1319,7 +1319,7 @@ panel editing pull content =
         , Attr.attribute "aria-label" "Selected person"
         ]
         [ sheetHandle
-        , Html.div [ Attr.class "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-7 pb-7 md:pt-7" ] content
+        , Html.div [ Attr.class "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-7 pb-7 md:pt-7" ] content
         ]
 
 
