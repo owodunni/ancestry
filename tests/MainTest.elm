@@ -88,7 +88,7 @@ suite =
                     |> button "Export"
                     |> Event.simulate Event.click
                     |> Event.expect Export
-        , Test.test "on a phone the header folds undo, redo, import and export into a menu, which choosing a file action closes" <|
+        , Test.test "on a phone the header folds undo, redo, import and export into a menu, which a file action or a tap outside closes" <|
             \() ->
                 let
                     menu : Model -> Query.Single Msg
@@ -111,6 +111,14 @@ suite =
                     , \() -> menuButton menuOpen |> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "true") ]
                     , \() -> [ Import, Export ] |> List.map (\msg -> (step msg menuOpen).menuOpen) |> Expect.equal [ False, False ]
                     , \() -> (step Undo menuOpen).menuOpen |> Expect.equal True
+                    , \() ->
+                        Main.view menuOpen
+                            |> Query.fromHtml
+                            |> Query.find [ Selector.tag "header" ]
+                            |> Query.children [ Selector.attribute (Attr.attribute "aria-hidden" "true") ]
+                            |> Query.first
+                            |> Event.simulate Event.click
+                            |> Event.expect ToggleMenu
                     ]
                     ()
         , Test.test "the page accepts files dragged onto it" <|
