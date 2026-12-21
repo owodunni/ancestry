@@ -78,9 +78,9 @@ than the current layout (62–69k px).
       marriage, photo, story, sources), plus a "feature" checkbox per person
       (`src/Knowledge.elm`).
 - [x] Theme in Tailwind (`@theme` in `src/style.css`), with dark mode.
-- [x] On a phone, a one-line header: a smaller title beside two icon
-      buttons, + to add a person and a menu that drops down over the chart
-      with undo, redo, import and export.
+- [x] On a phone, a one-line header: a smaller title beside a menu that
+      drops down over the chart with import and export. Adding a person,
+      undo and redo are icons in the toolbar over the chart, with zoom.
 - [x] Highlight the selected person's direct line; fade the rest.
 - [ ] Highlight a surname or people needing research; fade the rest.
 - [ ] Line style for children born outside marriage.

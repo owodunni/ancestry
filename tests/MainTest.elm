@@ -68,7 +68,7 @@ suite =
                         [ Query.has [ Selector.text "+ Add the first person" ]
                         , Event.simulate Event.click >> Event.expect AddPerson
                         ]
-        , Test.test "the header adds someone with no relatives yet, showing the whole tree to make room" <|
+        , Test.test "the toolbar adds someone with no relatives yet, showing the whole tree to make room" <|
             \() ->
                 let
                     added : Model
@@ -76,7 +76,7 @@ suite =
                         opened |> step (FocusOn "margaret" Ancestors) |> step AddPerson
                 in
                 Expect.all
-                    [ \_ -> Main.view opened |> Query.fromHtml |> button "Add person" |> Event.simulate Event.click |> Event.expect AddPerson
+                    [ \_ -> Main.view opened |> Query.fromHtml |> labelledButton "Add person" |> Event.simulate Event.click |> Event.expect AddPerson
                     , \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
                     , \_ -> added.file |> Maybe.map (\file -> ( file.focus, file.editing )) |> Expect.equal (Just ( Nothing, True ))
                     ]
@@ -88,7 +88,7 @@ suite =
                     |> button "Export"
                     |> Event.simulate Event.click
                     |> Event.expect Export
-        , Test.test "on a phone the header folds undo, redo, import and export into a menu, which a file action or a tap outside closes" <|
+        , Test.test "on a phone the header folds import and export into a menu, which either of them or a tap outside closes" <|
             \() ->
                 let
                     menu : Model -> Query.Single Msg
@@ -97,20 +97,19 @@ suite =
 
                     menuButton : Model -> Query.Single Msg
                     menuButton =
-                        Main.view >> Query.fromHtml >> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Menu") ]
+                        Main.view >> Query.fromHtml >> labelledButton "Menu"
 
                     menuOpen : Model
                     menuOpen =
                         step ToggleMenu opened
                 in
                 Expect.all
-                    [ \() -> menu opened |> Query.has [ Selector.class "max-md:hidden", Selector.containing [ Selector.text "Undo" ], Selector.containing [ Selector.text "Import…" ] ]
+                    [ \() -> menu opened |> Query.has [ Selector.class "max-md:hidden", Selector.containing [ Selector.text "Import…" ], Selector.containing [ Selector.text "Export" ] ]
                     , \() -> menuButton opened |> Query.has [ Selector.class "md:hidden", Selector.attribute (Attr.attribute "aria-expanded" "false") ]
                     , \() -> menuButton opened |> Event.simulate Event.click |> Event.expect ToggleMenu
                     , \() -> menu menuOpen |> Query.hasNot [ Selector.class "max-md:hidden" ]
                     , \() -> menuButton menuOpen |> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "true") ]
                     , \() -> [ Import, Export ] |> List.map (\msg -> (step msg menuOpen).menuOpen) |> Expect.equal [ False, False ]
-                    , \() -> (step Undo menuOpen).menuOpen |> Expect.equal True
                     , \() ->
                         Main.view menuOpen
                             |> Query.fromHtml
@@ -209,14 +208,24 @@ suite =
                 Main.view opened
                     |> Query.fromHtml
                     |> Expect.all
-                        [ button "Undo" >> Query.has [ Selector.disabled True ]
-                        , button "Redo" >> Query.has [ Selector.disabled True ]
+                        [ labelledButton "Undo" >> Query.has [ Selector.disabled True ]
+                        , labelledButton "Redo" >> Query.has [ Selector.disabled True ]
                         ]
-        , Test.test "the header undoes the last change" <|
+        , Test.test "the toolbar over the chart adds a person, undoes, redoes and zooms" <|
+            \() ->
+                Main.view opened
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.id "chart-toolbar" ]
+                    |> Query.findAll [ Selector.tag "button" ]
+                    |> Expect.all
+                        (List.indexedMap (\index label -> Query.index index >> Query.has [ Selector.attribute (Attr.attribute "aria-label" label) ])
+                            [ "Add person", "Undo", "Redo", "Zoom out", "Zoom in" ]
+                        )
+        , Test.test "the toolbar undoes the last change" <|
             \() ->
                 Main.view (step (SetFeatured "rose" True) opened)
                     |> Query.fromHtml
-                    |> button "Undo"
+                    |> labelledButton "Undo"
                     |> Event.simulate Event.click
                     |> Event.expect Undo
         , Test.test "undo takes the change back, and redo puts it back again" <|
@@ -850,6 +859,11 @@ step msg model =
 button : String -> Query.Single msg -> Query.Single msg
 button label =
     Query.find [ Selector.tag "button", Selector.containing [ Selector.text label ] ]
+
+
+labelledButton : String -> Query.Single msg -> Query.Single msg
+labelledButton label =
+    Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" label) ]
 
 
 card : String -> Query.Single msg -> Query.Single msg
