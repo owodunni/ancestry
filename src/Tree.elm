@@ -12,6 +12,8 @@ module Tree exposing
     , focus
     , person
     , surnames
+    , tangledFamilies
+    , wellFormed
     )
 
 {-| A family tree: people, and the families that join them.
@@ -192,3 +194,103 @@ reach from to start tree =
                     go (next ++ rest) (List.foldl Set.insert seen next)
     in
     go [ start ] (Set.singleton start)
+
+
+{-| As a real family is: everyone in a family is in the tree, each child is
+born into one family only, nobody is their own ancestor, and nobody marries
+someone in their own direct line.
+-}
+wellFormed : Tree -> Bool
+wellFormed tree =
+    let
+        members : List PersonId
+        members =
+            List.concatMap (\family -> family.partners ++ family.children) tree.families
+
+        children : List PersonId
+        children =
+            List.concatMap .children tree.families
+
+        distinctPartners : Family -> Bool
+        distinctPartners family =
+            Set.size (Set.fromList family.partners) == List.length family.partners
+    in
+    List.all (\id -> Dict.member id tree.people) members
+        && (Set.size (Set.fromList children) == List.length children)
+        && List.all distinctPartners tree.families
+        && (tangledFamilies tree == Just Set.empty)
+
+
+{-| The families whose partners are in each other's direct line, or Nothing
+if someone is their own ancestor.
+-}
+tangledFamilies : Tree -> Maybe (Set FamilyId)
+tangledFamilies tree =
+    let
+        isAncestorOf : Dict PersonId (Set PersonId) -> PersonId -> PersonId -> Bool
+        isAncestorOf ancestors elder younger =
+            Dict.get younger ancestors |> Maybe.map (Set.member elder) |> Maybe.withDefault False
+
+        tangled : Dict PersonId (Set PersonId) -> Family -> Bool
+        tangled ancestors family =
+            List.any
+                (\partner ->
+                    List.any (\other -> isAncestorOf ancestors partner other || isAncestorOf ancestors other partner) family.partners
+                )
+                family.partners
+    in
+    ancestry tree
+        |> Maybe.map
+            (\ancestors ->
+                tree.families
+                    |> List.filter (tangled ancestors)
+                    |> List.map .id
+                    |> Set.fromList
+            )
+
+
+{-| Everyone's ancestors, worked out a generation at a time from those whose
+parents are already done. Nothing if someone is their own ancestor, because
+then they are never done.
+-}
+ancestry : Tree -> Maybe (Dict PersonId (Set PersonId))
+ancestry tree =
+    let
+        parents : Dict PersonId (List PersonId)
+        parents =
+            List.foldl
+                (\family byChild ->
+                    List.foldl (\child -> Dict.update child (\known -> Just (family.partners ++ Maybe.withDefault [] known))) byChild family.children
+                )
+                (Dict.map (\_ _ -> []) tree.people)
+                tree.families
+
+        go : Dict PersonId (List PersonId) -> Dict PersonId (Set PersonId) -> Maybe (Dict PersonId (Set PersonId))
+        go waiting done =
+            if Dict.isEmpty waiting then
+                Just done
+
+            else
+                let
+                    ( ready, stillWaiting ) =
+                        Dict.partition (\_ ofChild -> List.all (\parent -> Dict.member parent done) ofChild) waiting
+                in
+                if Dict.isEmpty ready then
+                    Nothing
+
+                else
+                    go stillWaiting
+                        (Dict.foldl
+                            (\child ofChild ->
+                                Dict.insert child
+                                    (List.foldl
+                                        (\parent -> Set.insert parent >> Set.union (Dict.get parent done |> Maybe.withDefault Set.empty))
+                                        Set.empty
+                                        ofChild
+                                    )
+                            )
+                            done
+                            ready
+                        )
+    in
+    go parents Dict.empty

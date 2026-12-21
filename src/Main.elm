@@ -1,4 +1,4 @@
-port module Main exposing (Draft, Focus, Model, Msg(..), OpenFile, Pointer, init, main, update, view)
+port module Main exposing (Draft, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, init, main, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -6,7 +6,7 @@ import Browser.Events
 import Camera exposing (Camera, Point)
 import Chart
 import Dict exposing (Dict)
-import Document exposing (Document, Relative(..))
+import Document exposing (Document, LinkProblem(..), Relative(..))
 import File exposing (File)
 import File.Download
 import File.Select
@@ -64,6 +64,7 @@ type alias OpenFile =
 
     -- What is typed in a field until it is left, so that a redraw meanwhile keeps it.
     , draft : Maybe Draft
+    , linkForm : LinkForm
 
     -- As last imported or exported, to tell whether there are changes to lose.
     , savedTree : Tree
@@ -89,6 +90,20 @@ type alias Draft =
     { field : String
     , text : String
     }
+
+
+{-| Choosing someone already in the tree to tie to the selected person.
+-}
+type alias LinkForm =
+    { relative : Relative
+    , other : Maybe PersonId
+    , problem : Maybe LinkProblem
+    }
+
+
+emptyLinkForm : LinkForm
+emptyLinkForm =
+    { relative = Spouse, other = Nothing, problem = Nothing }
 
 
 type alias Pointer =
@@ -123,6 +138,9 @@ type Msg
     | SetMarried FamilyId String
     | AddRelative PersonId Relative
     | DeletePerson PersonId
+    | ChooseLinkRelative Relative
+    | ChooseLinkPerson (Maybe PersonId)
+    | Link PersonId Relative PersonId
     | Unlink FamilyId PersonId
     | Undo
     | Redo
@@ -209,6 +227,7 @@ updateModel msg model =
                                 , selected = Nothing
                                 , editing = False
                                 , draft = Nothing
+                                , linkForm = emptyLinkForm
                                 , savedTree = tree
                                 , unsaved = False
                                 , camera = Camera.initial
@@ -240,10 +259,10 @@ updateModel msg model =
                         file
 
                     else if file.selected == Just id then
-                        { file | selected = Nothing, editing = False, draft = Nothing }
+                        { file | selected = Nothing, editing = False, draft = Nothing, linkForm = emptyLinkForm }
 
                     else
-                        { file | selected = Just id, draft = Nothing }
+                        { file | selected = Just id, draft = Nothing, linkForm = emptyLinkForm }
                 )
                 model
             , Cmd.none
@@ -313,6 +332,34 @@ updateModel msg model =
                             )
             in
             ( added, focusField Given )
+
+        ChooseLinkRelative relative ->
+            ( mapFile (\file -> { file | linkForm = { relative = relative, other = file.linkForm.other, problem = Nothing } }) model, Cmd.none )
+
+        ChooseLinkPerson other ->
+            ( mapFile (\file -> { file | linkForm = { relative = file.linkForm.relative, other = other, problem = Nothing } }) model, Cmd.none )
+
+        Link id relative other ->
+            let
+                ( familyIds, afterIds ) =
+                    Random.step Document.newIds model.seed
+
+                ( tieBreaker, seed ) =
+                    Random.step Document.randomTieBreaker afterIds
+            in
+            case model.file |> Maybe.map (.document >> Document.link tieBreaker familyIds.family relative id other) of
+                Just (Ok after) ->
+                    ( { model | seed = seed }
+                        |> updateDocumentAndHistory (\_ before history -> Just ( after, History.record { before = before, after = after } history ))
+                        |> mapFile (\file -> { file | linkForm = emptyLinkForm, layout = layoutOf file.tree file.focus })
+                    , Cmd.none
+                    )
+
+                Just (Err problem) ->
+                    ( mapFile (\file -> { file | linkForm = { relative = relative, other = Just other, problem = Just problem } }) model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         DeletePerson id ->
             ( editAndRecord (\tieBreaker -> Document.deletePerson tieBreaker id) model
@@ -863,7 +910,7 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, layout, focus, selected, editing, draft, camera, settledZoom, moving } =
+viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, settledZoom, moving } =
     Html.main_ [ Attr.class "relative flex min-h-0 flex-1 flex-wrap" ]
         [ Html.section
             ([ Attr.id chartId
@@ -892,7 +939,7 @@ viewTree { tree, layout, focus, selected, editing, draft, camera, settledZoom, m
             |> Maybe.andThen (\id -> Tree.person id tree)
             |> Maybe.map
                 (if editing then
-                    viewEditor tree draft
+                    viewEditor tree draft linkForm
 
                  else
                     viewPanel tree focus
@@ -1091,8 +1138,8 @@ fullName p =
 add, remove and unlink relatives. Each field changes the tree when it is
 left, so that one field is one step to undo.
 -}
-viewEditor : Tree -> Maybe Draft -> Person -> Html Msg
-viewEditor tree draft p =
+viewEditor : Tree -> Maybe Draft -> LinkForm -> Person -> Html Msg
+viewEditor tree draft linkForm p =
     let
         field : Detail -> Html Msg
         field detail =
@@ -1194,6 +1241,7 @@ viewEditor tree draft p =
                         []
                    )
             )
+        , viewLinkForm tree linkForm p
         , Html.button
             [ Attr.type_ "button"
             , Attr.class "mt-2 min-h-11 cursor-pointer rounded-lg border border-unknown px-4 font-medium text-unknown"
@@ -1221,6 +1269,148 @@ draftable draft field stored =
         )
     , Events.onInput (TypeInto field)
     ]
+
+
+{-| Ties the person to someone already in the tree: pick how they are
+related, and who.
+-}
+viewLinkForm : Tree -> LinkForm -> Person -> Html Msg
+viewLinkForm tree linkForm p =
+    let
+        relatives : List ( String, String, Relative )
+        relatives =
+            ( "parent", "Parent", Parent )
+                :: ( "spouse", "Spouse", Spouse )
+                :: ( "sibling", "Sibling", Sibling )
+                :: (case Tree.familiesOf p.id tree of
+                        [] ->
+                            [ ( "child", "Child", Child Nothing ) ]
+
+                        families ->
+                            List.map
+                                (\family ->
+                                    ( "child-" ++ family.id
+                                    , case family.partners |> List.filter ((/=) p.id) |> List.filterMap (\id -> Tree.person id tree) of
+                                        [] ->
+                                            "Child"
+
+                                        partners ->
+                                            "Child with " ++ String.join " and " (List.map fullName partners)
+                                    , Child (Just family.id)
+                                    )
+                                )
+                                families
+                   )
+
+        others : List Person
+        others =
+            Dict.values tree.people
+                |> List.filter (\other -> other.id /= p.id)
+                |> List.sortBy (\other -> ( other.surname, other.given, Maybe.withDefault 0 other.born ))
+
+        selectClass : Html.Attribute msg
+        selectClass =
+            Attr.class "min-h-11 min-w-0 rounded-lg border border-rule bg-card px-3 text-ink"
+    in
+    Html.fieldset [ Attr.class "flex flex-col gap-2 rounded-lg border border-rule p-3" ]
+        [ Html.legend [ Attr.class "px-1 text-ink-soft" ] [ Html.text "Link someone already in the tree" ]
+        , Html.label [ Attr.class "flex flex-col gap-1 text-ink-soft" ]
+            [ Html.text "As their"
+            , Html.select
+                [ selectClass
+                , Events.on "change"
+                    (Events.targetValue
+                        |> Decode.andThen
+                            (\value ->
+                                case List.filter (\( key, _, _ ) -> key == value) relatives of
+                                    ( _, _, relative ) :: _ ->
+                                        Decode.succeed (ChooseLinkRelative relative)
+
+                                    [] ->
+                                        Decode.fail "not a relative"
+                            )
+                    )
+                ]
+                (List.map
+                    (\( key, label, relative ) ->
+                        Html.option [ Attr.value key, Attr.selected (relative == linkForm.relative) ] [ Html.text label ]
+                    )
+                    relatives
+                )
+            ]
+        , Html.label [ Attr.class "flex flex-col gap-1 text-ink-soft" ]
+            [ Html.text "Person"
+            , Html.select
+                [ selectClass
+                , Events.on "change"
+                    (Decode.map
+                        (\value ->
+                            ChooseLinkPerson
+                                (if String.isEmpty value then
+                                    Nothing
+
+                                 else
+                                    Just value
+                                )
+                        )
+                        Events.targetValue
+                    )
+                ]
+                (Html.option [ Attr.value "", Attr.selected (linkForm.other == Nothing) ] [ Html.text "Choose someone…" ]
+                    :: List.map
+                        (\other ->
+                            Html.option [ Attr.value other.id, Attr.selected (linkForm.other == Just other.id) ]
+                                [ Html.text (fullName other ++ " (" ++ Chart.lifespan other ++ ")") ]
+                        )
+                        others
+                )
+            ]
+        , Html.div []
+            [ fileButton
+                (case linkForm.other of
+                    Just other ->
+                        [ Events.onClick (Link p.id linkForm.relative other) ]
+
+                    Nothing ->
+                        [ Attr.disabled True ]
+                )
+                "Link"
+            ]
+        , case linkForm.problem of
+            Just problem ->
+                Html.p [ Attr.class "text-unknown", Attr.attribute "role" "alert" ] [ Html.text (linkProblemText problem) ]
+
+            Nothing ->
+                Html.text ""
+        ]
+
+
+linkProblemText : LinkProblem -> String
+linkProblemText problem =
+    case problem of
+        SamePerson ->
+            "Someone cannot be their own relative."
+
+        NotInTree ->
+            "That person is no longer in the tree."
+
+        AlreadyRelated ->
+            "They are already related that way."
+
+        HasTwoParents ->
+            "Both parents are already known."
+
+        HasParents ->
+            "Their parents are already known; link the parents instead."
+
+        NoParentsKnown ->
+            "Neither has known parents. Add a parent first."
+
+        NotTheirFamily ->
+            "That family is not theirs."
+
+        TanglesTheLine ->
+            "That would make someone their own ancestor, or marry them into their own line."
 
 
 sectionHeadingClass : Html.Attribute msg

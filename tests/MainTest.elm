@@ -557,6 +557,47 @@ editing =
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
                     |> Query.findAll [ Selector.tag "path" ]
                     |> Query.count (Expect.equal (5 + 8))
+        , Test.test "the editor links someone already in the tree" <|
+            \() ->
+                Main.view (step (ChooseLinkPerson (Just "johan")) editingRose)
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "fieldset" ]
+                    |> Expect.all
+                        [ Query.find [ Selector.tag "option", Selector.attribute (Attr.value "johan") ] >> Query.has [ Selector.text "Johan Lindqvist (1870 – 1944)" ]
+                        , button "Link" >> Event.simulate Event.click >> Event.expect (Link "rose" Spouse "johan")
+                        ]
+        , Test.test "Link is off until someone is chosen" <|
+            \() ->
+                Main.view editingRose
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "fieldset" ]
+                    |> button "Link"
+                    |> Query.has [ Selector.disabled True ]
+        , Test.test "a link draws a line at once, and is one step to undo" <|
+            \() ->
+                let
+                    linesAfter : Model -> Int
+                    linesAfter model =
+                        model.file |> Maybe.map (.layout >> .connectors >> List.length) |> Maybe.withDefault 0
+
+                    unlinked : Model
+                    unlinked =
+                        step (Unlink "thomas-ellen" "rose") editingRose
+
+                    linked : Model
+                    linked =
+                        step (Link "rose" Sibling "albert") unlinked
+                in
+                [ linesAfter opened, linesAfter unlinked, linesAfter linked ]
+                    |> Expect.equal [ linesAfter opened, linesAfter opened - 1, linesAfter opened ]
+        , Test.test "a link that cannot be made says why" <|
+            \() ->
+                editingRose
+                    |> step (Link "rose" Parent "albert")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "role" "alert") ]
+                    |> Query.has [ Selector.text "Both parents are already known." ]
         , Test.test "changes are unsaved until exported, or undone" <|
             \() ->
                 let
