@@ -70,6 +70,7 @@ type alias OpenFile =
 
     -- Cached: slow to compute for a big tree.
     , tree : Tree
+    , treeWithPhotos : Tree
     , layout : Layout
     , focus : Maybe Focus
     , selected : Maybe PersonId
@@ -489,7 +490,7 @@ updateModel msg model =
             case photo of
                 Just { path, dataUrl } ->
                     ( model
-                        |> mapFile (\file -> { file | media = Media.add path dataUrl file.media, photoProblem = Nothing })
+                        |> mapFile (\file -> withMedia (Media.add path dataUrl file.media) { file | photoProblem = Nothing })
                         |> editPerson person (\p -> { p | photoUrl = Just path })
                     , Cmd.batch [ storeMedia (Encode.object [ ( path, Encode.string dataUrl ) ]), relayoutAfterRepaint ]
                     )
@@ -506,7 +507,7 @@ updateModel msg model =
                 loaded =
                     Decode.decodeValue (Decode.dict Decode.string) files |> Result.withDefault Media.empty
             in
-            ( mapFile (\file -> { file | media = Dict.union loaded file.media }) model, Cmd.none )
+            ( mapFile (\file -> withMedia (Dict.union loaded file.media) file) model, Cmd.none )
 
         SetMarried family typed ->
             ( editAndRecord (\tieBreaker -> Document.updateFamily tieBreaker family (\p -> { p | married = PersonDetail.parseYear typed p.married })) model
@@ -760,6 +761,11 @@ opened name read model =
             ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
 
 
+withMedia : Media -> OpenFile -> OpenFile
+withMedia media file =
+    { file | media = media, treeWithPhotos = Media.withPhotos media file.tree }
+
+
 openFile : String -> ( Document, Media ) -> OpenFile
 openFile name ( document, media ) =
     let
@@ -772,6 +778,7 @@ openFile name ( document, media ) =
     , media = media
     , history = History.empty
     , tree = tree
+    , treeWithPhotos = Media.withPhotos media tree
     , layout = layoutOf tree Nothing
     , focus = Nothing
     , selected = Nothing
@@ -1074,7 +1081,7 @@ updateDocumentAndHistory change model =
                             Document.toTree document
                     in
                     forgetWhoIsGone
-                        { file | document = document, history = history, tree = tree, unsaved = tree /= file.savedTree, draft = Nothing }
+                        { file | document = document, history = history, tree = tree, treeWithPhotos = Media.withPhotos file.media tree, unsaved = tree /= file.savedTree, draft = Nothing }
 
                 Nothing ->
                     file
@@ -1357,7 +1364,7 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, media, photoProblem, history, layout, focus, selected, editing, draft, linkForm, camera, settledZoom, moving, sheetPull } =
+viewTree { treeWithPhotos, photoProblem, history, layout, focus, selected, editing, draft, linkForm, camera, settledZoom, moving, sheetPull } =
     Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
         [ Html.div [ Attr.class "relative flex max-h-full min-h-0 min-w-0 flex-[999_1_560px]" ]
             [ Html.section
@@ -1370,8 +1377,7 @@ viewTree { tree, media, photoProblem, history, layout, focus, selected, editing,
                     ++ panOrPinchOnPointers
                 )
                 [ Chart.view
-                    { tree = tree
-                    , media = media
+                    { tree = treeWithPhotos
                     , layout = layout
                     , selected = selected
                     , onSelect = Select
@@ -1380,7 +1386,7 @@ viewTree { tree, media, photoProblem, history, layout, focus, selected, editing,
                     , moving = moving
                     }
                 ]
-            , if Dict.isEmpty tree.people then
+            , if Dict.isEmpty treeWithPhotos.people then
                 Html.div [ Attr.class "absolute inset-0 flex items-center justify-center" ]
                     [ placeholderCard AddPerson "Add the first person" ]
 
@@ -1388,17 +1394,17 @@ viewTree { tree, media, photoProblem, history, layout, focus, selected, editing,
                 Html.text ""
             , viewToolbar { coveredOnPhone = selected /= Nothing } history camera.zoom
             , focus
-                |> Maybe.andThen (\{ on, lineage } -> Tree.person on tree |> Maybe.map (viewFocus lineage))
+                |> Maybe.andThen (\{ on, lineage } -> Tree.person on treeWithPhotos |> Maybe.map (viewFocus lineage))
                 |> Maybe.withDefault (Html.text "")
             ]
         , selected
-            |> Maybe.andThen (\id -> Tree.person id tree)
+            |> Maybe.andThen (\id -> Tree.person id treeWithPhotos)
             |> Maybe.map
                 (if editing then
-                    viewEditor tree media photoProblem draft linkForm
+                    viewEditor treeWithPhotos photoProblem draft linkForm
 
                  else
-                    viewPanel tree media focus
+                    viewPanel treeWithPhotos focus
                 )
             |> Maybe.map (panel editing sheetPull)
             |> Maybe.withDefault (Html.text "")
@@ -1484,8 +1490,8 @@ generationsSurnamesAndSpan { tree, layout } =
         String.fromInt generations ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
 
 
-viewPanel : Tree -> Media -> Maybe Focus -> Person -> List (Html Msg)
-viewPanel tree media focus p =
+viewPanel : Tree -> Maybe Focus -> Person -> List (Html Msg)
+viewPanel tree focus p =
     let
         focusButton : Lineage -> String -> Html Msg
         focusButton lineage label =
@@ -1514,7 +1520,7 @@ viewPanel tree media focus p =
     [ Html.div [ Attr.class "flex items-center gap-4" ]
         ((case p.photoUrl of
             Just url ->
-                [ Html.img [ Attr.class "photo photo--large", Attr.src (Media.photoSource media url), Attr.alt "" ] [] ]
+                [ Html.img [ Attr.class "photo photo--large", Attr.src url, Attr.alt "" ] [] ]
 
             Nothing ->
                 []
@@ -1631,8 +1637,8 @@ fullName p =
 {-| Each field changes the tree when it is left, so that one field is one
 step to undo.
 -}
-viewEditor : Tree -> Media -> Maybe String -> Maybe Draft -> LinkForm -> Person -> List (Html Msg)
-viewEditor tree media photoProblem draft linkForm p =
+viewEditor : Tree -> Maybe String -> Maybe Draft -> LinkForm -> Person -> List (Html Msg)
+viewEditor tree photoProblem draft linkForm p =
     let
         field : Detail -> Html Msg
         field detail =
@@ -1688,7 +1694,7 @@ viewEditor tree media photoProblem draft linkForm p =
       else
         twoColumns [ field DeathYear, field DeathPlace ]
     , twoColumns [ field Occupation, field Sources ]
-    , viewPhotoEditor media photoProblem p
+    , viewPhotoEditor photoProblem p
     , field Story
     , Html.h3 [ sectionHeadingClass ] [ Html.text "Family" ]
     , case birthFamily of
@@ -1723,14 +1729,14 @@ viewEditor tree media photoProblem draft linkForm p =
     ]
 
 
-viewPhotoEditor : Media -> Maybe String -> Person -> Html Msg
-viewPhotoEditor media photoProblem p =
+viewPhotoEditor : Maybe String -> Person -> Html Msg
+viewPhotoEditor photoProblem p =
     Html.div [ Attr.class "flex flex-col gap-1 text-ink-soft", Attr.attribute "role" "group", Attr.attribute "aria-label" "Photo" ]
         [ Html.text "Photo"
         , Html.div [ Attr.class "flex flex-wrap items-center gap-3" ]
             (case p.photoUrl of
                 Just url ->
-                    [ Html.img [ Attr.class "photo", Attr.src (Media.photoSource media url), Attr.alt ("Photo of " ++ fullName p) ] []
+                    [ Html.img [ Attr.class "photo", Attr.src url, Attr.alt ("Photo of " ++ fullName p) ] []
                     , fileButton [ Events.onClick (ChoosePhoto p.id) ] "Replace…"
                     , fileButton [ Events.onClick (RemovePhoto p.id) ] "Remove"
                     ]

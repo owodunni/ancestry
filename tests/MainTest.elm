@@ -641,6 +641,13 @@ editing =
                     |> reload
                     |> step (MediaLoaded (Encode.object [ ( "media/johan.gif", Encode.string onePixelGif ) ]))
                     |> cardPhotoIs onePixelGif
+        , Test.test "after a reload that lost the photos, choosing the same photo again shows it" <|
+            \() ->
+                editingJohan
+                    |> step (PhotoResized (resized "johan"))
+                    |> reload
+                    |> step (PhotoResized (resized "johan"))
+                    |> cardPhotoIs onePixelGif
         , Test.test "an .ancestry file opens with its photos" <|
             \() ->
                 Main.init

@@ -1,11 +1,9 @@
 module ChartTest exposing (suite)
 
 import Chart exposing (ZoomDetail(..))
-import Document
 import Expect
 import Html.Attributes as Attr
 import Layout
-import Media
 import Sample
 import Test exposing (Test)
 import Test.Html.Query as Query
@@ -68,13 +66,6 @@ suite =
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.class "band-label" ]
                     |> Query.count (Expect.equal 0)
-        , Test.test "a photo kept with the tree is shown from its file" <|
-            \() ->
-                Chart.view { config | tree = Document.toTree (Sample.setPhoto "johan" "media/johan.jpg" Sample.document), media = Media.add "media/johan.jpg" "data:image/jpeg;base64,AA==" Media.empty }
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.class "card", Selector.containing [ Selector.text "Johan " ] ]
-                    |> Query.find [ Selector.tag "img" ]
-                    |> Query.has [ Selector.attribute (Attr.src "data:image/jpeg;base64,AA==") ]
         , Test.test "cards are coloured by the family they were born into" <|
             \() ->
                 Chart.view (atZoom 1)
@@ -92,7 +83,6 @@ config =
 atZoom : Float -> Chart.Config PersonId
 atZoom zoom =
     { tree = Sample.tree
-    , media = Media.empty
     , layout = Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
     , selected = Nothing
     , onSelect = identity

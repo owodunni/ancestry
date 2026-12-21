@@ -13,7 +13,6 @@ import Html.Events as Events
 import Html.Lazy
 import Knowledge exposing (Level(..))
 import Layout exposing (Box, Connector, GenerationBand, Layout, Segment, Size)
-import Media exposing (Media)
 import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
@@ -26,7 +25,6 @@ import Tree exposing (Death(..), Person, PersonId, Tree)
 
 type alias Config msg =
     { tree : Tree
-    , media : Media
     , layout : Layout
     , selected : Maybe PersonId
     , onSelect : PersonId -> msg
@@ -96,12 +94,12 @@ view config =
                 )
             ]
             -- Lazy so that panning and zooming leave the cards alone.
-            [ Html.Lazy.lazy5 viewDrawing config.onSelect config.media config.tree config.layout config.selected ]
+            [ Html.Lazy.lazy4 viewDrawing config.onSelect config.tree config.layout config.selected ]
         ]
 
 
-viewDrawing : (PersonId -> msg) -> Media -> Tree -> Layout -> Maybe PersonId -> Html msg
-viewDrawing onSelect media tree layout selected =
+viewDrawing : (PersonId -> msg) -> Tree -> Layout -> Maybe PersonId -> Html msg
+viewDrawing onSelect tree layout selected =
     let
         styles : Dict String ( String, String )
         styles =
@@ -128,7 +126,7 @@ viewDrawing onSelect media tree layout selected =
                     |> List.filterMap
                         (\p ->
                             Dict.get p.id layout.boxes
-                                |> Maybe.map (viewCard onSelect media tree selected (isFaded p.id) styles p)
+                                |> Maybe.map (viewCard onSelect tree selected (isFaded p.id) styles p)
                         )
                )
         )
@@ -211,8 +209,8 @@ viewConnectors isFaded layout =
         )
 
 
-viewCard : (PersonId -> msg) -> Media -> Tree -> Maybe PersonId -> Bool -> Dict String ( String, String ) -> Person -> Box -> Html msg
-viewCard onSelect media tree selectedId faded surnameStyles p box =
+viewCard : (PersonId -> msg) -> Tree -> Maybe PersonId -> Bool -> Dict String ( String, String ) -> Person -> Box -> Html msg
+viewCard onSelect tree selectedId faded surnameStyles p box =
     let
         shown : CardContent
         shown =
@@ -269,7 +267,7 @@ viewCard onSelect media tree selectedId faded surnameStyles p box =
         ]
         ((case shown.photoUrl of
             Just url ->
-                [ Html.img [ Attr.class "photo card-detail", Attr.src (Media.photoSource media url), Attr.alt "" ] [] ]
+                [ Html.img [ Attr.class "photo card-detail", Attr.src url, Attr.alt "" ] [] ]
 
             Nothing ->
                 []
