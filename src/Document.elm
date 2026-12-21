@@ -16,6 +16,7 @@ module Document exposing
     , empty
     , fromTree
     , imported
+    , isParent
     , isRelated
     , link
     , randomIds
@@ -179,8 +180,11 @@ revised tieBreaker change element =
 
 type Relative
     = Parent
+    | ParentOfOnlyThem
     | Spouse
     | Sibling
+      -- Through this parent of theirs.
+    | HalfSibling PersonId
       -- Nothing starts a family with the person as its only parent.
     | Child (Maybe FamilyId)
 
@@ -225,7 +229,7 @@ addRelative ids tieBreaker relative id document =
             let
                 presumedDeath : Death
                 presumedDeath =
-                    if anchor.death == Living && relative /= Parent then
+                    if anchor.death == Living && not (isParent relative) then
                         Living
 
                     else
@@ -280,6 +284,7 @@ type LinkProblem
     | HasParents
     | NoParentsKnown
     | NotTheirFamily
+    | NotTheirParent
     | TanglesTheLine
 
 
@@ -287,6 +292,11 @@ type LinkProblem
 joins a family the person heads alone, or one the spouse does. Either falls
 back to a family of their own if joining would tangle the line, say by
 making someone the parent of their own spouse.
+
+A parent of only them, not of the siblings they share a known parent with,
+moves them out to a family of that parent and the new one: the siblings
+become half siblings.
+
 -}
 link : TieBreaker -> FamilyId -> Relative -> PersonId -> PersonId -> Document -> Result LinkProblem Document
 link tieBreaker newFamily relative id other document =
@@ -334,9 +344,26 @@ link tieBreaker newFamily relative id other document =
                         document.children
             }
 
+        withoutChild : PersonId -> FamilyId -> Document -> Document
+        withoutChild child family base =
+            { base | children = Dict.update ( family, child ) (Maybe.map (deletedBy tieBreaker)) base.children }
+
+        familyOf : List PersonId -> Maybe Family
+        familyOf partners =
+            List.filter (\family -> List.sort family.partners == List.sort partners) tree.families |> List.head
+
+        childOf : List PersonId -> PersonId -> Document
+        childOf parents child =
+            case familyOf parents of
+                Just family ->
+                    addChild child family.id
+
+                Nothing ->
+                    startFamily parents [ child ]
+
         headedAlone : PersonId -> Maybe Family
         headedAlone partner =
-            Tree.familiesOf partner tree |> List.filter (\family -> family.partners == [ partner ]) |> List.head
+            familyOf [ partner ]
 
         before : Tree.Tangles
         before =
@@ -396,6 +423,22 @@ link tieBreaker newFamily relative id other document =
                             ( Nothing, _ ) ->
                                 Ok [ startFamily [ other ] [ id ] ]
 
+                    ParentOfOnlyThem ->
+                        case Tree.birthFamily id tree of
+                            Just family ->
+                                case ( family.partners, family.children ) of
+                                    ( [ knownParent ], _ :: _ :: _ ) ->
+                                        Ok [ childOf [ knownParent, other ] id |> withoutChild id family.id ]
+
+                                    ( [ _ ], _ ) ->
+                                        Ok [ addPartner other family.id ]
+
+                                    _ ->
+                                        Err HasTwoParents
+
+                            Nothing ->
+                                Ok [ startFamily [ other ] [ id ] ]
+
                     Sibling ->
                         case ( Tree.birthFamily id tree, Tree.birthFamily other tree ) of
                             ( Just family, Nothing ) ->
@@ -409,6 +452,16 @@ link tieBreaker newFamily relative id other document =
 
                             ( Nothing, Nothing ) ->
                                 Err NoParentsKnown
+
+                    HalfSibling parent ->
+                        if not (List.member parent (Tree.parentsOf id tree)) then
+                            Err NotTheirParent
+
+                        else if Tree.birthFamily other tree /= Nothing then
+                            Err HasParents
+
+                        else
+                            Ok [ childOf [ parent ] other ]
 
                     Child family ->
                         if Tree.birthFamily other tree /= Nothing then
@@ -424,7 +477,7 @@ link tieBreaker newFamily relative id other document =
                                         Err NotTheirFamily
 
                                 Nothing ->
-                                    Ok [ startFamily [ id ] [ other ] ]
+                                    Ok [ childOf [ id ] other ]
         in
         Result.andThen firstUntangled candidatesBestFirst
 
@@ -440,14 +493,25 @@ isRelated relative id other tree =
         Parent ->
             together .children .partners
 
+        ParentOfOnlyThem ->
+            together .children .partners
+
         Spouse ->
             together .partners .partners
 
         Sibling ->
             together .children .children
 
+        HalfSibling parent ->
+            List.all (\child -> List.member parent (Tree.parentsOf child tree)) [ id, other ]
+
         Child _ ->
             together .partners .children
+
+
+isParent : Relative -> Bool
+isParent relative =
+    List.member relative [ Parent, ParentOfOnlyThem ]
 
 
 deletePerson : TieBreaker -> PersonId -> Document -> Document

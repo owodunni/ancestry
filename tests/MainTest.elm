@@ -665,14 +665,31 @@ editing =
                     |> Event.expect (SetMarried "albert-ingrid" "1923")
         , Test.test "the panel adds relatives" <|
             \() ->
-                Main.view editingRose
-                    |> Query.fromHtml
-                    |> Query.find [ attribute "aria-label" "Add a relative" ]
+                addRelativeGroup editingRose
                     |> Expect.all
                         [ button "Spouse" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" Spouse)
                         , button "Child" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (Child Nothing))
                         , button "Parent" >> Query.has [ Selector.disabled True ]
+                        , button "Half sibling through Thomas Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSibling "thomas"))
+                        , button "Half sibling through Ellen Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSibling "ellen"))
                         ]
+        , Test.test "with one parent known and siblings, the panel adds a parent of them only" <|
+            \() ->
+                editingRose
+                    |> step (Unlink "thomas-ellen" "ellen")
+                    |> addRelativeGroup
+                    |> button "Parent of Rose Hartley only"
+                    |> Event.simulate Event.click
+                    |> Event.expect (AddRelative "rose" ParentOfOnlyThem)
+        , Test.test "someone married can still have a child with someone unknown" <|
+            \() ->
+                opened
+                    |> step (Select "thomas")
+                    |> step (Edit True)
+                    |> addRelativeGroup
+                    |> button "Child with someone unknown"
+                    |> Event.simulate Event.click
+                    |> Event.expect (AddRelative "thomas" (Child Nothing))
         , Test.test "an added relative gets a card at once and opens for editing" <|
             \() ->
                 let
@@ -941,3 +958,8 @@ card given =
 changeTo : String -> ( String, Encode.Value )
 changeTo value =
     Event.custom "change" (Encode.object [ ( "target", Encode.object [ ( "value", Encode.string value ) ] ) ])
+
+
+addRelativeGroup : Model -> Query.Single Msg
+addRelativeGroup =
+    Main.view >> Query.fromHtml >> Query.find [ attribute "aria-label" "Add a relative" ]

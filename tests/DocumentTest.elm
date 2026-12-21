@@ -174,7 +174,7 @@ threeCopiesEditedApart =
 addingAndRemoving : Test
 addingAndRemoving =
     Test.describe "adding and removing"
-        [ Test.fuzz someoneAndNewRelative "a new relative is related as asked, and the tree stays well formed" <|
+        [ Test.fuzz Fuzzers.someoneAndWayToRelate "a new relative is related as asked, and the tree stays well formed" <|
             \( ( tree, id ), asked ) ->
                 case Document.addRelative fixedIds 7 asked id (Document.fromTree tree) |> Result.map Document.toTree of
                     Ok added ->
@@ -189,12 +189,11 @@ addingAndRemoving =
                     Err problem ->
                         ( problem, Tree.birthFamily id tree |> Maybe.map (.partners >> List.length) )
                             |> Expect.equal
-                                (case asked of
-                                    Parent ->
-                                        ( HasTwoParents, Just 2 )
+                                (if Document.isParent asked then
+                                    ( HasTwoParents, Just 2 )
 
-                                    _ ->
-                                        ( NoParentsKnown, Nothing )
+                                 else
+                                    ( NoParentsKnown, Nothing )
                                 )
         , Test.fuzz Fuzzers.tree "someone added on their own joins no family, and changes nothing else" <|
             \tree ->
@@ -224,6 +223,45 @@ addingAndRemoving =
                 Document.addRelative fixedIds 7 (Child (Just "thomas-ellen")) "thomas" Sample.document
                     |> Result.map (Document.toTree >> .families >> List.filter (\family -> family.id == "thomas-ellen") >> List.map .children)
                     |> Expect.equal (Ok [ [ "william", "albert", "rose", fixedIds.person ] ])
+        , Test.test "a parent of only them leaves their siblings with the parent they shared, as half siblings" <|
+            \() ->
+                Sample.document
+                    |> Document.unlink 7 "thomas-ellen" "ellen"
+                    |> Document.addRelative fixedIds 8 ParentOfOnlyThem "rose"
+                    |> Result.map (Document.toTree >> Tree.familiesOf "thomas" >> List.map (\family -> ( family.partners, family.children )))
+                    |> Expect.equal (Ok [ ( [ "thomas", fixedIds.person ], [ "rose" ] ), ( [ "thomas" ], [ "william", "albert" ] ) ])
+        , Test.test "a parent of only them who is already their parent's spouse takes them into that marriage" <|
+            \() ->
+                let
+                    halfSiblings : Tree
+                    halfSiblings =
+                        { sampleTree
+                            | families =
+                                [ { id = "alone", partners = [ "thomas" ], married = Nothing, children = [ "william", "rose" ] }
+                                , { id = "thomas-ellen", partners = [ "thomas", "ellen" ], married = Nothing, children = [ "albert" ] }
+                                ]
+                        }
+                in
+                linkIn halfSiblings ParentOfOnlyThem "rose" "ellen"
+                    |> Result.map (Tree.familiesOf "thomas" >> List.map (\family -> ( family.id, family.children )))
+                    |> Expect.equal (Ok [ ( "alone", [ "william" ] ), ( "thomas-ellen", [ "albert", "rose" ] ) ])
+        , Test.test "half siblings through one parent share that parent only, and join each other" <|
+            \() ->
+                Sample.document
+                    |> Document.addRelative fixedIds 7 (HalfSibling "thomas") "rose"
+                    |> Result.andThen (Document.addRelative { person = "second", family = "unused" } 8 (HalfSibling "thomas") "william")
+                    |> Result.map (Document.toTree >> Tree.familiesOf "thomas" >> List.map (\family -> ( family.partners, family.children )))
+                    |> Expect.equal (Ok [ ( [ "thomas" ], [ fixedIds.person, "second" ] ), ( [ "thomas", "ellen" ], [ "william", "albert", "rose" ] ) ])
+        , Test.test "a half sibling is only through one of their own parents" <|
+            \() ->
+                Document.addRelative fixedIds 7 (HalfSibling "johan") "rose" Sample.document
+                    |> Result.map (always ())
+                    |> Expect.equal (Err NotTheirParent)
+        , Test.test "a child with someone unknown, for someone married, joins no marriage" <|
+            \() ->
+                Document.addRelative fixedIds 7 (Child Nothing) "thomas" Sample.document
+                    |> Result.map (Document.toTree >> Tree.birthFamily fixedIds.person >> Maybe.map .partners)
+                    |> Expect.equal (Ok (Just [ "thomas" ]))
         , Test.test "a spouse for someone raising children alone joins that family" <|
             \() ->
                 Sample.document
@@ -340,16 +378,6 @@ fixedIds =
     { person = "new-person", family = "new-family" }
 
 
-someoneAndNewRelative : Fuzzer ( ( Tree, PersonId ), Relative )
-someoneAndNewRelative =
-    Fuzzers.treeWithSomeone
-        |> Fuzz.andThen
-            (\( tree, id ) ->
-                Fuzz.oneOfValues (Fuzzers.waysToRelate (Tree.familiesOf id tree))
-                    |> Fuzz.map (Tuple.pair ( tree, id ))
-            )
-
-
 familyJoinsSomeone : Family -> Bool
 familyJoinsSomeone family =
     not (List.isEmpty family.partners) && List.length family.partners + List.length family.children >= 2
@@ -358,7 +386,7 @@ familyJoinsSomeone family =
 linking : Test
 linking =
     Test.describe "linking two people already in the tree"
-        [ Test.fuzz twoAndHow "a link relates them as asked, keeps the tree well formed, and changes one family only" <|
+        [ Test.fuzz twoAndHow "a link relates them as asked, keeps the tree well formed, and changes one family only, or two when moving a child" <|
             \{ tree, id, other, relative } ->
                 case linkIn tree relative id other of
                     Ok linked ->
@@ -369,11 +397,11 @@ linking =
                             , \after ->
                                 List.filter (\family -> not (List.member family (sortedFamilies tree).families)) after.families
                                     |> List.length
-                                    |> Expect.equal 1
+                                    |> Expect.all [ Expect.atLeast 1, Expect.atMost (familiesALinkMayChange relative) ]
                             , \after ->
                                 List.filter (\family -> not (List.member family after.families)) (sortedFamilies tree).families
                                     |> List.length
-                                    |> Expect.atMost 1
+                                    |> Expect.atMost (familiesALinkMayChange relative)
                             ]
                             linked
 
@@ -518,6 +546,17 @@ linking =
         ]
 
 
+{-| A parent of only them takes them out of one family and into another.
+-}
+familiesALinkMayChange : Relative -> Int
+familiesALinkMayChange relative =
+    if relative == ParentOfOnlyThem then
+        2
+
+    else
+        1
+
+
 linkIn : Tree -> Relative -> PersonId -> PersonId -> Result LinkProblem Tree
 linkIn tree relative id other =
     Document.link 7 "linked" relative id other (Document.fromTree tree)
@@ -534,13 +573,7 @@ type alias TwoAndHow =
 
 twoAndHow : Fuzzer TwoAndHow
 twoAndHow =
-    Fuzzers.treeWithTwo
-        |> Fuzz.andThen
-            (\( tree, id, other ) ->
-                Fuzz.oneOfValues
-                    (Fuzzers.waysToRelate (Tree.familiesOf id tree))
-                    |> Fuzz.map (TwoAndHow tree id other)
-            )
+    Fuzzers.twoAndWayToRelate |> Fuzz.map (\( ( tree, id, other ), relative ) -> TwoAndHow tree id other relative)
 
 
 editedSteps : Tree -> List Fuzzers.FamilyEdit -> List Document

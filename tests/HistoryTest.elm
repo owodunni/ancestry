@@ -91,7 +91,7 @@ suite =
                     |> stepWith (History.undo 5)
                     |> Maybe.map (Tuple.first >> Document.toTree >> .families >> List.filter (\family -> family.id == "grace-david") >> List.map .children)
                     |> Expect.equal (Just [ [ "lily" ] ])
-        , Test.fuzz (Fuzz.pair Fuzzers.treeWithSomeone (Fuzz.oneOfValues (Fuzzers.waysToRelate []))) "undoing an added relative or a deletion gives back the tree as it was" <|
+        , Test.fuzz Fuzzers.someoneAndWayToRelate "undoing an added relative or a deletion gives back the tree as it was" <|
             \( ( tree, id ), relative ) ->
                 let
                     original : Document
@@ -108,7 +108,7 @@ suite =
                     |> List.filterMap (\change -> recordChange change ( original, History.empty ) |> stepWith (History.undo 8) |> Maybe.map (Tuple.first >> Document.toTree))
                     |> List.all ((==) (Document.toTree original))
                     |> Expect.equal True
-        , Test.fuzz (Fuzz.pair Fuzzers.treeWithTwo (Fuzz.oneOfValues (Fuzzers.waysToRelate []))) "undoing a link unties them again" <|
+        , Test.fuzz Fuzzers.twoAndWayToRelate "undoing a link unties them again" <|
             \( ( tree, id, other ), relative ) ->
                 let
                     original : Document

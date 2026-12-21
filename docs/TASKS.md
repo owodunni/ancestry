@@ -156,6 +156,10 @@ for merging copies of a file, and later for editing together.
       marry them into their own line (`Tree.wellFormed`).
 - [x] Find the person to link by typing their name: suggestions as you
       type, chosen by click or the arrow keys and Enter (`src/NameSearch.elm`).
+- [x] Half siblings: add or link a parent of only one child, moving them
+      out of the family they share with their siblings; a half sibling
+      through either parent; and a child with someone unknown for someone
+      already married.
 - [x] Delete people and relationships: a deleted person, or one unlinked
       from a family, takes with them any family left joining nobody.
 - [x] Undo and redo as a log of element changes: undo writes the earlier

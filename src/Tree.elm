@@ -13,6 +13,7 @@ module Tree exposing
     , familiesOf
     , focus
     , joinsSomeone
+    , parentsOf
     , person
     , surnames
     , tangles
@@ -105,6 +106,11 @@ birthFamily : PersonId -> Tree -> Maybe Family
 birthFamily id tree =
     List.filter (\family -> List.member id family.children) tree.families
         |> List.head
+
+
+parentsOf : PersonId -> Tree -> List PersonId
+parentsOf id tree =
+    birthFamily id tree |> Maybe.map .partners |> Maybe.withDefault []
 
 
 {-| A family needs a partner, and someone to join them to.

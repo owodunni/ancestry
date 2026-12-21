@@ -1004,6 +1004,9 @@ forgetWhoIsGone file =
                         Child (Just family) ->
                             not (List.any (\f -> f.id == family) file.tree.families)
 
+                        HalfSibling parent ->
+                            not (stillThere parent)
+
                         _ ->
                             False
                    )
@@ -1605,14 +1608,10 @@ viewEditor tree draft linkForm p =
     , Html.div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "role" "group", Attr.attribute "aria-label" "Add a relative" ]
         (Html.span [ Attr.class "text-ink-soft" ] [ Html.text "Add" ]
             :: fileButton [ Events.onClick (AddRelative p.id Parent), Attr.disabled (not canAddParent) ] "Parent"
-            :: fileButton [ Events.onClick (AddRelative p.id Spouse) ] "Spouse"
+            :: addRelativeButtons p (parentOfOnlyThem tree p)
+            ++ fileButton [ Events.onClick (AddRelative p.id Spouse) ] "Spouse"
             :: fileButton [ Events.onClick (AddRelative p.id Sibling), Attr.disabled (birthFamily == Nothing) ] "Sibling"
-            :: (if List.isEmpty families then
-                    [ fileButton [ Events.onClick (AddRelative p.id (Child Nothing)) ] "Child" ]
-
-                else
-                    []
-               )
+            :: addRelativeButtons p (halfSiblingRelatives tree p ++ childWithNobodyElseKnown tree p)
         )
 
     -- Lazy: sorting everyone for the list is slow in a big tree, and typing redraws.
@@ -1650,22 +1649,19 @@ viewLinkForm tree linkForm p =
         relatives : List ( String, String, Relative )
         relatives =
             ( "parent", "Parent", Parent )
-                :: ( "spouse", "Spouse", Spouse )
+                :: parentOfOnlyThem tree p
+                ++ ( "spouse", "Spouse", Spouse )
                 :: ( "sibling", "Sibling", Sibling )
-                :: (case Tree.familiesOf p.id tree of
-                        [] ->
-                            [ ( "child", "Child", Child Nothing ) ]
-
-                        families ->
-                            List.map
-                                (\family ->
-                                    ( "child-" ++ family.id
-                                    , "Child" ++ withPartners (otherPartners tree p family)
-                                    , Child (Just family.id)
-                                    )
-                                )
-                                families
-                   )
+                :: halfSiblingRelatives tree p
+                ++ List.map
+                    (\family ->
+                        ( "child-" ++ family.id
+                        , "Child" ++ withPartners (otherPartners tree p family)
+                        , Child (Just family.id)
+                        )
+                    )
+                    (Tree.familiesOf p.id tree)
+                ++ childWithNobodyElseKnown tree p
     in
     Html.fieldset [ boxClass ]
         [ Html.legend [ Attr.class "px-1 text-ink-soft" ] [ Html.text "Link someone already in the tree" ]
@@ -1820,6 +1816,55 @@ boolAttribute bool =
         "false"
 
 
+{-| Siblings sharing their one known parent need not share the other.
+-}
+parentOfOnlyThem : Tree -> Person -> List ( String, String, Relative )
+parentOfOnlyThem tree p =
+    case Tree.birthFamily p.id tree |> Maybe.map (\family -> ( family.partners, family.children )) of
+        Just ( [ _ ], _ :: _ :: _ ) ->
+            [ ( "parent-of-only-them", "Parent of " ++ fullName p ++ " only", ParentOfOnlyThem ) ]
+
+        _ ->
+            []
+
+
+{-| With one parent known, any sibling may be a half sibling already, so
+half siblings are told apart only once both parents are known.
+-}
+halfSiblingRelatives : Tree -> Person -> List ( String, String, Relative )
+halfSiblingRelatives tree p =
+    case peopleIn tree (Tree.parentsOf p.id tree) of
+        (_ :: _ :: _) as parents ->
+            List.map (\parent -> ( "half-sibling-" ++ parent.id, "Half sibling through " ++ fullName parent, HalfSibling parent.id )) parents
+
+        _ ->
+            []
+
+
+childWithNobodyElseKnown : Tree -> Person -> List ( String, String, Relative )
+childWithNobodyElseKnown tree p =
+    case Tree.familiesOf p.id tree of
+        [] ->
+            [ ( "child", "Child", Child Nothing ) ]
+
+        families ->
+            let
+                headsAFamilyAlone : Bool
+                headsAFamilyAlone =
+                    List.any (\family -> family.partners == [ p.id ]) families
+            in
+            if headsAFamilyAlone then
+                []
+
+            else
+                [ ( "child", "Child with someone unknown", Child Nothing ) ]
+
+
+addRelativeButtons : Person -> List ( String, String, Relative ) -> List (Html Msg)
+addRelativeButtons p =
+    List.map (\( _, label, relative ) -> fileButton [ Events.onClick (AddRelative p.id relative) ] label)
+
+
 linkProblemText : LinkProblem -> String
 linkProblemText problem =
     case problem of
@@ -1843,6 +1888,9 @@ linkProblemText problem =
 
         NotTheirFamily ->
             "That family is not theirs."
+
+        NotTheirParent ->
+            "That is not one of their parents."
 
         TanglesTheLine ->
             "That would make someone their own ancestor, or marry them into their own line."
