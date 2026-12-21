@@ -269,7 +269,7 @@ viewCard onSelect media tree selectedId faded surnameStyles p box =
         ]
         ((case shown.photoUrl of
             Just url ->
-                [ Html.img [ Attr.class "photo card-detail", Attr.src (Media.resolve media url), Attr.alt "" ] [] ]
+                [ Html.img [ Attr.class "photo card-detail", Attr.src (Media.photoSource media url), Attr.alt "" ] [] ]
 
             Nothing ->
                 []

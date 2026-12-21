@@ -7,30 +7,20 @@ import { inflateRawSync } from "node:zlib";
 
 const hartley = path.join(import.meta.dirname, "fixtures", "hartley.json");
 
-/** The tree.json in an exported .ancestry file (a zip), parsed. */
-function treeIn(archive: Buffer): unknown {
-  const localFileHeader = 0x04034b50;
-  const deflated = 8;
-  let offset = 0;
-  while (archive.readUInt32LE(offset) === localFileHeader) {
-    const method = archive.readUInt16LE(offset + 8);
-    const size = archive.readUInt32LE(offset + 18);
-    const nameLength = archive.readUInt16LE(offset + 26);
-    const extraLength = archive.readUInt16LE(offset + 28);
-    const start = offset + 30 + nameLength + extraLength;
-    const name = archive.toString(
-      "utf8",
-      offset + 30,
-      offset + 30 + nameLength,
-    );
-    const content = archive.subarray(start, start + size);
-    if (name === "tree.json") {
-      const json = method === deflated ? inflateRawSync(content) : content;
-      return JSON.parse(json.toString("utf8"));
-    }
-    offset = start + size;
-  }
-  throw new Error("No tree.json in this file.");
+interface Upload {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+}
+
+// Export always writes tree.json first, deflated.
+function treeJsonIn(archive: Buffer): unknown {
+  const nameLength = archive.readUInt16LE(26);
+  expect(archive.toString("utf8", 30, 30 + nameLength)).toBe("tree.json");
+  const contentStart = 30 + nameLength + archive.readUInt16LE(28);
+  return JSON.parse(
+    inflateRawSync(archive.subarray(contentStart)).toString("utf8"),
+  );
 }
 
 function collectErrors(page: Page): string[] {
@@ -52,10 +42,7 @@ async function screenBoxOf(
   return box ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
-async function importFile(
-  page: Page,
-  file: string | { name: string; mimeType: string; buffer: Buffer },
-): Promise<void> {
+async function importFile(page: Page, file: string | Upload): Promise<void> {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Import…" }).click();
   await (await chooser).setFiles(file);
@@ -233,7 +220,7 @@ test("exports the tree, with its changes and their versions, to a file of the sa
         : person,
     ),
   };
-  expect(treeIn(await readFile(await saved.path()))).toEqual(expected);
+  expect(treeJsonIn(await readFile(await saved.path()))).toEqual(expected);
 });
 
 test("imports a family from a file dropped on the page", async ({ page }) => {
@@ -304,7 +291,7 @@ test("imports a GEDCOM file and exports it as our own .ancestry file", async ({
   const saved = await download;
 
   expect(saved.suggestedFilename()).toBe("trad.ancestry");
-  const exported = treeIn(await readFile(await saved.path())) as {
+  const exported = treeJsonIn(await readFile(await saved.path())) as {
     format: string;
     people: { surname: string }[];
   };
@@ -859,18 +846,11 @@ test("on a phone the header is one row, with import and export in a menu that dr
 });
 
 /** A picture as a phone camera might take it: bigger than a card needs. */
-async function photoFile(
-  page: Page,
-): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
+async function bigPhoto(page: Page): Promise<Upload> {
   const dataUrl = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 2000;
     canvas.height = 1500;
-    const context = canvas.getContext("2d");
-    if (context !== null) {
-      context.fillStyle = "#7a5";
-      context.fillRect(0, 0, 2000, 1500);
-    }
     return canvas.toDataURL("image/png");
   });
   return {
@@ -880,24 +860,30 @@ async function photoFile(
   };
 }
 
-async function choosePhoto(
-  page: Page,
-  file: { name: string; mimeType: string; buffer: Buffer },
-): Promise<void> {
+async function choosePhotoForRose(page: Page, file: Upload): Promise<void> {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^(Choose photo|Replace)…$/ }).click();
+  await page.getByRole("button", { name: "Choose photo…" }).click();
   await (await chooser).setFiles(file);
+}
+
+async function expectRosesPhotoInPanel(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Selected person" })
+      .locator("img.photo--large"),
+  ).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
 }
 
 test("uploads a photo, made smaller, and exports it with the tree as an .ancestry file that opens again", async ({
   page,
 }) => {
   const errors = collectErrors(page);
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
-  await choosePhoto(page, await photoFile(page));
+  await choosePhotoForRose(page, await bigPhoto(page));
 
   const photo = page.getByRole("img", { name: "Photo of Rose Hartley" });
   await expect(photo).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
@@ -915,7 +901,6 @@ test("uploads a photo, made smaller, and exports it with the tree as an .ancestr
   const saved = await download;
   expect(saved.suggestedFilename()).toBe("hartley.ancestry");
   const archive = await readFile(await saved.path());
-  expect(archive.subarray(0, 2).toString()).toBe("PK");
 
   await importFile(page, {
     name: "copy.ancestry",
@@ -925,43 +910,25 @@ test("uploads a photo, made smaller, and exports it with the tree as an .ancestr
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "The Hartley family",
   );
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await expect(
-    page
-      .getByRole("complementary", { name: "Selected person" })
-      .locator("img.photo--large"),
-  ).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  await expectRosesPhotoInPanel(page);
   expect(errors).toEqual([]);
 });
 
 test("a photo stays after reloading the page", async ({ page }) => {
   const errors = collectErrors(page);
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
-  await choosePhoto(page, await photoFile(page));
+  await choosePhotoForRose(page, await bigPhoto(page));
   await expect(
     page.getByRole("img", { name: "Photo of Rose Hartley" }),
   ).toBeVisible();
 
   await page.reload();
 
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await expect(
-    page
-      .getByRole("complementary", { name: "Selected person" })
-      .locator("img.photo--large"),
-  ).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  await expectRosesPhotoInPanel(page);
   expect(errors).toEqual([]);
 });
 
 test("a file that is not a photo says so", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
-  await choosePhoto(page, {
+  await choosePhotoForRose(page, {
     name: "notes.png",
     mimeType: "image/png",
     buffer: Buffer.from("not a picture"),

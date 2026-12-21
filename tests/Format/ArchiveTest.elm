@@ -19,7 +19,7 @@ import Zip.Entry
 suite : Test
 suite =
     Test.describe "Format.Archive"
-        [ Test.fuzz photos "a saved tree opens with its photos" <|
+        [ Test.fuzz photoContents "a saved tree opens with its photos" <|
             \contents ->
                 let
                     ( document, media ) =
@@ -72,10 +72,8 @@ savedAt =
     ( Time.utc, Time.millisToPosix 1766275200000 )
 
 
-{-| The contents of a photo for each of some of the people in the sample.
--}
-photos : Fuzzer (List (List Int))
-photos =
+photoContents : Fuzzer (List (List Int))
+photoContents =
     Fuzz.listOfLengthBetween 0 4 (Fuzz.listOfLengthBetween 1 40 (Fuzz.intRange 0 255))
 
 
@@ -89,7 +87,7 @@ withPhotos contents =
                     path =
                         "media/" ++ id ++ ".jpg"
                 in
-                ( Document.updatePerson 1 id (\p -> { p | photoUrl = Just path }) document
+                ( Sample.setPhoto id path document
                 , Media.add path (dataUrl content) media
                 )
             )

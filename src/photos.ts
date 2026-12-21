@@ -8,9 +8,6 @@ export interface ResizedPhoto {
   readonly dataUrl: string;
 }
 
-// The photo as a JPEG no larger than it needs to be, named after its content
-// so that the same photo always gets the same path. Null when the browser
-// cannot open the file as an image.
 export async function resizePhoto(
   dataUrl: string,
 ): Promise<ResizedPhoto | null> {
@@ -21,9 +18,10 @@ export async function resizePhoto(
       1,
       longestSide / Math.max(bitmap.width, bitmap.height),
     );
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = new OffscreenCanvas(
+      Math.max(1, Math.round(bitmap.width * scale)),
+      Math.max(1, Math.round(bitmap.height * scale)),
+    );
     const context = canvas.getContext("2d");
     if (context === null) {
       return null;
@@ -33,12 +31,10 @@ export async function resizePhoto(
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
-    const jpeg = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, "image/jpeg", jpegQuality);
+    const jpeg = await canvas.convertToBlob({
+      type: "image/jpeg",
+      quality: jpegQuality,
     });
-    if (jpeg === null) {
-      return null;
-    }
     return {
       path: `media/${await contentName(jpeg)}.jpg`,
       dataUrl: await asDataUrl(jpeg),
