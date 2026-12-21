@@ -4,6 +4,7 @@ import Bytes.Encode
 import Dict
 import Expect
 import Format.Gedcom as Gedcom
+import Fuzz exposing (Fuzzer)
 import Test exposing (Test)
 import Tree exposing (Death(..))
 
@@ -101,4 +102,42 @@ suite =
                     |> Bytes.Encode.encode
                     |> Gedcom.latin1
                     |> Expect.equal "Strèom"
+        , Test.fuzz (Fuzz.triple name name date) "any name and birth date is read, however the date is written" <|
+            \( given, surname, ( written, year ) ) ->
+                String.join "\n"
+                    [ "0 HEAD"
+                    , "0 @I1@ INDI"
+                    , "1 NAME " ++ given ++ " /" ++ surname ++ "/"
+                    , "1 BIRT"
+                    , "2 DATE " ++ written
+                    ]
+                    |> Gedcom.parse
+                    |> Result.map (.people >> Dict.values >> List.map (\p -> ( p.given, p.surname, p.born )))
+                    |> Expect.equal (Ok [ ( given, surname, Just year ) ])
         ]
+
+
+{-| Words of letters, as a name is written in a file (ANSEL accents aside).
+-}
+name : Fuzzer String
+name =
+    Fuzz.listOfLengthBetween 1 3 (Fuzz.listOfLengthBetween 1 8 (Fuzz.oneOfValues (String.toList "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-'")) |> Fuzz.map String.fromList)
+        |> Fuzz.map (String.join " ")
+
+
+{-| A date as GEDCOM writes it, and the year in it.
+-}
+date : Fuzzer ( String, Int )
+date =
+    Fuzz.map4
+        (\qualifier day month year ->
+            ( [ qualifier, Maybe.map String.fromInt day, month, Just (String.fromInt year) ]
+                |> List.filterMap identity
+                |> String.join " "
+            , year
+            )
+        )
+        (Fuzz.maybe (Fuzz.oneOfValues [ "ABT", "BEF", "AFT", "CAL", "EST", "FROM", "BET" ]))
+        (Fuzz.maybe (Fuzz.intRange 1 31))
+        (Fuzz.maybe (Fuzz.oneOfValues [ "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" ]))
+        (Fuzz.intRange 100 2100)
