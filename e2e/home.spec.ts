@@ -89,6 +89,25 @@ test("selecting someone and featuring them gives them a full card", async ({
   await expect(rose).toContainText("(featured)");
 });
 
+test("featuring someone can be undone and redone from the keyboard", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  const rose = page.getByRole("button", { name: /^Rose Hartley/ });
+  await rose.click();
+  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  await expect(rose).toHaveClass(/card--featured/);
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rose).not.toHaveClass(/card--featured/);
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(rose).toHaveClass(/card--featured/);
+  await expect(page.getByRole("button", { name: "Redo" })).toBeDisabled();
+});
+
 test("clicking the open person again closes the panel", async ({ page }) => {
   await page.goto("./");
   await importFile(page, hartley);

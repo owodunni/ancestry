@@ -1,5 +1,6 @@
 module Document exposing
-    ( ChildPlace
+    ( Change
+    , ChildPlace
     , Document
     , Partnership
     , TieBreaker
@@ -9,6 +10,7 @@ module Document exposing
     , imported
     , randomTieBreaker
     , reconcile
+    , revertUnlessChangedSince
     , toTree
     , updatePerson
     )
@@ -171,8 +173,99 @@ depend on argument order; Excalidraw accepts the same.
 -}
 newer : Versioned a -> Versioned a -> Versioned a
 newer a b =
-    if ( b.version, b.tieBreaker ) > ( a.version, a.tieBreaker ) then
+    if versionOf b > versionOf a then
         b
 
     else
         a
+
+
+type alias Change =
+    { before : Document
+    , after : Document
+    }
+
+
+revertUnlessChangedSince : TieBreaker -> Change -> Document -> ( Document, Change )
+revertUnlessChangedSince tieBreaker change document =
+    let
+        revertIn : (Document -> Dict comparable (Versioned a)) -> Reverted comparable a
+        revertIn field =
+            revertElements tieBreaker (field change.after) (field change.before) (field document)
+
+        name : Reverted Int String
+        name =
+            revertIn (.name >> Dict.singleton 0)
+
+        people : Reverted PersonId Person
+        people =
+            revertIn .people
+
+        families : Reverted FamilyId Partnership
+        families =
+            revertIn .families
+
+        children : Reverted ( FamilyId, PersonId ) ChildPlace
+        children =
+            revertIn .children
+
+        nameOrUnchanged : Dict Int (Versioned String) -> Versioned String
+        nameOrUnchanged =
+            Dict.get 0 >> Maybe.withDefault document.name
+    in
+    ( { name = nameOrUnchanged name.document, people = people.document, families = families.document, children = children.document }
+    , { before = { name = nameOrUnchanged name.before, people = people.before, families = families.before, children = children.before }
+      , after = { name = nameOrUnchanged name.after, people = people.after, families = families.after, children = children.after }
+      }
+    )
+
+
+type alias Reverted comparable a =
+    { document : Dict comparable (Versioned a)
+    , before : Dict comparable (Versioned a)
+    , after : Dict comparable (Versioned a)
+    }
+
+
+revertElements : TieBreaker -> Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Reverted comparable a
+revertElements tieBreaker after before currentElements =
+    let
+        revertTo : comparable -> Maybe (Versioned a) -> Versioned a -> Reverted comparable a -> Reverted comparable a
+        revertTo key expectedCurrent original reverted =
+            let
+                current : Maybe (Versioned a)
+                current =
+                    Dict.get key reverted.document
+            in
+            if Maybe.map versionOf current == Maybe.map versionOf expectedCurrent then
+                let
+                    rewritten : Versioned a
+                    rewritten =
+                        { original | version = (Maybe.withDefault original current).version + 1, tieBreaker = tieBreaker }
+                in
+                { document = Dict.insert key rewritten reverted.document
+                , before = Dict.update key (always expectedCurrent) reverted.before
+                , after = Dict.insert key rewritten reverted.after
+                }
+
+            else
+                reverted
+    in
+    Dict.merge
+        (\key added -> revertTo key (Just added) { added | deleted = True })
+        (\key changed original ->
+            if versionOf changed == versionOf original then
+                identity
+
+            else
+                revertTo key (Just changed) original
+        )
+        (\key removed -> revertTo key Nothing removed)
+        after
+        before
+        { document = currentElements, before = Dict.empty, after = Dict.empty }
+
+
+versionOf : Versioned a -> ( Int, TieBreaker )
+versionOf element =
+    ( element.version, element.tieBreaker )

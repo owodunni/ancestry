@@ -2,6 +2,7 @@ module Main exposing (Focus, Model, Msg(..), OpenFile, Pointer, init, main, upda
 
 import Browser
 import Browser.Dom as Dom
+import Browser.Events
 import Camera exposing (Camera, Point)
 import Chart
 import Dict exposing (Dict)
@@ -11,6 +12,7 @@ import File.Download
 import File.Select
 import Format.Gedcom as Gedcom
 import Format.Json as Json
+import History exposing (History)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -29,7 +31,7 @@ main =
         { init = \randomSeed -> ( { init | seed = Random.initialSeed randomSeed }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.none
+        , subscriptions = subscriptions
         }
 
 
@@ -50,6 +52,7 @@ it writes a file of the same name, as our own JSON.
 type alias OpenFile =
     { name : String
     , document : Document
+    , history : History
 
     -- Cached: slow to compute for a big tree.
     , tree : Tree
@@ -98,6 +101,8 @@ type Msg
     | Export
     | Select PersonId
     | SetFeatured PersonId Bool
+    | Undo
+    | Redo
     | FocusOn PersonId Lineage
     | ShowWholeTree
     | Relayout
@@ -152,6 +157,7 @@ update msg model =
                             Just
                                 { name = name
                                 , document = document
+                                , history = History.empty
                                 , tree = tree
                                 , layout = layoutOf tree Nothing
                                 , focus = Nothing
@@ -199,10 +205,15 @@ update msg model =
             )
 
         SetFeatured id featured ->
-            ( edit (\tieBreaker -> Document.updatePerson tieBreaker id (\p -> { p | featured = featured })) model
-              -- Deferred so the card repaints before the slow relayout.
-            , Process.sleep 30 |> Task.perform (\_ -> Relayout)
+            ( editAndRecord (\tieBreaker -> Document.updatePerson tieBreaker id (\p -> { p | featured = featured })) model
+            , relayoutAfterRepaint
             )
+
+        Undo ->
+            ( updateDocumentAndHistory History.undo model, relayoutAfterRepaint )
+
+        Redo ->
+            ( updateDocumentAndHistory History.redo model, relayoutAfterRepaint )
 
         FocusOn id lineage ->
             refocus (Just (Focus id lineage)) model
@@ -535,27 +546,82 @@ jsonName name =
         name
 
 
-edit : (Document.TieBreaker -> Document -> Document) -> Model -> Model
-edit change model =
+editAndRecord : (Document.TieBreaker -> Document -> Document) -> Model -> Model
+editAndRecord change =
+    updateDocumentAndHistory
+        (\tieBreaker before history ->
+            let
+                after : Document
+                after =
+                    change tieBreaker before
+            in
+            Just ( after, History.record { before = before, after = after } history )
+        )
+
+
+updateDocumentAndHistory : (Document.TieBreaker -> Document -> History -> Maybe ( Document, History )) -> Model -> Model
+updateDocumentAndHistory change model =
     let
         ( tieBreaker, seed ) =
             Random.step Document.randomTieBreaker model.seed
     in
     mapFile
         (\file ->
-            let
-                document : Document
-                document =
-                    change tieBreaker file.document
-            in
-            { file | document = document, tree = Document.toTree document }
+            case change tieBreaker file.document file.history of
+                Just ( document, history ) ->
+                    { file | document = document, history = history, tree = Document.toTree document }
+
+                Nothing ->
+                    file
         )
         { model | seed = seed }
+
+
+relayoutAfterRepaint : Cmd Msg
+relayoutAfterRepaint =
+    Process.sleep 30 |> Task.perform (\_ -> Relayout)
 
 
 mapFile : (OpenFile -> OpenFile) -> Model -> Model
 mapFile f model =
     { model | file = Maybe.map f model.file }
+
+
+
+-- SUBSCRIPTIONS
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    if model.file == Nothing then
+        Sub.none
+
+    else
+        Browser.Events.onKeyDown undoShortcut
+
+
+undoShortcut : Decode.Decoder Msg
+undoShortcut =
+    Decode.map4
+        (\key control meta shift ->
+            case ( control || meta, String.toLower key, shift ) of
+                ( True, "z", False ) ->
+                    Decode.succeed Undo
+
+                ( True, "z", True ) ->
+                    Decode.succeed Redo
+
+                ( True, "y", _ ) ->
+                    Decode.succeed Redo
+
+                _ ->
+                    Decode.fail "not an undo shortcut"
+        )
+        (Decode.field "key" Decode.string)
+        (Decode.field "ctrlKey" Decode.bool)
+        (Decode.field "metaKey" Decode.bool)
+        (Decode.field "shiftKey" Decode.bool)
+        |> Decode.andThen identity
 
 
 
@@ -604,7 +670,16 @@ viewHeader model =
                 Nothing ->
                     Html.text ""
             ]
-        , Html.nav [ Attr.class "flex gap-2 font-sans text-[15px] print:hidden", Attr.attribute "aria-label" "File" ]
+        , case model.file of
+            Just { history } ->
+                Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
+                    [ fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
+                    , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
+                    ]
+
+            Nothing ->
+                Html.text ""
+        , Html.nav [ toolbarClass, Attr.attribute "aria-label" "File" ]
             [ fileButton [ Events.onClick Import ] "Import…"
             , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
             ]
@@ -616,6 +691,11 @@ viewHeader model =
 droppedFile : Decode.Decoder File
 droppedFile =
     Decode.at [ "dataTransfer", "files" ] (Decode.index 0 File.decoder)
+
+
+toolbarClass : Html.Attribute msg
+toolbarClass =
+    Attr.class "flex gap-2 font-sans text-[15px] print:hidden"
 
 
 fileButton : List (Html.Attribute Msg) -> String -> Html Msg
