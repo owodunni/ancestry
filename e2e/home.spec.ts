@@ -601,3 +601,44 @@ test("adds someone with no relatives yet to an open tree", async ({ page }) => {
     page.getByRole("textbox", { name: "Given names" }),
   ).toBeFocused();
 });
+
+test("on a phone the person and their editor open as a sheet over the chart, pulled down to close", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  await importFile(page, hartley);
+  const zoom = page.getByRole("group", { name: "Zoom" });
+  await expect(zoom).toBeVisible();
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+
+  const sheet = page.getByRole("complementary", { name: "Selected person" });
+  const box = await screenBoxOf(sheet);
+  expect(box.y).toBeGreaterThan(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(844);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await expect(zoom).toBeHidden();
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  const handle = await screenBoxOf(
+    sheet.getByRole("button", { name: "Close" }),
+  );
+  const grab = {
+    x: handle.x + handle.width / 2,
+    y: handle.y + handle.height / 2,
+  };
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x, grab.y + 30, { steps: 5 });
+  await page.mouse.up();
+  await expect(sheet).toHaveCSS("transform", "none");
+
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x, grab.y + 150, { steps: 10 });
+  await page.mouse.up();
+  await expect(sheet).toBeHidden();
+  await expect(zoom).toBeVisible();
+});

@@ -1,4 +1,4 @@
-port module Main exposing (Draft, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, init, main, update, view)
+port module Main exposing (Draft, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, SheetPull, init, main, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -76,7 +76,28 @@ type alias OpenFile =
     , moving : Bool
     , pressedPointers : Dict Int Point
     , dragDistance : Float
+    , sheetPull : Maybe SheetPull
     }
+
+
+{-| On a phone the panel is a sheet over the chart, pulled down by its handle
+to close it.
+-}
+type alias SheetPull =
+    { from : Float
+    , to : Float
+    , held : Bool
+    }
+
+
+sheetPulledBy : SheetPull -> Float
+sheetPulledBy pull =
+    max 0 (pull.to - pull.from)
+
+
+pullToClose : Float
+pullToClose =
+    80
 
 
 {-| Shows only part of the tree; the file keeps the whole of it.
@@ -133,6 +154,10 @@ type Msg
     | Select PersonId
     | SetFeatured PersonId Bool
     | Edit Bool
+    | GrabSheet Float
+    | PullSheet Float
+    | LetGoOfSheet
+    | TapSheetHandle
     | TypeInto String String
     | SetDetail PersonId Detail String
     | SetLiving PersonId Bool
@@ -232,10 +257,10 @@ updateModel msg model =
                         file
 
                     else if file.selected == Just id then
-                        { file | selected = Nothing, editing = False, draft = Nothing, linkForm = emptyLinkForm }
+                        closePanel file
 
                     else
-                        { file | selected = Just id, draft = Nothing, linkForm = emptyLinkForm }
+                        { file | selected = Just id, draft = Nothing, linkForm = emptyLinkForm, sheetPull = Nothing }
                 )
                 model
             , Cmd.none
@@ -253,6 +278,63 @@ updateModel msg model =
 
               else
                 Cmd.none
+            )
+
+        GrabSheet y ->
+            ( mapFile (\file -> { file | sheetPull = Just { from = y, to = y, held = True } }) model, Cmd.none )
+
+        PullSheet y ->
+            ( mapFile
+                (\file ->
+                    case file.sheetPull of
+                        Just pull ->
+                            if pull.held then
+                                { file | sheetPull = Just { pull | to = y } }
+
+                            else
+                                file
+
+                        Nothing ->
+                            file
+                )
+                model
+            , Cmd.none
+            )
+
+        LetGoOfSheet ->
+            ( mapFile
+                (\file ->
+                    case file.sheetPull of
+                        Just pull ->
+                            if sheetPulledBy pull >= pullToClose then
+                                closePanel file
+
+                            else
+                                { file | sheetPull = Just { pull | held = False } }
+
+                        Nothing ->
+                            file
+                )
+                model
+            , Cmd.none
+            )
+
+        TapSheetHandle ->
+            ( mapFile
+                (\file ->
+                    case file.sheetPull of
+                        Just pull ->
+                            if sheetPulledBy pull > maxClickWobble then
+                                { file | sheetPull = Nothing }
+
+                            else
+                                closePanel file
+
+                        Nothing ->
+                            closePanel file
+                )
+                model
+            , Cmd.none
             )
 
         TypeInto field text ->
@@ -529,6 +611,7 @@ openFile name document =
     , moving = False
     , pressedPointers = Dict.empty
     , dragDistance = 0
+    , sheetPull = Nothing
     }
 
 
@@ -579,6 +662,11 @@ settleAfterPause cameraMoves =
 forgetDragAfterItsClick : Cmd Msg
 forgetDragAfterItsClick =
     Process.sleep 0 |> Task.perform (\_ -> ForgetDrag)
+
+
+closePanel : OpenFile -> OpenFile
+closePanel file =
+    { file | selected = Nothing, editing = False, draft = Nothing, linkForm = emptyLinkForm, sheetPull = Nothing }
 
 
 maxClickWobble : Float
@@ -1009,37 +1097,39 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, settledZoom, moving } =
-    Html.main_ [ Attr.class "relative flex min-h-0 flex-1 flex-wrap" ]
-        [ Html.section
-            ([ Attr.id chartId
-             , Attr.class "relative min-h-[60vh] min-w-0 flex-[999_1_560px] touch-none overflow-hidden md:max-h-full md:min-h-0 print:overflow-visible"
-             , Attr.attribute "aria-label" "Family tree"
-             , panOrZoomOnWheel
-             , panInsteadOfScrolling
-             ]
-                ++ panOrPinchOnPointers
-            )
-            [ Chart.view
-                { tree = tree
-                , layout = layout
-                , selected = selected
-                , onSelect = Select
-                , camera = camera
-                , settledZoom = settledZoom
-                , moving = moving
-                }
-            ]
-        , if Dict.isEmpty tree.people then
-            Html.div [ Attr.class "absolute inset-0 flex items-center justify-center" ]
-                [ placeholderCard AddPerson "add the first person" ]
+viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, settledZoom, moving, sheetPull } =
+    Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
+        [ Html.div [ Attr.class "relative flex min-h-[60vh] min-w-0 flex-[999_1_560px] md:max-h-full md:min-h-0" ]
+            [ Html.section
+                ([ Attr.id chartId
+                 , Attr.class "relative min-w-0 flex-1 touch-none overflow-hidden print:overflow-visible"
+                 , Attr.attribute "aria-label" "Family tree"
+                 , panOrZoomOnWheel
+                 , panInsteadOfScrolling
+                 ]
+                    ++ panOrPinchOnPointers
+                )
+                [ Chart.view
+                    { tree = tree
+                    , layout = layout
+                    , selected = selected
+                    , onSelect = Select
+                    , camera = camera
+                    , settledZoom = settledZoom
+                    , moving = moving
+                    }
+                ]
+            , if Dict.isEmpty tree.people then
+                Html.div [ Attr.class "absolute inset-0 flex items-center justify-center" ]
+                    [ placeholderCard AddPerson "add the first person" ]
 
-          else
-            Html.text ""
-        , viewZoomButtons camera.zoom
-        , focus
-            |> Maybe.andThen (\{ on, lineage } -> Tree.person on tree |> Maybe.map (viewFocus lineage))
-            |> Maybe.withDefault (Html.text "")
+              else
+                Html.text ""
+            , viewZoomButtons { coveredOnPhone = selected /= Nothing } camera.zoom
+            , focus
+                |> Maybe.andThen (\{ on, lineage } -> Tree.person on tree |> Maybe.map (viewFocus lineage))
+                |> Maybe.withDefault (Html.text "")
+            ]
         , selected
             |> Maybe.andThen (\id -> Tree.person id tree)
             |> Maybe.map
@@ -1049,14 +1139,18 @@ viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, sett
                  else
                     viewPanel tree focus
                 )
+            |> Maybe.map (panel sheetPull)
             |> Maybe.withDefault (Html.text "")
         ]
 
 
-viewZoomButtons : Float -> Html Msg
-viewZoomButtons zoom =
+viewZoomButtons : { coveredOnPhone : Bool } -> Float -> Html Msg
+viewZoomButtons { coveredOnPhone } zoom =
     Html.div
-        [ Attr.class "zoom absolute bottom-4 left-4 flex items-center rounded-lg border border-rule bg-card font-sans text-[15px] shadow-sm print:hidden"
+        [ Attr.classList
+            [ ( "zoom absolute bottom-4 left-4 flex items-center rounded-lg border border-rule bg-card font-sans text-[15px] shadow-sm print:hidden", True )
+            , ( "max-md:hidden", coveredOnPhone )
+            ]
         , Attr.attribute "role" "group"
         , Attr.attribute "aria-label" "Zoom"
         ]
@@ -1121,7 +1215,7 @@ generationsSurnamesAndSpan { tree, layout } =
         String.fromInt generations ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
 
 
-viewPanel : Tree -> Maybe Focus -> Person -> Html Msg
+viewPanel : Tree -> Maybe Focus -> Person -> List (Html Msg)
 viewPanel tree focus p =
     let
         focusButton : Lineage -> String -> Html Msg
@@ -1154,83 +1248,117 @@ viewPanel tree focus p =
                 ]
                 [ Html.text label ]
     in
-    panel
-        [ Html.div [ Attr.class "flex items-center gap-4" ]
-            ((case p.photoUrl of
-                Just url ->
-                    [ Html.img [ Attr.class "photo photo--large", Attr.src url, Attr.alt "" ] [] ]
-
-                Nothing ->
-                    []
-             )
-                ++ [ Html.div [ Attr.class "text-ink-soft" ]
-                        [ Html.h2 [ Attr.class "mb-1 font-serif text-[28px]/tight font-bold text-ink" ] [ Html.text (p.given ++ " " ++ p.surname) ]
-                        , Html.p [] [ Html.text (Chart.lifespan p) ]
-                        , Html.p []
-                            [ Html.text
-                                (if p.birthSurname == p.surname then
-                                    "Born " ++ p.birthSurname
-
-                                 else
-                                    "Born " ++ p.birthSurname ++ ", " ++ p.surname ++ " by marriage"
-                                )
-                            ]
-                        ]
-                   ]
-            )
-        , Html.label [ Attr.class "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-rule bg-card px-3.5 font-medium" ]
-            [ Html.input
-                [ Attr.type_ "checkbox"
-                , Attr.class "size-5 accent-gold"
-                , Attr.checked p.featured
-                , Events.onCheck (SetFeatured p.id)
-                ]
-                []
-            , Html.text "Feature on the chart"
-            ]
-        , Html.div
-            [ Attr.class "flex shrink-0 overflow-hidden rounded-lg border border-rule bg-card"
-            , Attr.attribute "role" "group"
-            , Attr.attribute "aria-label" "Show only"
-            ]
-            [ focusButton Ancestors "Ancestors"
-            , focusButton Descendants "Descendants"
-            , focusButton Both "Both"
-            ]
-        , fileButton [ Events.onClick (Edit True) ] "Edit details"
-        , Html.dl [ Attr.class "grid grid-cols-[auto_1fr]" ]
-            (List.concatMap
-                (\fact ->
-                    [ Html.dt [ Attr.class "border-b border-rule py-1.5 text-ink-soft" ] [ Html.text fact.label ]
-                    , Html.dd
-                        [ Attr.classList
-                            [ ( "border-b border-rule py-1.5 text-right font-medium", True )
-                            , ( "text-unknown", not fact.known )
-                            ]
-                        ]
-                        [ Html.text fact.value ]
-                    ]
-                )
-                (Knowledge.factsExceptPhotoAndStory tree p)
-            )
-        , case p.story of
-            Just story ->
-                Html.div []
-                    [ Html.h3 [ sectionHeadingClass ] [ Html.text "Story" ]
-                    , Html.p [ Attr.class "mt-1 font-serif text-lg/snug" ] [ Html.text story ]
-                    ]
+    [ Html.div [ Attr.class "flex items-center gap-4" ]
+        ((case p.photoUrl of
+            Just url ->
+                [ Html.img [ Attr.class "photo photo--large", Attr.src url, Attr.alt "" ] [] ]
 
             Nothing ->
-                Html.text ""
+                []
+         )
+            ++ [ Html.div [ Attr.class "text-ink-soft" ]
+                    [ Html.h2 [ Attr.class "mb-1 font-serif text-[28px]/tight font-bold text-ink" ] [ Html.text (p.given ++ " " ++ p.surname) ]
+                    , Html.p [] [ Html.text (Chart.lifespan p) ]
+                    , Html.p []
+                        [ Html.text
+                            (if p.birthSurname == p.surname then
+                                "Born " ++ p.birthSurname
+
+                             else
+                                "Born " ++ p.birthSurname ++ ", " ++ p.surname ++ " by marriage"
+                            )
+                        ]
+                    ]
+               ]
+        )
+    , Html.label [ Attr.class "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-rule bg-card px-3.5 font-medium" ]
+        [ Html.input
+            [ Attr.type_ "checkbox"
+            , Attr.class "size-5 accent-gold"
+            , Attr.checked p.featured
+            , Events.onCheck (SetFeatured p.id)
+            ]
+            []
+        , Html.text "Feature on the chart"
         ]
+    , Html.div
+        [ Attr.class "flex shrink-0 overflow-hidden rounded-lg border border-rule bg-card"
+        , Attr.attribute "role" "group"
+        , Attr.attribute "aria-label" "Show only"
+        ]
+        [ focusButton Ancestors "Ancestors"
+        , focusButton Descendants "Descendants"
+        , focusButton Both "Both"
+        ]
+    , fileButton [ Events.onClick (Edit True) ] "Edit details"
+    , Html.dl [ Attr.class "grid grid-cols-[auto_1fr]" ]
+        (List.concatMap
+            (\fact ->
+                [ Html.dt [ Attr.class "border-b border-rule py-1.5 text-ink-soft" ] [ Html.text fact.label ]
+                , Html.dd
+                    [ Attr.classList
+                        [ ( "border-b border-rule py-1.5 text-right font-medium", True )
+                        , ( "text-unknown", not fact.known )
+                        ]
+                    ]
+                    [ Html.text fact.value ]
+                ]
+            )
+            (Knowledge.factsExceptPhotoAndStory tree p)
+        )
+    , case p.story of
+        Just story ->
+            Html.div []
+                [ Html.h3 [ sectionHeadingClass ] [ Html.text "Story" ]
+                , Html.p [ Attr.class "mt-1 font-serif text-lg/snug" ] [ Html.text story ]
+                ]
+
+        Nothing ->
+            Html.text ""
+    ]
 
 
-panel : List (Html Msg) -> Html Msg
-panel =
+{-| Beside the chart on a wide screen; on a phone, a sheet over its lower part.
+-}
+panel : Maybe SheetPull -> List (Html Msg) -> Html Msg
+panel pull content =
+    let
+        held : Bool
+        held =
+            Maybe.map .held pull |> Maybe.withDefault False
+    in
     Html.aside
-        [ Attr.class "flex flex-[1_1_340px] flex-col gap-3.5 overflow-y-auto border-t md:max-h-full border-rule bg-panel p-7 font-sans text-[15px] md:max-w-[420px] md:border-t-0 md:border-l print:hidden"
+        [ Attr.classList
+            [ ( "sheet fixed inset-x-0 bottom-0 z-10 flex max-h-[60dvh] flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] shadow-[0_-4px_24px_rgb(0_0_0/0.15)] md:static md:z-auto md:max-h-full md:max-w-[420px] md:flex-[1_1_340px] md:rounded-none md:border-t-0 md:border-l md:shadow-none print:hidden", True )
+            , ( "transition-transform", not held )
+            ]
+        , Attr.style "transform"
+            (if held then
+                "translateY(" ++ String.fromFloat (Maybe.map sheetPulledBy pull |> Maybe.withDefault 0) ++ "px)"
+
+             else
+                ""
+            )
         , Attr.attribute "aria-label" "Selected person"
         ]
+        [ sheetHandle
+        , Html.div [ Attr.class "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-7 pb-7 md:pt-7" ] content
+        ]
+
+
+sheetHandle : Html Msg
+sheetHandle =
+    Html.button
+        [ Attr.type_ "button"
+        , Attr.class "sheet-handle flex h-8 w-full shrink-0 cursor-grab touch-none items-center justify-center md:hidden"
+        , Attr.attribute "aria-label" "Close"
+        , Events.on "pointerdown" (Decode.map GrabSheet (Decode.field "clientY" Decode.float))
+        , Events.on "pointermove" (Decode.map PullSheet (Decode.field "clientY" Decode.float))
+        , Events.on "pointerup" (Decode.succeed LetGoOfSheet)
+        , Events.on "pointercancel" (Decode.succeed LetGoOfSheet)
+        , Events.onClick TapSheetHandle
+        ]
+        [ Html.span [ Attr.class "h-1.5 w-10 rounded-full bg-rule" ] [] ]
 
 
 fullName : Person -> String
@@ -1247,7 +1375,7 @@ fullName p =
 add, remove and unlink relatives. Each field changes the tree when it is
 left, so that one field is one step to undo.
 -}
-viewEditor : Tree -> Maybe Draft -> LinkForm -> Person -> Html Msg
+viewEditor : Tree -> Maybe Draft -> LinkForm -> Person -> List (Html Msg)
 viewEditor tree draft linkForm p =
     let
         field : Detail -> Html Msg
@@ -1299,65 +1427,64 @@ viewEditor tree draft linkForm p =
         canAddParent =
             Maybe.map (\family -> List.length family.partners < 2) birthFamily |> Maybe.withDefault True
     in
-    panel
-        [ Html.div [ Attr.class "flex items-start justify-between gap-4" ]
-            [ Html.h2 [ Attr.class "font-serif text-[28px]/tight font-bold" ] [ Html.text (fullName p) ]
-            , fileButton [ Events.onClick (Edit False) ] "Done"
-            ]
-        , Html.div [ Attr.class "grid grid-cols-2 gap-3" ]
-            [ field Given, field Surname, field BirthSurname, field Born ]
-        , field BirthPlace
-        , Html.label [ Attr.class "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-rule bg-card px-3.5 font-medium" ]
-            [ Html.input
-                [ Attr.type_ "checkbox"
-                , Attr.class "size-5 accent-gold"
-                , Attr.checked living
-                , Events.onCheck (SetLiving p.id)
-                ]
-                []
-            , Html.text "Living"
-            ]
-        , if living then
-            Html.text ""
-
-          else
-            Html.div [ Attr.class "grid grid-cols-2 gap-3" ] [ field DeathYear, field DeathPlace ]
-        , Html.div [ Attr.class "grid grid-cols-2 gap-3" ] [ field Occupation, field Sources ]
-        , field PhotoUrl
-        , field Story
-        , Html.h3 [ sectionHeadingClass ] [ Html.text "Family" ]
-        , case birthFamily of
-            Just family ->
-                relativeRow
-                    { label = "Parents"
-                    , people = List.filterMap (\id -> Tree.person id tree) family.partners
-                    , remove = Unlink family.id p.id
-                    , removeLabel = "Remove " ++ fullName p ++ " from their parents"
-                    }
-
-            Nothing ->
-                Html.text ""
-        , Html.div [ Attr.class "flex flex-col gap-3" ] (List.map (viewFamily tree draft p) families)
-        , Html.div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "role" "group", Attr.attribute "aria-label" "Add a relative" ]
-            (Html.span [ Attr.class "text-ink-soft" ] [ Html.text "Add" ]
-                :: fileButton [ Events.onClick (AddRelative p.id Parent), Attr.disabled (not canAddParent) ] "Parent"
-                :: fileButton [ Events.onClick (AddRelative p.id Spouse) ] "Spouse"
-                :: fileButton [ Events.onClick (AddRelative p.id Sibling), Attr.disabled (birthFamily == Nothing) ] "Sibling"
-                :: (if List.isEmpty families then
-                        [ fileButton [ Events.onClick (AddRelative p.id (Child Nothing)) ] "Child" ]
-
-                    else
-                        []
-                   )
-            )
-        , Html.Lazy.lazy3 viewLinkForm tree linkForm p
-        , Html.button
-            [ Attr.type_ "button"
-            , Attr.class "mt-2 min-h-11 cursor-pointer rounded-lg border border-unknown px-4 font-medium text-unknown"
-            , Events.onClick (DeletePerson p.id)
-            ]
-            [ Html.text ("Delete " ++ fullName p) ]
+    [ Html.div [ Attr.class "flex items-start justify-between gap-4" ]
+        [ Html.h2 [ Attr.class "font-serif text-[28px]/tight font-bold" ] [ Html.text (fullName p) ]
+        , fileButton [ Events.onClick (Edit False) ] "Done"
         ]
+    , Html.div [ Attr.class "grid grid-cols-2 gap-3" ]
+        [ field Given, field Surname, field BirthSurname, field Born ]
+    , field BirthPlace
+    , Html.label [ Attr.class "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-rule bg-card px-3.5 font-medium" ]
+        [ Html.input
+            [ Attr.type_ "checkbox"
+            , Attr.class "size-5 accent-gold"
+            , Attr.checked living
+            , Events.onCheck (SetLiving p.id)
+            ]
+            []
+        , Html.text "Living"
+        ]
+    , if living then
+        Html.text ""
+
+      else
+        Html.div [ Attr.class "grid grid-cols-2 gap-3" ] [ field DeathYear, field DeathPlace ]
+    , Html.div [ Attr.class "grid grid-cols-2 gap-3" ] [ field Occupation, field Sources ]
+    , field PhotoUrl
+    , field Story
+    , Html.h3 [ sectionHeadingClass ] [ Html.text "Family" ]
+    , case birthFamily of
+        Just family ->
+            relativeRow
+                { label = "Parents"
+                , people = List.filterMap (\id -> Tree.person id tree) family.partners
+                , remove = Unlink family.id p.id
+                , removeLabel = "Remove " ++ fullName p ++ " from their parents"
+                }
+
+        Nothing ->
+            Html.text ""
+    , Html.div [ Attr.class "flex flex-col gap-3" ] (List.map (viewFamily tree draft p) families)
+    , Html.div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "role" "group", Attr.attribute "aria-label" "Add a relative" ]
+        (Html.span [ Attr.class "text-ink-soft" ] [ Html.text "Add" ]
+            :: fileButton [ Events.onClick (AddRelative p.id Parent), Attr.disabled (not canAddParent) ] "Parent"
+            :: fileButton [ Events.onClick (AddRelative p.id Spouse) ] "Spouse"
+            :: fileButton [ Events.onClick (AddRelative p.id Sibling), Attr.disabled (birthFamily == Nothing) ] "Sibling"
+            :: (if List.isEmpty families then
+                    [ fileButton [ Events.onClick (AddRelative p.id (Child Nothing)) ] "Child" ]
+
+                else
+                    []
+               )
+        )
+    , Html.Lazy.lazy3 viewLinkForm tree linkForm p
+    , Html.button
+        [ Attr.type_ "button"
+        , Attr.class "mt-2 min-h-11 cursor-pointer rounded-lg border border-unknown px-4 font-medium text-unknown"
+        , Events.onClick (DeletePerson p.id)
+        ]
+        [ Html.text ("Delete " ++ fullName p) ]
+    ]
 
 
 {-| A field shows what is being typed in it, or else what the tree holds.
