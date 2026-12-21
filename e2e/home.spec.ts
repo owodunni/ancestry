@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -368,4 +369,15 @@ test("the wheel pans the chart", async ({ page }) => {
       return [after.x - before.x, after.y - before.y];
     })
     .toEqual([-30, -60]);
+});
+
+test("the page names the commit it was built from", async ({ page }) => {
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
+  await page.goto("./");
+  await expect(page.locator('meta[name="commit"]')).toHaveAttribute(
+    "content",
+    commit,
+  );
 });

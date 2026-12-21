@@ -1,12 +1,27 @@
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import elm from "vite-plugin-elm";
 
+// CI waits for the live site to name the commit it pushed before testing it.
+function commitMetaTag(): Plugin {
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
+  return {
+    name: "commit-meta-tag",
+    transformIndexHtml: () => [
+      {
+        tag: "meta",
+        attrs: { name: "commit", content: commit },
+        injectTo: "head",
+      },
+    ],
+  };
+}
+
 export default defineConfig({
-  // Relative asset URLs, so the site works under any path (GitHub Pages
-  // serves it from /<repository>/).
-  base: "./",
   plugins: [
     tailwindcss(),
     elm({
@@ -14,5 +29,6 @@ export default defineConfig({
       optimize: true,
       pathToElm: fileURLToPath(import.meta.resolve("elm/bin/elm")),
     }),
+    commitMetaTag(),
   ],
 });
