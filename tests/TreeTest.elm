@@ -2,10 +2,12 @@ module TreeTest exposing (suite)
 
 import Dict
 import Expect
+import Fuzz exposing (Fuzzer)
+import Fuzzers
 import Sample
-import Set
+import Set exposing (Set)
 import Test exposing (Test)
-import Tree exposing (Lineage(..))
+import Tree exposing (Lineage(..), Tree)
 
 
 suite : Test
@@ -45,4 +47,44 @@ suite =
                     |> .people
                     |> Dict.keys
                     |> Expect.equal [ "albert", "david", "ellen", "grace", "ingrid", "johan", "lily", "margaret", "maria", "raymond", "thomas" ]
+        , Test.describe "focusing on anyone in any tree"
+            [ Test.fuzz (Fuzz.pair lineage Fuzzers.treeWithSomeone) "keeps them" <|
+                \( chosen, ( tree, id ) ) ->
+                    Tree.focus chosen id tree
+                        |> Tree.person id
+                        |> Expect.equal (Tree.person id tree)
+            , Test.fuzz (Fuzz.pair lineage Fuzzers.treeWithSomeone) "leaves only families of people still in the tree" <|
+                \( chosen, ( tree, id ) ) ->
+                    Tree.focus chosen id tree
+                        |> (\focused -> List.concatMap (\family -> family.partners ++ family.children) focused.families |> List.filter (\member -> not (Dict.member member focused.people)))
+                        |> Expect.equal []
+            , Test.fuzz (Fuzz.pair lineage Fuzzers.treeWithSomeone) "twice is the same as once" <|
+                \( chosen, ( tree, id ) ) ->
+                    let
+                        once : Tree
+                        once =
+                            Tree.focus chosen id tree
+                    in
+                    Tree.focus chosen id once
+                        |> Expect.equal once
+            , Test.fuzz Fuzzers.treeWithSomeone "on both keeps exactly the ancestors and the descendants" <|
+                \( tree, id ) ->
+                    Tree.focus Both id tree
+                        |> people
+                        |> Expect.equal (Set.union (people (Tree.focus Ancestors id tree)) (people (Tree.focus Descendants id tree)))
+            , Test.fuzz Fuzzers.treeWithSomeone "on both keeps their whole direct line" <|
+                \( tree, id ) ->
+                    Set.diff (Tree.directLine id tree) (people (Tree.focus Both id tree))
+                        |> Expect.equal Set.empty
+            ]
         ]
+
+
+lineage : Fuzzer Lineage
+lineage =
+    Fuzz.oneOfValues [ Ancestors, Descendants, Both ]
+
+
+people : Tree -> Set Tree.PersonId
+people tree =
+    Set.fromList (Dict.keys tree.people)

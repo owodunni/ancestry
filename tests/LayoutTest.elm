@@ -3,6 +3,7 @@ module LayoutTest exposing (suite)
 import Chart
 import Dict exposing (Dict)
 import Expect
+import Fuzzers
 import Layout exposing (Box, Layout)
 import Sample
 import Test exposing (Test)
@@ -188,6 +189,53 @@ suite =
                 Layout.layout (\_ -> { width = 100, height = 50 }) { name = "", people = Dict.empty, families = [] }
                     |> .boxes
                     |> Expect.equal Dict.empty
+        , Test.describe "in any tree"
+            [ Test.fuzz Fuzzers.tree "everyone gets a place, inside the chart" <|
+                \tree ->
+                    let
+                        result : Layout
+                        result =
+                            Layout.layout (Chart.sizeOf tree) tree
+                    in
+                    Expect.all
+                        [ \_ -> Dict.keys result.boxes |> Expect.equal (Dict.keys tree.people)
+                        , \_ ->
+                            Dict.filter (\_ b -> b.x < 0 || b.y < 0 || b.x + b.width > result.width || b.y + b.height > result.height) result.boxes
+                                |> Dict.keys
+                                |> Expect.equal []
+                        ]
+                        ()
+            , Test.fuzz Fuzzers.tree "nobody overlaps anybody" <|
+                \tree ->
+                    let
+                        all : List ( String, Box )
+                        all =
+                            Dict.toList (Layout.layout (Chart.sizeOf tree) tree).boxes
+                    in
+                    all
+                        |> List.concatMap (\( a, boxA ) -> List.filterMap (\( b, boxB ) -> pairIfOverlapping ( a, boxA ) ( b, boxB )) all)
+                        |> Expect.equal []
+            , Test.fuzz Fuzzers.treeWithOneMarriageEach "children sit below their parents" <|
+                \tree ->
+                    let
+                        boxes : Dict String Box
+                        boxes =
+                            (Layout.layout (Chart.sizeOf tree) tree).boxes
+
+                        top : String -> Float
+                        top id =
+                            Dict.get id boxes |> Maybe.map .y |> Maybe.withDefault -1
+                    in
+                    tree.families
+                        |> List.concatMap (\family -> List.concatMap (\child -> List.map (\parent -> ( parent, child )) family.partners) family.children)
+                        |> List.filter (\( parent, child ) -> top child <= top parent)
+                        |> Expect.equal []
+            , Test.fuzz Fuzzers.treeWithOneMarriageEach "sibling bars never overlap" <|
+                \tree ->
+                    Layout.layout (Chart.sizeOf tree) tree
+                        |> overlappingBars
+                        |> Expect.equal []
+            ]
         ]
 
 

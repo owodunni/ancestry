@@ -19,6 +19,13 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 - [ ] Layout: multiple marriages, pedigree collapse, keeping wide trees
       compact. Done by the layered layout below, which replaces
       `Layout.layout` but keeps its output (boxes and connectors).
+      Property tests in `tests/LayoutTest.elm` hold only for
+      `Fuzzers.treeWithOneMarriageEach`; switch them to `Fuzzers.tree` once
+      this is done. Counterexamples they found with several marriages:
+      someone who marries a parent and later that parent's child is drawn
+      in the same row as both, so the child sits level with the parent; and
+      a single parent with children in two families, whose descendants
+      intermarry, gets sibling bars drawn over each other.
 
 ### Layered layout
 

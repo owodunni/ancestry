@@ -4,6 +4,7 @@ import Dict
 import Document exposing (Document)
 import Expect
 import Format.Json as Json
+import Fuzzers
 import Sample
 import Test exposing (Test)
 import Tree exposing (Death(..), Tree)
@@ -17,6 +18,11 @@ suite =
                 [ Sample.document, changed ]
                     |> List.map (Json.encode >> Json.decode)
                     |> Expect.equal [ Ok Sample.document, Ok changed ]
+        , Test.fuzz Fuzzers.document "any saved document opens as it was" <|
+            \document ->
+                Json.encode document
+                    |> Json.decode
+                    |> Expect.equal (Ok document)
         , Test.test "a tree that has not changed since it was imported is saved without versions" <|
             \() ->
                 Json.encode Sample.document
