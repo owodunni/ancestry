@@ -1,4 +1,4 @@
-module Main exposing (Focus, Model, Msg(..), OpenFile, Pointer, init, main, update, view)
+module Main exposing (Focus, Model, Msg(..), OpenFile, Opening(..), Pointer, init, main, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -94,10 +94,15 @@ init =
 -- UPDATE
 
 
+type Opening
+    = Replace
+    | Merge
+
+
 type Msg
-    = Import
-    | Imported File
-    | Read String String
+    = Import Opening
+    | Imported Opening File
+    | Read Opening String String
     | Export
     | Select PersonId
     | SetFeatured PersonId Bool
@@ -124,12 +129,12 @@ type Msg
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        Import ->
-            ( model, File.Select.file [ "application/json", ".json", ".ged" ] Imported )
+        Import opening ->
+            ( model, File.Select.file [ "application/json", ".json", ".ged" ] (Imported opening) )
 
-        Imported file ->
+        Imported opening file ->
             ( model
-            , Task.perform (Read (File.name file))
+            , Task.perform (Read opening (File.name file))
                 (if isGedcom (File.name file) then
                     Task.map Gedcom.latin1 (File.toBytes file)
 
@@ -138,15 +143,30 @@ update msg model =
                 )
             )
 
-        Read name text ->
+        Read opening name text ->
             case
-                if isGedcom name then
+                ( if isGedcom name then
                     Gedcom.parse text |> Result.map Document.fromTree
 
-                else
+                  else
                     Json.decode text
+                , ( opening, model.file )
+                )
             of
-                Ok document ->
+                ( Ok theirs, ( Merge, Just file ) ) ->
+                    let
+                        document : Document
+                        document =
+                            Document.reconcile file.document theirs
+                    in
+                    ( { model
+                        | file = Just { file | document = document, tree = Document.toTree document }
+                        , importError = Nothing
+                      }
+                    , relayoutAfterRepaint
+                    )
+
+                ( Ok document, _ ) ->
                     let
                         tree : Tree
                         tree =
@@ -174,7 +194,7 @@ update msg model =
                     , zoomToFit
                     )
 
-                Err error ->
+                ( Err error, _ ) ->
                     ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
 
         Export ->
@@ -633,7 +653,7 @@ view model =
     Html.div
         [ Attr.class "flex min-h-screen flex-col md:h-screen"
         , Events.preventDefaultOn "dragover" (Decode.succeed ( NoOp, True ))
-        , Events.preventDefaultOn "drop" (Decode.map (\file -> ( Imported file, True )) droppedFile)
+        , Events.preventDefaultOn "drop" (Decode.map (\file -> ( Imported Replace file, True )) droppedFile)
         ]
         [ viewHeader model
         , case model.file of
@@ -680,7 +700,8 @@ viewHeader model =
             Nothing ->
                 Html.text ""
         , Html.nav [ toolbarClass, Attr.attribute "aria-label" "File" ]
-            [ fileButton [ Events.onClick Import ] "Import…"
+            [ fileButton [ Events.onClick (Import Replace) ] "Import…"
+            , fileButton [ Events.onClick (Import Merge), Attr.disabled (model.file == Nothing) ] "Merge…"
             , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
             ]
         ]

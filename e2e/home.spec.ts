@@ -24,13 +24,21 @@ async function screenBoxOf(
   return box ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
+async function chooseFile(
+  page: Page,
+  button: string,
+  file: string | { name: string; mimeType: string; buffer: Buffer },
+): Promise<void> {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: button }).click();
+  await (await chooser).setFiles(file);
+}
+
 async function importFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import…" }).click();
-  await (await chooser).setFiles(file);
+  await chooseFile(page, "Import…", file);
 }
 
 test("starts with nothing open and nothing to export", async ({ page }) => {
@@ -184,6 +192,42 @@ test("exports the tree, with its changes and their versions, to a file of the sa
   };
   expect(JSON.parse(await readFile(await saved.path(), "utf8"))).toEqual(
     expected,
+  );
+});
+
+test("merges another copy of the tree, keeping the changes made in both", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  const rose = page.getByRole("button", { name: /^Rose Hartley/ });
+  await rose.click();
+  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+
+  const original = JSON.parse(await readFile(hartley, "utf8")) as {
+    people: { id: string; featured: boolean }[];
+  };
+  const theirs = {
+    ...original,
+    version: 2,
+    people: original.people.map((person) =>
+      person.id === "albert"
+        ? { ...person, featured: true, version: 2, tieBreaker: 1 }
+        : person,
+    ),
+  };
+  await chooseFile(page, "Merge…", {
+    name: "theirs.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(theirs)),
+  });
+
+  await expect(
+    page.getByRole("button", { name: /^Albert Hartley/ }),
+  ).toHaveClass(/card--featured/);
+  await expect(rose).toHaveClass(/card--featured/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The Hartley family",
   );
 });
 

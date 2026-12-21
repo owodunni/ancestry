@@ -116,8 +116,8 @@ for merging copies of a file, and later for editing together.
       1 files still open.
 - [ ] Events, places and sources from the full data model as elements of
       their own.
-- [ ] Merge copies: import another copy of the open tree and reconcile the
-      two, instead of replacing it.
+- [x] Merge copies: import another copy of the open tree and reconcile the
+      two, instead of replacing it ("Merge…" in the family header).
 - [ ] Children ordered by fractional indices, so two people reordering
       siblings at once do not collide.
 - [ ] Editing together, live: a small relay that forwards encrypted

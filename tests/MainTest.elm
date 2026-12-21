@@ -6,7 +6,7 @@ import Expect
 import Format.Json as Json
 import Html.Attributes as Attr
 import Json.Encode as Encode
-import Main exposing (Model, Msg(..))
+import Main exposing (Model, Msg(..), Opening(..))
 import Sample
 import Test exposing (Test)
 import Test.Html.Event as Event
@@ -33,7 +33,7 @@ suite =
                     |> Query.fromHtml
                     |> button "Import…"
                     |> Event.simulate Event.click
-                    |> Event.expect Import
+                    |> Event.expect (Import Replace)
         , Test.test "the header exports the open tree" <|
             \() ->
                 Main.view opened
@@ -41,6 +41,34 @@ suite =
                     |> button "Export"
                     |> Event.simulate Event.click
                     |> Event.expect Export
+        , Test.test "the header merges another copy into the open tree" <|
+            \() ->
+                Main.view opened
+                    |> Query.fromHtml
+                    |> button "Merge…"
+                    |> Event.simulate Event.click
+                    |> Event.expect (Import Merge)
+        , Test.test "there is nothing to merge into before a tree is open" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> button "Merge…"
+                    |> Query.has [ Selector.disabled True ]
+        , Test.test "merging another copy keeps the changes made in both" <|
+            \() ->
+                opened
+                    |> step (SetFeatured "albert" True)
+                    |> step (Read Merge "theirs.json" (Json.encode (Sample.setFeatured 9 "rose" True Sample.document)))
+                    |> .file
+                    |> Maybe.map (\file -> ( Sample.featured file.tree, file.name, List.length file.history.past ))
+                    |> Expect.equal (Just ( [ "albert", "lily", "rose", "william" ], "hartley.json", 1 ))
+        , Test.test "merging with no tree open opens the file" <|
+            \() ->
+                Main.init
+                    |> step (Read Merge "hartley.json" (Json.encode Sample.document))
+                    |> .file
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "hartley.json")
         , Test.test "the page accepts files dragged onto it" <|
             \() ->
                 Main.view Main.init
@@ -55,7 +83,7 @@ suite =
         , Test.test "a file that is not a tree says why and keeps the open tree" <|
             \() ->
                 opened
-                    |> step (Read "notes.txt" "hello")
+                    |> step (Read Replace "notes.txt" "hello")
                     |> Main.view
                     |> Query.fromHtml
                     |> Expect.all
@@ -66,14 +94,14 @@ suite =
         , Test.test "importing a good file clears the last import error" <|
             \() ->
                 Main.init
-                    |> step (Read "notes.txt" "hello")
-                    |> step (Read "hartley.json" (Json.encode Sample.document))
+                    |> step (Read Replace "notes.txt" "hello")
+                    |> step (Read Replace "hartley.json" (Json.encode Sample.document))
                     |> .importError
                     |> Expect.equal Nothing
         , Test.test "a GEDCOM file opens too" <|
             \() ->
                 Main.init
-                    |> step (Read "trad.ged" "0 HEAD\n1 FILE trad.ged\n0 @1@ INDI\n1 NAME Ann /Moss/\n0 TRLR")
+                    |> step (Read Replace "trad.ged" "0 HEAD\n1 FILE trad.ged\n0 @1@ INDI\n1 NAME Ann /Moss/\n0 TRLR")
                     |> Main.view
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "h1" ]
@@ -301,7 +329,7 @@ suite =
                     |> Expect.equal [ Just 168, Just 168, Just 250 ]
         , Test.test "a tree opens at full size, then zooms to fit" <|
             \() ->
-                Main.update (Read "hartley.json" (Json.encode Sample.document)) Main.init
+                Main.update (Read Replace "hartley.json" (Json.encode Sample.document)) Main.init
                     |> Tuple.first
                     |> zoomOf
                     |> Expect.equal (Just 1)
@@ -449,7 +477,7 @@ cameraOf =
 -}
 opened : Model
 opened =
-    step (Read "hartley.json" (Json.encode Sample.document)) Main.init
+    step (Read Replace "hartley.json" (Json.encode Sample.document)) Main.init
 
 
 step : Msg -> Model -> Model
