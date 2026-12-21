@@ -3,4 +3,6 @@ saveExact: true
 allowBuilds:
   elm: false
   elm-format: false
+  esbuild: false
+  workerd: false
 preferSymlinkedExecutables: true
