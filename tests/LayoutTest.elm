@@ -289,7 +289,7 @@ stacked clearance bars =
     let
         tracks : Dict ( String, Int ) Int
         tracks =
-            Layout.stackSiblingBars clearance bars
+            Layout.lowestTracksKeepingClearance clearance bars
     in
     List.filterMap (\bar -> Dict.get ( bar.family, bar.row ) tracks |> Maybe.map (Tuple.pair bar)) bars
 
@@ -304,8 +304,6 @@ parentChildPairs tree =
     List.concatMap (\family -> List.concatMap (\child -> List.map (\parent -> ( parent, child )) family.partners) family.children) tree.families
 
 
-{-| The horizontal middle of each three-part line from parents to a child.
--}
 siblingBarSegments : Layout -> List ( List PersonId, Segment )
 siblingBarSegments result =
     List.concatMap
@@ -418,8 +416,6 @@ intermarriedVillage =
     }
 
 
-{-| One parent with children alone, a second time alone, and with a partner.
--}
 parentOfThreeFamilies : Tree
 parentOfThreeFamilies =
     { name = "Three families"

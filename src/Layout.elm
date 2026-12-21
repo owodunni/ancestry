@@ -8,7 +8,7 @@ module Layout exposing
     , Size
     , generations
     , layout
-    , stackSiblingBars
+    , lowestTracksKeepingClearance
     )
 
 {-| Places everyone in rows by generation: partners side by side, children
@@ -258,11 +258,11 @@ layoutFamily sizeOf tree =
                 |> List.concat
                 |> Dict.fromList
 
-        tracks : Dict ( FamilyId, Int ) Int
+        tracks : Dict ( FamilyId, Int ) Track
         tracks =
             tree.families
                 |> List.concatMap (siblingBars widthOf xs rowOf)
-                |> stackSiblingBars barClearance
+                |> lowestTracksKeepingClearance barClearance
 
         gapAbove : Int -> Float
         gapAbove row =
@@ -837,9 +837,6 @@ normalise xs =
 -- LINES
 
 
-{-| The line joining a family's children in one row to the line down from
-their parents.
--}
 type alias SiblingBar =
     { family : FamilyId
     , row : Int
@@ -866,14 +863,14 @@ stretchTo x ( left, right ) =
     ( min left x, max right x )
 
 
-{-| The track of each family's bar in each row: the lowest where it keeps
-`clearance` from the bars already there. Track 0 sits just above the
-children, each next track one `barSpacing` higher.
--}
-stackSiblingBars : Float -> List SiblingBar -> Dict ( FamilyId, Int ) Int
-stackSiblingBars clearance bars =
+type alias Track =
+    Int
+
+
+lowestTracksKeepingClearance : Float -> List SiblingBar -> Dict ( FamilyId, Int ) Track
+lowestTracksKeepingClearance clearance bars =
     let
-        lowestClearTrack : Dict ( Int, Int ) Float -> SiblingBar -> Int -> Int
+        lowestClearTrack : Dict ( Int, Track ) Float -> SiblingBar -> Track -> Track
         lowestClearTrack rightEnds bar track =
             case Dict.get ( bar.row, track ) rightEnds of
                 Just right ->
@@ -891,7 +888,7 @@ stackSiblingBars clearance bars =
         |> List.foldl
             (\bar ( tracks, rightEnds ) ->
                 let
-                    track : Int
+                    track : Track
                     track =
                         lowestClearTrack rightEnds bar 0
                 in
@@ -903,7 +900,7 @@ stackSiblingBars clearance bars =
         |> Tuple.first
 
 
-raisedBy : Int -> Float
+raisedBy : Track -> Float
 raisedBy track =
     toFloat track * barSpacing
 
