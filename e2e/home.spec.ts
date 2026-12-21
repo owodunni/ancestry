@@ -452,6 +452,27 @@ test("adds a relative from the panel, and deletes them again", async ({
   await expect(page.locator("svg.connectors path")).toHaveCount(14);
 });
 
+test("adds a half sibling who shares only one parent", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+
+  await page
+    .getByRole("group", { name: "Add a relative" })
+    .getByRole("button", { name: "Half sibling through Thomas Hartley" })
+    .click();
+  await expect(page.locator(".card")).toHaveCount(16);
+  await page.getByRole("textbox", { name: "Given names" }).fill("Ada");
+  await page.getByRole("textbox", { name: "Given names" }).press("Enter");
+
+  await expect(
+    page.getByRole("button", { name: /^Ada Hartley/ }),
+  ).toBeVisible();
+  // Hangs from Thomas alone, by one line, with no marriage line.
+  await expect(page.locator("svg.connectors path")).toHaveCount(14 + 1);
+});
+
 test("unlinks a child from their parents", async ({ page }) => {
   await page.goto("./");
   await importFile(page, hartley);

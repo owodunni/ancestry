@@ -673,6 +673,36 @@ editing =
                         , button "Child" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (Child Nothing))
                         , button "Parent" >> Query.has [ Selector.disabled True ]
                         ]
+        , Test.test "the panel adds half siblings through either parent" <|
+            \() ->
+                Main.view editingRose
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Add a relative") ]
+                    |> Expect.all
+                        [ button "Half sibling through Thomas Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSibling "thomas"))
+                        , button "Half sibling through Ellen Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSibling "ellen"))
+                        ]
+        , Test.test "with one parent known and siblings, the panel adds a parent of them only" <|
+            \() ->
+                editingRose
+                    |> step (Unlink "thomas-ellen" "ellen")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Add a relative") ]
+                    |> button "Parent of Rose Hartley only"
+                    |> Event.simulate Event.click
+                    |> Event.expect (AddRelative "rose" ParentOfOnlyThem)
+        , Test.test "someone married can still have a child with someone unknown" <|
+            \() ->
+                opened
+                    |> step (Select "thomas")
+                    |> step (Edit True)
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Add a relative") ]
+                    |> button "Child with someone unknown"
+                    |> Event.simulate Event.click
+                    |> Event.expect (AddRelative "thomas" (Child Nothing))
         , Test.test "an added relative gets a card at once and opens for editing" <|
             \() ->
                 let

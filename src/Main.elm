@@ -1004,6 +1004,9 @@ forgetWhoIsGone file =
                         Child (Just family) ->
                             not (List.any (\f -> f.id == family) file.tree.families)
 
+                        HalfSibling parent ->
+                            not (stillThere parent)
+
                         _ ->
                             False
                    )
@@ -1605,14 +1608,11 @@ viewEditor tree draft linkForm p =
     , Html.div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "role" "group", Attr.attribute "aria-label" "Add a relative" ]
         (Html.span [ Attr.class "text-ink-soft" ] [ Html.text "Add" ]
             :: fileButton [ Events.onClick (AddRelative p.id Parent), Attr.disabled (not canAddParent) ] "Parent"
-            :: fileButton [ Events.onClick (AddRelative p.id Spouse) ] "Spouse"
+            :: List.map (\( label, relative ) -> fileButton [ Events.onClick (AddRelative p.id relative) ] label) (parentOfOnlyThem tree p)
+            ++ fileButton [ Events.onClick (AddRelative p.id Spouse) ] "Spouse"
             :: fileButton [ Events.onClick (AddRelative p.id Sibling), Attr.disabled (birthFamily == Nothing) ] "Sibling"
-            :: (if List.isEmpty families then
-                    [ fileButton [ Events.onClick (AddRelative p.id (Child Nothing)) ] "Child" ]
-
-                else
-                    []
-               )
+            :: List.map (\( label, relative ) -> fileButton [ Events.onClick (AddRelative p.id relative) ] label) (halfSiblingRelatives tree p)
+            ++ List.map (\( label, relative ) -> fileButton [ Events.onClick (AddRelative p.id relative) ] label) (childWithNobodyElseKnown tree p)
         )
 
     -- Lazy: sorting everyone for the list is slow in a big tree, and typing redraws.
@@ -1650,22 +1650,31 @@ viewLinkForm tree linkForm p =
         relatives : List ( String, String, Relative )
         relatives =
             ( "parent", "Parent", Parent )
-                :: ( "spouse", "Spouse", Spouse )
+                :: List.map (\( label, relative ) -> ( "parent-of-only-them", label, relative )) (parentOfOnlyThem tree p)
+                ++ ( "spouse", "Spouse", Spouse )
                 :: ( "sibling", "Sibling", Sibling )
-                :: (case Tree.familiesOf p.id tree of
-                        [] ->
-                            [ ( "child", "Child", Child Nothing ) ]
+                :: List.map
+                    (\( label, relative ) ->
+                        ( case relative of
+                            HalfSibling parent ->
+                                "half-sibling-" ++ parent
 
-                        families ->
-                            List.map
-                                (\family ->
-                                    ( "child-" ++ family.id
-                                    , "Child" ++ withPartners (otherPartners tree p family)
-                                    , Child (Just family.id)
-                                    )
-                                )
-                                families
-                   )
+                            _ ->
+                                "half-sibling"
+                        , label
+                        , relative
+                        )
+                    )
+                    (halfSiblingRelatives tree p)
+                ++ List.map
+                    (\family ->
+                        ( "child-" ++ family.id
+                        , "Child" ++ withPartners (otherPartners tree p family)
+                        , Child (Just family.id)
+                        )
+                    )
+                    (Tree.familiesOf p.id tree)
+                ++ List.map (\( label, relative ) -> ( "child", label, relative )) (childWithNobodyElseKnown tree p)
     in
     Html.fieldset [ boxClass ]
         [ Html.legend [ Attr.class "px-1 text-ink-soft" ] [ Html.text "Link someone already in the tree" ]
@@ -1820,6 +1829,52 @@ boolAttribute bool =
         "false"
 
 
+{-| Offered when they share their one known parent with siblings, who
+need not share the other.
+-}
+parentOfOnlyThem : Tree -> Person -> List ( String, Relative )
+parentOfOnlyThem tree p =
+    case Tree.birthFamily p.id tree of
+        Just family ->
+            if List.length family.partners == 1 && List.length family.children > 1 then
+                [ ( "Parent of " ++ fullName p ++ " only", ParentOfOnlyThem ) ]
+
+            else
+                []
+
+        Nothing ->
+            []
+
+
+{-| With one parent known, any sibling may be a half sibling already, so
+half siblings are told apart only once both parents are known.
+-}
+halfSiblingRelatives : Tree -> Person -> List ( String, Relative )
+halfSiblingRelatives tree p =
+    case Tree.birthFamily p.id tree |> Maybe.map (.partners >> peopleIn tree) of
+        Just ((_ :: _ :: _) as parents) ->
+            List.map (\parent -> ( "Half sibling through " ++ fullName parent, HalfSibling parent.id )) parents
+
+        _ ->
+            []
+
+
+{-| A family they head alone takes such a child already.
+-}
+childWithNobodyElseKnown : Tree -> Person -> List ( String, Relative )
+childWithNobodyElseKnown tree p =
+    case Tree.familiesOf p.id tree of
+        [] ->
+            [ ( "Child", Child Nothing ) ]
+
+        families ->
+            if List.any (\family -> family.partners == [ p.id ]) families then
+                []
+
+            else
+                [ ( "Child with someone unknown", Child Nothing ) ]
+
+
 linkProblemText : LinkProblem -> String
 linkProblemText problem =
     case problem of
@@ -1843,6 +1898,9 @@ linkProblemText problem =
 
         NotTheirFamily ->
             "That family is not theirs."
+
+        NotTheirParent ->
+            "That is not one of their parents."
 
         TanglesTheLine ->
             "That would make someone their own ancestor, or marry them into their own line."

@@ -247,9 +247,18 @@ nthWrappingAround n items =
     List.drop (modBy (max 1 (List.length items)) n) items |> List.head
 
 
-waysToRelate : List Family -> List Relative
-waysToRelate families =
-    Parent :: Spouse :: Sibling :: Child Nothing :: List.map (.id >> Just >> Child) families
+{-| Every way to relate someone to this person, half siblings through each
+of their parents included.
+-}
+waysToRelate : PersonId -> Tree -> List Relative
+waysToRelate id t =
+    Parent
+        :: ParentOfOnlyThem
+        :: Spouse
+        :: Sibling
+        :: Child Nothing
+        :: List.map (.id >> Just >> Child) (Tree.familiesOf id t)
+        ++ List.map HalfSibling (Tree.birthFamily id t |> Maybe.map .partners |> Maybe.withDefault [])
 
 
 updateNthKeyWrappingAround : Int -> (v -> v) -> Dict comparable v -> Dict comparable v
@@ -308,9 +317,9 @@ applyFamilyEdit step edit document =
         personAt n =
             nthWrappingAround n (Dict.keys current.people)
 
-        relativeAt : Int -> Relative
-        relativeAt n =
-            nthWrappingAround n (waysToRelate current.families)
+        relativeAt : Int -> PersonId -> Relative
+        relativeAt n id =
+            nthWrappingAround n (waysToRelate id current)
                 |> Maybe.withDefault Spouse
 
         ids : Document.RandomIds
@@ -324,11 +333,11 @@ applyFamilyEdit step edit document =
     case edit of
         AddRelative kind who ->
             personAt who
-                |> Maybe.andThen (\id -> Document.addRelative ids step (relativeAt kind) id document |> Result.toMaybe)
+                |> Maybe.andThen (\id -> Document.addRelative ids step (relativeAt kind id) id document |> Result.toMaybe)
                 |> orUnchanged
 
         Link kind who whom ->
-            Maybe.map2 (\id other -> Document.link step ids.family (relativeAt kind) id other document |> Result.toMaybe) (personAt who) (personAt whom)
+            Maybe.map2 (\id other -> Document.link step ids.family (relativeAt kind id) id other document |> Result.toMaybe) (personAt who) (personAt whom)
                 |> Maybe.andThen identity
                 |> orUnchanged
 
