@@ -497,6 +497,35 @@ test("reloading the page keeps the tree and its unsaved changes", async ({
   expect(errors).toEqual([]);
 });
 
+test("each tab keeps its own tree across reloads", async ({
+  page,
+  context,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await expect(page.locator(".card")).toHaveCount(15);
+
+  const other = await context.newPage();
+  await other.goto("./");
+  await expect(
+    other.getByRole("button", { name: "John Doe: start a new tree" }),
+  ).toBeVisible();
+  await other
+    .getByRole("button", { name: "John Doe: start a new tree" })
+    .click();
+  await expect(other.locator(".card")).toHaveCount(1);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The Hartley family",
+  );
+  await expect(page.locator(".card")).toHaveCount(15);
+  await other.reload();
+  await expect(other.getByRole("heading", { level: 1 })).toHaveText(
+    "Our family",
+  );
+});
+
 test("a stored tree that cannot be opened is kept to download until a new tree replaces it", async ({
   page,
 }) => {
@@ -504,14 +533,14 @@ test("a stored tree that cannot be opened is kept to download until a new tree r
   const damaged = '{"version":1,"name":"hartley.json"';
   await page.goto("./");
   await page.evaluate((text) => {
-    localStorage.setItem("ancestry-session", text);
+    sessionStorage.setItem("ancestry-session", text);
   }, damaged);
   await page.reload();
   await page.reload();
 
   const alert = page.getByRole("alert");
   await expect(alert).toContainText(
-    "The tree from your last visit could not be opened.",
+    "The tree this tab had open could not be opened.",
   );
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);

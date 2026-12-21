@@ -1207,10 +1207,10 @@ unopenedSessionAlert unopened =
             [ Html.text
                 (case unopened.problem of
                     Session.SavedByNewerVersion ->
-                        "The tree from your last visit was kept by a newer version of Ancestry. Reload the page to get it, or download the tree to keep it."
+                        "The tree this tab had open was kept by a newer version of Ancestry. Reload the page to get it, or download the tree to keep it."
 
                     Session.Damaged ->
-                        "The tree from your last visit could not be opened. Download it to keep it."
+                        "The tree this tab had open could not be opened. Download it to keep it."
                 )
             ]
         , Html.p [ Attr.class "mt-1 text-ink-soft" ] [ Html.text "The next tree you open or start replaces it." ]

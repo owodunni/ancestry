@@ -10,11 +10,13 @@ import { Elm } from "./Main.elm";
 
 const sessionKey = "ancestry-session";
 
+// Session storage, not local storage: each tab keeps its own tree, so tabs
+// never overwrite each other's. It is gone once the tab is closed.
 // Storage can be turned off or full; the page still works without it, only
 // forgetting the tree on reload.
 function storedSession(): string | null {
   try {
-    return localStorage.getItem(sessionKey);
+    return sessionStorage.getItem(sessionKey);
   } catch {
     return null;
   }
@@ -30,7 +32,7 @@ const app = Elm.Main.init({
 
 app.ports.storeSession.subscribe((session) => {
   try {
-    localStorage.setItem(sessionKey, session);
+    sessionStorage.setItem(sessionKey, session);
   } catch {
     // Full or turned off: see storedSession.
   }

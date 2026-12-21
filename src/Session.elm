@@ -1,7 +1,7 @@
 module Session exposing (Session, Unreadable(..), decode, encode)
 
-{-| The open tree, kept in the browser between visits so that reloading the
-page carries on where it left off.
+{-| The open tree, kept by the browser for the tab it is open in, so that
+reloading the page carries on where it left off.
 
     { "version": 1
     , "name": "hartley.json"
