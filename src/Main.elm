@@ -115,13 +115,10 @@ type alias Draft =
     }
 
 
-{-| The person to link is found by typing their name and choosing among the
-suggestions; `highlighted` is the suggestion the arrow keys are on.
--}
 type alias LinkForm =
     { relative : Relative
-    , typed : String
-    , highlighted : Int
+    , typedName : String
+    , highlightedSuggestion : Int
     , other : Maybe PersonId
     , problem : Maybe LinkProblem
     }
@@ -129,7 +126,7 @@ type alias LinkForm =
 
 emptyLinkForm : LinkForm
 emptyLinkForm =
-    { relative = Spouse, typed = "", highlighted = 0, other = Nothing, problem = Nothing }
+    { relative = Spouse, typedName = "", highlightedSuggestion = 0, other = Nothing, problem = Nothing }
 
 
 type alias Pointer =
@@ -384,32 +381,19 @@ updateModel msg model =
         ChooseLinkRelative relative ->
             ( mapLinkForm (\form -> { form | relative = relative, problem = Nothing }) model, Cmd.none )
 
-        TypeLinkName typed ->
-            ( mapLinkForm (\form -> { form | typed = typed, highlighted = 0, other = Nothing, problem = Nothing }) model, Cmd.none )
+        TypeLinkName typedName ->
+            ( mapLinkForm (\form -> { form | typedName = typedName, highlightedSuggestion = 0, other = Nothing, problem = Nothing }) model, Cmd.none )
 
         HighlightLinkSuggestion index ->
-            ( mapLinkForm (\form -> { form | highlighted = index }) model, Cmd.none )
+            ( mapLinkForm (\form -> { form | highlightedSuggestion = index }) model, Cmd.none )
 
         ChooseLinkPerson other ->
-            ( mapFile
-                (\file ->
-                    let
-                        form : LinkForm
-                        form =
-                            file.linkForm
-                    in
-                    { file
-                        | linkForm =
-                            { form
-                                | other = Just other
-                                , typed = Tree.person other file.tree |> Maybe.map fullName |> Maybe.withDefault form.typed
-                                , problem = Nothing
-                            }
-                    }
-                )
-                model
-            , Cmd.none
-            )
+            let
+                otherName : Maybe String
+                otherName =
+                    model.file |> Maybe.andThen (.tree >> Tree.person other) |> Maybe.map fullName
+            in
+            ( mapLinkForm (\form -> { form | other = Just other, typedName = Maybe.withDefault form.typedName otherName, problem = Nothing }) model, Cmd.none )
 
         Link id relative other ->
             let
@@ -1079,9 +1063,8 @@ viewHeader model =
                 |> Maybe.withDefault (Html.text "")
             , importErrorAlert model.importError
             ]
-        , Html.button
-            [ Attr.type_ "button"
-            , Attr.class "relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border border-rule bg-card md:hidden print:hidden"
+        , iconButton
+            [ Attr.class "relative rounded-lg border border-rule bg-card md:hidden print:hidden"
             , Attr.attribute "aria-label" "Menu"
             , Attr.attribute "aria-expanded" (boolAttribute model.menuOpen)
             , Attr.attribute "aria-controls" headerMenuId
@@ -1100,17 +1083,12 @@ viewHeader model =
         ]
 
 
-{-| A 20px line drawing, in the colour of the text beside it.
--}
 icon : String -> Html msg
 icon path =
     Svg.svg [ SvgAttr.viewBox "0 0 20 20", SvgAttr.width "20", SvgAttr.height "20", SvgAttr.class "shrink-0", Attr.attribute "aria-hidden" "true" ]
         [ Svg.path [ SvgAttr.d path, SvgAttr.fill "none", SvgAttr.stroke "currentColor", SvgAttr.strokeWidth "1.75", SvgAttr.strokeLinecap "round", SvgAttr.strokeLinejoin "round" ] [] ]
 
 
-{-| A button in the header's menu: a row of the drop-down on a phone, a
-button of its own beside the title on a larger screen.
--}
 menuButton : String -> String -> List (Html.Attribute Msg) -> Html Msg
 menuButton iconPath label attributes =
     Html.button
@@ -1147,7 +1125,7 @@ fileButton : List (Html.Attribute Msg) -> String -> Html Msg
 fileButton attributes label =
     Html.button
         (Attr.type_ "button"
-            :: Attr.class "min-h-11 cursor-pointer rounded-lg border border-rule bg-card px-3 font-medium md:px-4 disabled:cursor-default disabled:opacity-50"
+            :: Attr.class "min-h-11 cursor-pointer rounded-lg border border-rule bg-card px-4 font-medium disabled:cursor-default disabled:opacity-50"
             :: attributes
         )
         [ Html.text label ]
@@ -1201,8 +1179,6 @@ viewTree { tree, history, layout, focus, selected, editing, draft, linkForm, cam
         ]
 
 
-{-| Floats over the chart's corner: adding someone, undo and redo, and zoom.
--}
 viewToolbar : { coveredOnPhone : Bool } -> History -> Float -> Html Msg
 viewToolbar { coveredOnPhone } history zoom =
     Html.div
@@ -1212,19 +1188,19 @@ viewToolbar { coveredOnPhone } history zoom =
             , ( "max-md:hidden", coveredOnPhone )
             ]
         ]
-        [ toolbarButton [ Events.onClick AddPerson, Attr.attribute "aria-label" "Add person" ] [ icon "M10 4v12M4 10h12" ]
+        [ iconButton [ Events.onClick AddPerson, Attr.attribute "aria-label" "Add person" ] [ icon "M10 4v12M4 10h12" ]
         , Html.div [ Attr.class "flex", Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
-            [ toolbarButton [ Events.onClick Undo, Attr.disabled (List.isEmpty history.past), Attr.attribute "aria-label" "Undo", Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ]
+            [ iconButton [ Events.onClick Undo, Attr.disabled (List.isEmpty history.past), Attr.attribute "aria-label" "Undo", Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ]
                 [ icon "M8 4 4 8l4 4M4 8h8a4 4 0 0 1 0 8H9" ]
-            , toolbarButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-label" "Redo", Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ]
+            , iconButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-label" "Redo", Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ]
                 [ icon "M12 4l4 4-4 4M16 8H8a4 4 0 0 0 0 8h3" ]
             ]
         , Html.div [ Attr.class "flex items-center", Attr.attribute "role" "group", Attr.attribute "aria-label" "Zoom" ]
-            [ toolbarButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= Camera.minZoom), Attr.attribute "aria-label" "Zoom out" ] [ Html.text "−" ]
+            [ iconButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= Camera.minZoom), Attr.attribute "aria-label" "Zoom out" ] [ Html.text "−" ]
             , Html.output [ Attr.class "w-14 text-center tabular-nums", Attr.attribute "aria-live" "polite" ]
                 [ Html.text (String.fromInt (round (zoom * 100)) ++ "%") ]
-            , toolbarButton [ Events.onClick (ZoomBy 1.5), Attr.disabled (zoom >= Camera.maxZoom), Attr.attribute "aria-label" "Zoom in" ] [ Html.text "+" ]
-            , toolbarButton [ Events.onClick Fit, Attr.class "border-l border-rule px-3 font-medium" ] [ Html.text "Fit" ]
+            , iconButton [ Events.onClick (ZoomBy 1.5), Attr.disabled (zoom >= Camera.maxZoom), Attr.attribute "aria-label" "Zoom in" ] [ Html.text "+" ]
+            , iconButton [ Events.onClick Fit, Attr.class "border-l border-rule px-3 font-medium" ] [ Html.text "Fit" ]
             ]
         ]
 
@@ -1250,8 +1226,8 @@ viewFocus lineage p =
         ]
 
 
-toolbarButton : List (Html.Attribute Msg) -> List (Html Msg) -> Html Msg
-toolbarButton attributes content =
+iconButton : List (Html.Attribute Msg) -> List (Html Msg) -> Html Msg
+iconButton attributes content =
     Html.button
         (Attr.type_ "button"
             :: Attr.class "flex min-h-11 min-w-11 cursor-pointer items-center justify-center text-lg disabled:cursor-default disabled:opacity-40"
@@ -1613,9 +1589,7 @@ viewLinkForm tree linkForm p =
         ]
 
 
-{-| A text field that suggests people as their name is typed, following the
-ARIA combobox pattern: the arrow keys move through the suggestions and Enter
-chooses one.
+{-| Follows the ARIA combobox pattern.
 -}
 viewLinkPerson : Tree -> LinkForm -> Person -> Html Msg
 viewLinkPerson tree linkForm p =
@@ -1625,7 +1599,7 @@ viewLinkPerson tree linkForm p =
             if linkForm.other == Nothing then
                 Dict.values tree.people
                     |> List.filter (\other -> other.id /= p.id)
-                    |> NameSearch.matching linkForm.typed
+                    |> NameSearch.matching linkForm.typedName
                     |> List.take 8
 
             else
@@ -1633,7 +1607,7 @@ viewLinkPerson tree linkForm p =
 
         highlighted : Maybe Person
         highlighted =
-            List.drop linkForm.highlighted suggestions |> List.head
+            List.drop linkForm.highlightedSuggestion suggestions |> List.head
 
         suggestionId : Person -> String
         suggestionId other =
@@ -1643,10 +1617,10 @@ viewLinkPerson tree linkForm p =
         keys key =
             case key of
                 "ArrowDown" ->
-                    Just (HighlightLinkSuggestion (min (List.length suggestions - 1) (linkForm.highlighted + 1)))
+                    Just (HighlightLinkSuggestion (min (List.length suggestions - 1) (linkForm.highlightedSuggestion + 1)))
 
                 "ArrowUp" ->
-                    Just (HighlightLinkSuggestion (max 0 (linkForm.highlighted - 1)))
+                    Just (HighlightLinkSuggestion (max 0 (linkForm.highlightedSuggestion - 1)))
 
                 "Enter" ->
                     Maybe.map (.id >> ChooseLinkPerson) highlighted
@@ -1667,7 +1641,7 @@ viewLinkPerson tree linkForm p =
                 , Attr.attribute "aria-controls" "link-suggestions"
                 , Attr.attribute "aria-expanded" (boolAttribute (not (List.isEmpty suggestions)))
                 , Attr.attribute "aria-activedescendant" (highlighted |> Maybe.map suggestionId |> Maybe.withDefault "")
-                , Attr.value linkForm.typed
+                , Attr.value linkForm.typedName
                 , Events.onInput TypeLinkName
                 , Events.preventDefaultOn "keydown"
                     (Decode.field "key" Decode.string
@@ -1695,7 +1669,7 @@ viewLinkPerson tree linkForm p =
                     Html.li
                         [ Attr.id (suggestionId other)
                         , Attr.attribute "role" "option"
-                        , Attr.attribute "aria-selected" (boolAttribute (index == linkForm.highlighted))
+                        , Attr.attribute "aria-selected" (boolAttribute (index == linkForm.highlightedSuggestion))
                         , Attr.class "flex min-h-11 cursor-pointer items-center px-3 text-ink aria-selected:bg-band"
                         , Events.onMouseEnter (HighlightLinkSuggestion index)
                         , Events.onClick (ChooseLinkPerson other.id)
@@ -1704,7 +1678,7 @@ viewLinkPerson tree linkForm p =
                 )
                 suggestions
             )
-        , if linkForm.other == Nothing && not (String.isEmpty (String.trim linkForm.typed)) && List.isEmpty suggestions then
+        , if linkForm.other == Nothing && not (String.isEmpty (String.trim linkForm.typedName)) && List.isEmpty suggestions then
             Html.p [ Attr.class "text-ink-soft", Attr.attribute "role" "status" ] [ Html.text "Nobody in the tree has that name." ]
 
           else

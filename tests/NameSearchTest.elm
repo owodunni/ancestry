@@ -17,20 +17,20 @@ suite =
             \( ( tree, id ), surnameFirst ) ->
                 case Tree.person id tree of
                     Just p ->
-                        (if surnameFirst then
-                            p.surname ++ " " ++ p.given
+                        let
+                            typed : String
+                            typed =
+                                if surnameFirst then
+                                    p.surname ++ " " ++ p.given
 
-                         else
-                            p.given ++ " " ++ p.surname
-                        )
-                            |> (\typed -> NameSearch.matching typed (Dict.values tree.people))
-                            |> (\found ->
-                                    if String.isEmpty (String.trim (p.given ++ p.surname)) then
-                                        Expect.pass
+                                else
+                                    p.given ++ " " ++ p.surname
+                        in
+                        if String.isEmpty (String.trim typed) then
+                            Expect.pass
 
-                                    else
-                                        Expect.equal True (List.member p found)
-                               )
+                        else
+                            NameSearch.matching typed (Dict.values tree.people) |> List.member p |> Expect.equal True
 
                     Nothing ->
                         Expect.fail "the fuzzer gave someone not in the tree"
