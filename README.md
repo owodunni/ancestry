@@ -12,8 +12,8 @@ pnpm run dev # dev server with hot reloading
 ## Cloudflare
 
 `wrangler.jsonc` serves `dist` as static assets from the `ancestry` Worker.
-Cloudflare's Git integration builds with `pnpm run build`, then runs
-`pnpm run deploy` on `main` and `pnpm run deploy:preview` on other branches,
-which uploads a preview version with its own URL. CI waits for the live
+Cloudflare's Git integration runs its defaults: `pnpm run build`, then
+`npx wrangler deploy` on `main` and `npx wrangler versions upload` (a preview
+URL) on other branches. CI waits for the live
 site to serve the pushed commit (a `commit` meta tag), then runs the e2e
 tests against it.
