@@ -1,4 +1,4 @@
-module Fuzzers exposing (Edit, applyEdits, document, edits, tree, treeWithOneMarriageEach, treeWithSomeone)
+module Fuzzers exposing (Edit, applyEdits, editedDocument, edits, tree, treeWithOneMarriageEach, treeWithSomeone)
 
 {-| Random family trees and documents for property tests.
 
@@ -11,7 +11,7 @@ is born into at most one family. Cousins and other relatives may marry.
 import Dict exposing (Dict)
 import Document exposing (Document, Versioned)
 import Fuzz exposing (Fuzzer)
-import Set
+import Set exposing (Set)
 import Tree exposing (Death(..), Family, Person, PersonId, Tree)
 
 
@@ -29,14 +29,13 @@ tree =
                     )
                     Fuzz.string
                     (Fuzz.sequence (List.map person (List.range 0 (count - 1))))
-                    (Fuzz.listOfLengthBetween 0 count (family count)
+                    (Fuzz.listOfLengthBetween 0 count (familyWithChildrenListedAfterPartners count)
                         |> Fuzz.map (List.indexedMap (\index f -> { f | id = "f" ++ String.fromInt index }))
                     )
             )
 
 
-{-| A tree where nobody is a partner in more than one family, as the layout
-expects until it handles several marriages.
+{-| As the layout expects until it handles several marriages.
 -}
 treeWithOneMarriageEach : Fuzzer Tree
 treeWithOneMarriageEach =
@@ -44,18 +43,15 @@ treeWithOneMarriageEach =
         (\t ->
             { t
                 | families =
-                    List.foldl
-                        (\f ( kept, married ) ->
+                    filterMapGivenEarlier .partners
+                        (\married f ->
                             if List.any (\partner -> Set.member partner married) f.partners then
-                                ( kept, married )
+                                Nothing
 
                             else
-                                ( f :: kept, List.foldl Set.insert married f.partners )
+                                Just f
                         )
-                        ( [], Set.empty )
                         t.families
-                        |> Tuple.first
-                        |> List.reverse
             }
         )
         tree
@@ -76,23 +72,7 @@ personId index =
 
 person : Int -> Fuzzer Person
 person index =
-    Fuzz.constant
-        (\given surname birthSurname born birthPlace death occupation photoUrl story sources featured ->
-            { id = personId index
-            , given = given
-            , surname = surname
-            , birthSurname = birthSurname
-            , born = born
-            , birthPlace = birthPlace
-            , death = death
-            , occupation = occupation
-            , photoUrl = photoUrl
-            , story = story
-            , sources = sources
-            , featured = featured
-            }
-        )
-        |> Fuzz.andMap Fuzz.string
+    Fuzz.map (Person (personId index)) Fuzz.string
         |> Fuzz.andMap Fuzz.string
         |> Fuzz.andMap Fuzz.string
         |> Fuzz.andMap (Fuzz.maybe year)
@@ -118,50 +98,53 @@ deathOrLiving =
         ]
 
 
-{-| One or two partners and children who all come later in the list than
-the partners, so that nobody can be their own ancestor. The id is set by
-`tree`.
--}
-family : Int -> Fuzzer Family
-family count =
-    Fuzz.map4
-        (\first second married childPicks ->
+familyWithChildrenListedAfterPartners : Int -> Fuzzer Family
+familyWithChildrenListedAfterPartners count =
+    let
+        index : Fuzzer Int
+        index =
+            Fuzz.intRange 0 (count - 1)
+    in
+    Fuzz.map3
+        (\partners married childPicks ->
             let
-                partners : List Int
-                partners =
-                    Set.toList (Set.fromList (first :: List.filterMap identity [ second ]))
-
                 eldest : Int
                 eldest =
                     List.maximum partners |> Maybe.withDefault 0
             in
             { id = ""
-            , partners = List.map personId partners
+            , partners = List.map personId (unique partners)
             , married = married
-            , children =
-                childPicks
-                    |> List.filter (\pick -> pick > eldest)
-                    |> Set.fromList
-                    |> Set.toList
-                    |> List.map personId
+            , children = List.filter (\pick -> pick > eldest) childPicks |> unique |> List.map personId
             }
         )
-        (Fuzz.intRange 0 (count - 1))
-        (Fuzz.maybe (Fuzz.intRange 0 (count - 1)))
+        (Fuzz.listOfLengthBetween 1 2 index)
         (Fuzz.maybe year)
-        (Fuzz.listOfLengthBetween 0 4 (Fuzz.intRange 0 (count - 1)))
+        (Fuzz.listOfLengthBetween 0 4 index)
+
+
+unique : List comparable -> List comparable
+unique =
+    Set.fromList >> Set.toList
 
 
 bornIntoOneFamilyOnly : List Family -> List Family
-bornIntoOneFamilyOnly families =
+bornIntoOneFamilyOnly =
+    filterMapGivenEarlier .children (\born f -> Just { f | children = List.filter (\c -> not (Set.member c born)) f.children })
+
+
+{-| Decides on each family knowing the ids `used` by the families kept before it.
+-}
+filterMapGivenEarlier : (Family -> List PersonId) -> (Set PersonId -> Family -> Maybe Family) -> List Family -> List Family
+filterMapGivenEarlier used decide families =
     List.foldl
-        (\f ( kept, born ) ->
-            let
-                children : List PersonId
-                children =
-                    List.filter (\c -> not (Set.member c born)) f.children
-            in
-            ( { f | children = children } :: kept, List.foldl Set.insert born children )
+        (\f ( kept, seen ) ->
+            case decide seen f of
+                Just keep ->
+                    ( keep :: kept, List.foldl Set.insert seen (used keep) )
+
+                Nothing ->
+                    ( kept, seen )
         )
         ( [], Set.empty )
         families
@@ -178,13 +161,13 @@ withoutMarryingAncestors =
                 withIt =
                     kept ++ [ f ]
 
-                asTree : Tree
-                asTree =
-                    { name = "", people = Dict.empty, families = withIt }
+                isAncestorOrDescendant : PersonId -> PersonId -> Bool
+                isAncestorOrDescendant other partner =
+                    other /= partner && Set.member other (Tree.directLine partner { name = "", people = Dict.empty, families = withIt })
 
                 marriesAncestor : Family -> Bool
                 marriesAncestor { partners } =
-                    List.any (\partner -> List.any (\other -> other /= partner && Set.member other (Tree.directLine partner asTree)) partners) partners
+                    List.any (\partner -> List.any (\other -> isAncestorOrDescendant other partner) partners) partners
             in
             if List.any marriesAncestor withIt then
                 kept
@@ -195,10 +178,8 @@ withoutMarryingAncestors =
         []
 
 
-{-| A change one copy of a document makes. Everything about the change
-follows from its tie-breaker, so two copies that reach the same version with
-the same tie-breaker hold the same element, as they would with real random
-tie-breakers.
+{-| The tie-breaker decides the whole change, so equal versions and
+tie-breakers mean equal elements, as with real random tie-breakers.
 -}
 type Edit
     = Rename Int
@@ -225,42 +206,31 @@ applyEdit : Edit -> Document -> Document
 applyEdit edit doc =
     case edit of
         Rename tieBreaker ->
-            { doc | name = revise tieBreaker (\_ -> "Tree " ++ String.fromInt tieBreaker) doc.name }
+            { doc | name = revise tieBreaker False (\_ -> "Tree " ++ String.fromInt tieBreaker) doc.name }
 
         EditPerson target tieBreaker ->
             { doc
                 | people =
-                    updateNth target
-                        (revise tieBreaker (\p -> { p | given = "Given " ++ String.fromInt tieBreaker })
-                            >> (\element -> { element | deleted = modBy 4 tieBreaker == 0 })
-                        )
-                        doc.people
+                    updateNthKeyWrappingAround target (revise tieBreaker (modBy 4 tieBreaker == 0) (\p -> { p | given = "Given " ++ String.fromInt tieBreaker })) doc.people
             }
 
         EditFamily target tieBreaker ->
             { doc
                 | families =
-                    updateNth target
-                        (revise tieBreaker (\f -> { f | married = Just tieBreaker })
-                            >> (\element -> { element | deleted = modBy 5 tieBreaker == 0 })
-                        )
-                        doc.families
+                    updateNthKeyWrappingAround target (revise tieBreaker (modBy 5 tieBreaker == 0) (\f -> { f | married = Just tieBreaker })) doc.families
             }
 
         MoveChild target tieBreaker ->
-            { doc | children = updateNth target (revise tieBreaker (\_ -> { order = tieBreaker })) doc.children }
+            { doc | children = updateNthKeyWrappingAround target (revise tieBreaker False (\_ -> { order = tieBreaker })) doc.children }
 
 
-revise : Int -> (a -> a) -> Versioned a -> Versioned a
-revise tieBreaker change element =
-    { element | version = element.version + 1, tieBreaker = tieBreaker, value = change element.value }
+revise : Int -> Bool -> (a -> a) -> Versioned a -> Versioned a
+revise tieBreaker deleted change element =
+    { version = element.version + 1, tieBreaker = tieBreaker, deleted = deleted, value = change element.value }
 
 
-{-| Change the element at this place in key order, counting round, so any
-number picks something when there is anything to pick.
--}
-updateNth : Int -> (v -> v) -> Dict comparable v -> Dict comparable v
-updateNth n change elements =
+updateNthKeyWrappingAround : Int -> (v -> v) -> Dict comparable v -> Dict comparable v
+updateNthKeyWrappingAround n change elements =
     case List.drop (modBy (max 1 (Dict.size elements)) n) (Dict.keys elements) of
         key :: _ ->
             Dict.update key (Maybe.map change) elements
@@ -269,8 +239,6 @@ updateNth n change elements =
             elements
 
 
-{-| A document that has been edited since it was imported.
--}
-document : Fuzzer Document
-document =
+editedDocument : Fuzzer Document
+editedDocument =
     Fuzz.map2 (\t changes -> applyEdits changes (Document.fromTree t)) tree edits

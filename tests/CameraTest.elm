@@ -77,28 +77,33 @@ suite =
                     |> .zoom
                     |> Expect.within (Absolute 1.0e-9) 0.03
         , Test.describe "for any camera"
-            [ Test.fuzz (Fuzz.triple zoomFactor point anyCamera) "zooming keeps what is under the pointer there" <|
-                \( factor, pointer, before ) ->
+            [ Test.fuzz zoomGesture "zooming keeps what is under the pointer there" <|
+                \( factor, onChart, before ) ->
                     let
-                        onChart : Point
-                        onChart =
-                            viewToChart before pointer
+                        pointer : Point
+                        pointer =
+                            Camera.chartToView before onChart
                     in
                     Camera.zoomAround factor pointer before
                         |> (\after -> Camera.chartToView after onChart)
                         |> expectPoint pointer
-            , Test.fuzz (Fuzz.triple zoomFactor point anyCamera) "zoom stays between its smallest and largest" <|
+            , Test.fuzz zoomGesture "zoom stays between its smallest and largest" <|
                 \( factor, pointer, before ) ->
                     Camera.zoomAround factor pointer before
                         |> .zoom
                         |> Expect.all [ Expect.atLeast Camera.minZoom, Expect.atMost Camera.maxZoom ]
             , Test.fuzz (Fuzz.triple point point anyCamera) "two fingers moving together pan as one would" <|
                 \( finger, move, before ) ->
-                    Camera.pinch
-                        { before = ( finger, { finger | x = finger.x + 10 } )
-                        , after = ( { x = finger.x + move.x, y = finger.y + move.y }, { x = finger.x + 10 + move.x, y = finger.y + move.y } )
-                        }
-                        before
+                    let
+                        fingers : ( Point, Point )
+                        fingers =
+                            ( finger, { finger | x = finger.x + 10 } )
+
+                        shift : Point -> Point
+                        shift p =
+                            { x = p.x + move.x, y = p.y + move.y }
+                    in
+                    Camera.pinch { before = fingers, after = Tuple.mapBoth shift shift fingers } before
                         |> expectCamera (Camera.panBy move.x move.y before)
             , Test.fuzz (Fuzz.pair size size) "fitting centres the chart across the view, at no more than full size" <|
                 \( view, chart ) ->
@@ -125,35 +130,34 @@ expectPoint expected actual =
         ()
 
 
-viewToChart : Camera -> Point -> Point
-viewToChart c p =
-    { x = (p.x - c.x) / c.zoom, y = (p.y - c.y) / c.zoom }
-
-
 expectCamera : Camera -> Camera -> Expect.Expectation
 expectCamera expected actual =
     Expect.all
-        [ \_ -> expectPoint { x = expected.x, y = expected.y } { x = actual.x, y = actual.y }
+        [ \_ -> Expect.within (Absolute 1.0e-6) expected.x actual.x
+        , \_ -> Expect.within (Absolute 1.0e-6) expected.y actual.y
         , \_ -> Expect.within (Absolute 1.0e-9) expected.zoom actual.zoom
         ]
         ()
 
 
+zoomGesture : Fuzzer ( Float, Point, Camera )
+zoomGesture =
+    Fuzz.triple (Fuzz.floatRange 0.01 100) point anyCamera
+
+
 anyCamera : Fuzzer Camera
 anyCamera =
-    Fuzz.map2 (\{ x, y } zoom -> { x = x, y = y, zoom = zoom }) point (Fuzz.floatRange Camera.minZoom Camera.maxZoom)
+    Fuzz.map3 Camera coordinate coordinate (Fuzz.floatRange Camera.minZoom Camera.maxZoom)
 
 
 point : Fuzzer Point
 point =
-    Fuzz.map2 Point (Fuzz.floatRange -5000 5000) (Fuzz.floatRange -5000 5000)
+    Fuzz.map2 Point coordinate coordinate
 
 
-{-| From a hard pinch in to a hard pinch out.
--}
-zoomFactor : Fuzzer Float
-zoomFactor =
-    Fuzz.floatRange 0.01 100
+coordinate : Fuzzer Float
+coordinate =
+    Fuzz.floatRange -5000 5000
 
 
 size : Fuzzer Camera.Size
