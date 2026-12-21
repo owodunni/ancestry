@@ -352,7 +352,7 @@ updateModel msg model =
             ( { model | menuOpen = not model.menuOpen }, Cmd.none )
 
         Import ->
-            ( { model | menuOpen = False }, File.Select.file [ ".ged", ".ancestry", "application/zip", ".zip" ] Imported )
+            ( { model | menuOpen = False }, File.Select.file [ ".ged", ".ancestry" ] Imported )
 
         Imported file ->
             ( model
