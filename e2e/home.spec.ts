@@ -675,7 +675,7 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
   await expect(zoom).toBeVisible();
 });
 
-test("on a phone the header is one row of icons beside the title, with undo, redo, import and export in a menu that drops down over the chart", async ({
+test("on a phone the header is one row, with import and export in a menu that drops down over the chart, and editing in the chart's toolbar", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 667 });
@@ -688,24 +688,25 @@ test("on a phone the header is one row of icons beside the title, with undo, red
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await importFile(page, hartley);
   await expect(importButton).toBeHidden();
-  await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "Add person" })).toBeVisible();
-  expect(
-    (await screenBoxOf(page.getByRole("banner"))).height,
-  ).toBeLessThanOrEqual(70);
+  const banner = page.getByRole("banner");
+  expect((await screenBoxOf(banner)).height).toBeLessThanOrEqual(70);
+
+  const toolbar = page.locator("#chart-toolbar");
+  for (const name of ["Add person", "Undo", "Redo", "Zoom in", "Fit"]) {
+    await expect(toolbar.getByRole("button", { name })).toBeInViewport({
+      ratio: 1,
+    });
+  }
 
   await menu.click();
-  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
-  expect(
-    (await screenBoxOf(page.getByRole("banner"))).height,
-  ).toBeLessThanOrEqual(70);
+  expect((await screenBoxOf(banner)).height).toBeLessThanOrEqual(70);
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 
   await page.mouse.click(100, 400);
   await expect(menu).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+  await expect(importButton).toBeHidden();
   await expect(
     page.getByRole("complementary", { name: "Selected person" }),
   ).toBeHidden();

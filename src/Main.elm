@@ -1056,9 +1056,9 @@ placeholderCard action label =
         ]
 
 
-{-| The family's name and summary, with the buttons on the right, above where
-the side panel opens. On a phone the buttons sit beside the title as icons,
-"Add person" and a menu that drops down over the chart with the rest.
+{-| The family's name and summary, with the file buttons on the right, above
+where the side panel opens. On a phone the file buttons are in a menu that
+drops down over the chart.
 -}
 viewHeader : Model -> Html Msg
 viewHeader model =
@@ -1079,46 +1079,23 @@ viewHeader model =
                 |> Maybe.withDefault (Html.text "")
             , importErrorAlert model.importError
             ]
-        , Html.div [ Attr.class "relative", toolbarClass ]
-            [ case model.file of
-                Just _ ->
-                    Html.button
-                        [ Attr.type_ "button"
-                        , Attr.class "flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-rule bg-card font-medium md:px-4"
-                        , Events.onClick AddPerson
-                        ]
-                        [ icon "M10 4v12M4 10h12", Html.span [ Attr.class "max-md:sr-only" ] [ Html.text "Add person" ] ]
-
-                Nothing ->
-                    Html.text ""
-            , Html.button
-                [ Attr.type_ "button"
-                , Attr.class "flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border border-rule bg-card md:hidden"
-                , Attr.attribute "aria-label" "Menu"
-                , Attr.attribute "aria-expanded" (boolAttribute model.menuOpen)
-                , Attr.attribute "aria-controls" headerMenuId
-                , Events.onClick ToggleMenu
-                ]
-                [ icon "M3 5h14M3 10h14M3 15h14" ]
+        , Html.button
+            [ Attr.type_ "button"
+            , Attr.class "relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border border-rule bg-card md:hidden print:hidden"
+            , Attr.attribute "aria-label" "Menu"
+            , Attr.attribute "aria-expanded" (boolAttribute model.menuOpen)
+            , Attr.attribute "aria-controls" headerMenuId
+            , Events.onClick ToggleMenu
             ]
-        , Html.div
+            [ icon "M3 5h14M3 10h14M3 15h14" ]
+        , Html.nav
             [ Attr.id headerMenuId
+            , Attr.attribute "aria-label" "File"
             , Attr.classList [ ( "max-md:hidden", not model.menuOpen ) ]
-            , Attr.class "flex gap-x-6 max-md:absolute max-md:top-full max-md:right-4 max-md:mt-1 max-md:min-w-44 max-md:flex-col max-md:overflow-hidden max-md:rounded-lg max-md:border max-md:border-rule max-md:bg-card max-md:shadow-lg"
+            , Attr.class "flex gap-2 font-sans text-[15px] print:hidden max-md:absolute max-md:top-full max-md:right-4 max-md:mt-1 max-md:min-w-44 max-md:flex-col max-md:gap-0 max-md:overflow-hidden max-md:rounded-lg max-md:border max-md:border-rule max-md:bg-card max-md:shadow-lg"
             ]
-            [ case model.file of
-                Just file ->
-                    Html.div [ menuGroupClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
-                        [ menuButton "M8 4 4 8l4 4M4 8h8a4 4 0 0 1 0 8H9" "Undo" [ Events.onClick Undo, Attr.disabled (List.isEmpty file.history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ]
-                        , menuButton "M12 4l4 4-4 4M16 8H8a4 4 0 0 0 0 8h3" "Redo" [ Events.onClick Redo, Attr.disabled (List.isEmpty file.history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ]
-                        ]
-
-                Nothing ->
-                    Html.text ""
-            , Html.nav [ menuGroupClass, Attr.class "max-md:not-first:border-t max-md:not-first:border-rule", Attr.attribute "aria-label" "File" ]
-                [ menuButton "M10 3v9M6 8l4 4 4-4M4 14v3h12v-3" "Import…" [ Events.onClick Import ]
-                , menuButton "M10 12V3M6 7l4-4 4 4M4 14v3h12v-3" "Export" [ Events.onClick Export, Attr.disabled (model.file == Nothing) ]
-                ]
+            [ menuButton "M10 3v9M6 8l4 4 4-4M4 14v3h12v-3" "Import…" [ Events.onClick Import ]
+            , menuButton "M10 12V3M6 7l4-4 4 4M4 14v3h12v-3" "Export" [ Events.onClick Export, Attr.disabled (model.file == Nothing) ]
             ]
         ]
 
@@ -1129,11 +1106,6 @@ icon : String -> Html msg
 icon path =
     Svg.svg [ SvgAttr.viewBox "0 0 20 20", SvgAttr.width "20", SvgAttr.height "20", SvgAttr.class "shrink-0", Attr.attribute "aria-hidden" "true" ]
         [ Svg.path [ SvgAttr.d path, SvgAttr.fill "none", SvgAttr.stroke "currentColor", SvgAttr.strokeWidth "1.75", SvgAttr.strokeLinecap "round", SvgAttr.strokeLinejoin "round" ] [] ]
-
-
-menuGroupClass : Html.Attribute msg
-menuGroupClass =
-    Attr.class "flex gap-2 font-sans text-[15px] max-md:flex-col max-md:gap-0 print:hidden"
 
 
 {-| A button in the header's menu: a row of the drop-down on a phone, a
@@ -1171,11 +1143,6 @@ droppedFile =
     Decode.at [ "dataTransfer", "files" ] (Decode.index 0 File.decoder)
 
 
-toolbarClass : Html.Attribute msg
-toolbarClass =
-    Attr.class "flex gap-2 font-sans text-[15px] print:hidden"
-
-
 fileButton : List (Html.Attribute Msg) -> String -> Html Msg
 fileButton attributes label =
     Html.button
@@ -1187,7 +1154,7 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, settledZoom, moving, sheetPull } =
+viewTree { tree, history, layout, focus, selected, editing, draft, linkForm, camera, settledZoom, moving, sheetPull } =
     Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
         [ Html.div [ Attr.class "relative flex max-h-full min-h-0 min-w-0 flex-[999_1_560px]" ]
             [ Html.section
@@ -1215,7 +1182,7 @@ viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, sett
 
               else
                 Html.text ""
-            , viewZoomButtons { coveredOnPhone = selected /= Nothing } camera.zoom
+            , viewToolbar { coveredOnPhone = selected /= Nothing } history camera.zoom
             , focus
                 |> Maybe.andThen (\{ on, lineage } -> Tree.person on tree |> Maybe.map (viewFocus lineage))
                 |> Maybe.withDefault (Html.text "")
@@ -1234,21 +1201,31 @@ viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, sett
         ]
 
 
-viewZoomButtons : { coveredOnPhone : Bool } -> Float -> Html Msg
-viewZoomButtons { coveredOnPhone } zoom =
+{-| Floats over the chart's corner: adding someone, undo and redo, and zoom.
+-}
+viewToolbar : { coveredOnPhone : Bool } -> History -> Float -> Html Msg
+viewToolbar { coveredOnPhone } history zoom =
     Html.div
-        [ Attr.classList
-            [ ( "zoom absolute bottom-4 left-4 flex items-center rounded-lg border border-rule bg-card font-sans text-[15px] shadow-sm print:hidden", True )
+        [ Attr.id "chart-toolbar"
+        , Attr.classList
+            [ ( "absolute bottom-4 left-4 flex items-center divide-x divide-rule rounded-lg border border-rule bg-card font-sans text-[15px] shadow-sm print:hidden", True )
             , ( "max-md:hidden", coveredOnPhone )
             ]
-        , Attr.attribute "role" "group"
-        , Attr.attribute "aria-label" "Zoom"
         ]
-        [ zoomButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= Camera.minZoom), Attr.attribute "aria-label" "Zoom out" ] "−"
-        , Html.output [ Attr.class "w-14 text-center tabular-nums", Attr.attribute "aria-live" "polite" ]
-            [ Html.text (String.fromInt (round (zoom * 100)) ++ "%") ]
-        , zoomButton [ Events.onClick (ZoomBy 1.5), Attr.disabled (zoom >= Camera.maxZoom), Attr.attribute "aria-label" "Zoom in" ] "+"
-        , zoomButton [ Events.onClick Fit, Attr.class "border-l border-rule px-3 font-medium" ] "Fit"
+        [ toolbarButton [ Events.onClick AddPerson, Attr.attribute "aria-label" "Add person" ] [ icon "M10 4v12M4 10h12" ]
+        , Html.div [ Attr.class "flex", Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
+            [ toolbarButton [ Events.onClick Undo, Attr.disabled (List.isEmpty history.past), Attr.attribute "aria-label" "Undo", Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ]
+                [ icon "M8 4 4 8l4 4M4 8h8a4 4 0 0 1 0 8H9" ]
+            , toolbarButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-label" "Redo", Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ]
+                [ icon "M12 4l4 4-4 4M16 8H8a4 4 0 0 0 0 8h3" ]
+            ]
+        , Html.div [ Attr.class "flex items-center", Attr.attribute "role" "group", Attr.attribute "aria-label" "Zoom" ]
+            [ toolbarButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= Camera.minZoom), Attr.attribute "aria-label" "Zoom out" ] [ Html.text "−" ]
+            , Html.output [ Attr.class "w-14 text-center tabular-nums", Attr.attribute "aria-live" "polite" ]
+                [ Html.text (String.fromInt (round (zoom * 100)) ++ "%") ]
+            , toolbarButton [ Events.onClick (ZoomBy 1.5), Attr.disabled (zoom >= Camera.maxZoom), Attr.attribute "aria-label" "Zoom in" ] [ Html.text "+" ]
+            , toolbarButton [ Events.onClick Fit, Attr.class "border-l border-rule px-3 font-medium" ] [ Html.text "Fit" ]
+            ]
         ]
 
 
@@ -1273,14 +1250,14 @@ viewFocus lineage p =
         ]
 
 
-zoomButton : List (Html.Attribute Msg) -> String -> Html Msg
-zoomButton attributes label =
+toolbarButton : List (Html.Attribute Msg) -> List (Html Msg) -> Html Msg
+toolbarButton attributes content =
     Html.button
         (Attr.type_ "button"
-            :: Attr.class "min-h-11 min-w-11 cursor-pointer text-lg disabled:cursor-default disabled:opacity-40"
+            :: Attr.class "flex min-h-11 min-w-11 cursor-pointer items-center justify-center text-lg disabled:cursor-default disabled:opacity-40"
             :: attributes
         )
-        [ Html.text label ]
+        content
 
 
 generationsSurnamesAndSpan : OpenFile -> String
