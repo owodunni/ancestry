@@ -52,7 +52,7 @@ revertFirstNotOverwritten tieBreaker document changes =
                 revertFirstNotOverwritten tieBreaker document rest
 
             else
-                Just ( reverted, rest, reverse )
+                Just ( reverted, List.map (Document.carryForward change reverse) rest, reverse )
 
         [] ->
             Nothing

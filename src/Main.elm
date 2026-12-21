@@ -16,6 +16,7 @@ import History exposing (History)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Html.Lazy
 import Json.Decode as Decode
 import Knowledge
 import Layout exposing (Layout)
@@ -363,15 +364,7 @@ updateModel msg model =
 
         DeletePerson id ->
             ( editAndRecord (\tieBreaker -> Document.deletePerson tieBreaker id) model
-                |> mapFile
-                    (\file ->
-                        let
-                            focus : Maybe Focus
-                            focus =
-                                file.focus |> Maybe.andThen (\f -> Tree.person f.on file.tree |> Maybe.map (always f))
-                        in
-                        { file | selected = Nothing, editing = False, focus = focus, layout = layoutOf file.tree focus }
-                    )
+                |> mapFile (\file -> { file | layout = layoutOf file.tree file.focus })
             , Cmd.none
             )
 
@@ -770,12 +763,53 @@ updateDocumentAndHistory change model =
                         tree =
                             Document.toTree document
                     in
-                    { file | document = document, history = history, tree = tree, unsaved = tree /= file.savedTree, draft = Nothing }
+                    forgetWhoIsGone
+                        { file | document = document, history = history, tree = tree, unsaved = tree /= file.savedTree, draft = Nothing }
 
                 Nothing ->
                     file
         )
         { model | seed = seed }
+
+
+{-| After a change, undo included, lets go of people and families that are
+no longer in the tree.
+-}
+forgetWhoIsGone : OpenFile -> OpenFile
+forgetWhoIsGone file =
+    let
+        stillThere : PersonId -> Bool
+        stillThere id =
+            Dict.member id file.tree.people
+
+        selected : Maybe PersonId
+        selected =
+            file.selected |> Maybe.andThen (\id -> Tree.person id file.tree |> Maybe.map .id)
+
+        linkForm : LinkForm
+        linkForm =
+            case file.linkForm.relative of
+                Child (Just family) ->
+                    if List.any (\f -> f.id == family) file.tree.families then
+                        file.linkForm
+
+                    else
+                        emptyLinkForm
+
+                _ ->
+                    file.linkForm
+    in
+    { file
+        | selected = selected
+        , editing = file.editing && selected /= Nothing
+        , focus = file.focus |> Maybe.andThen (\f -> Maybe.map (always f) (Tree.person f.on file.tree))
+        , linkForm =
+            if Maybe.map stillThere linkForm.other == Just False then
+                emptyLinkForm
+
+            else
+                linkForm
+    }
 
 
 relayoutAfterRepaint : Cmd Msg
@@ -803,26 +837,42 @@ subscriptions model =
 
 undoShortcut : Decode.Decoder Msg
 undoShortcut =
-    Decode.map4
-        (\key control meta shift ->
-            case ( control || meta, String.toLower key, shift ) of
-                ( True, "z", False ) ->
-                    Decode.succeed Undo
+    Decode.map5
+        (\key control meta shift inTextField ->
+            if inTextField then
+                Decode.fail "a text field undoes its own typing"
 
-                ( True, "z", True ) ->
-                    Decode.succeed Redo
-
-                ( True, "y", _ ) ->
-                    Decode.succeed Redo
-
-                _ ->
-                    Decode.fail "not an undo shortcut"
+            else
+                undoOrRedo ( control || meta, String.toLower key, shift )
         )
         (Decode.field "key" Decode.string)
         (Decode.field "ctrlKey" Decode.bool)
         (Decode.field "metaKey" Decode.bool)
         (Decode.field "shiftKey" Decode.bool)
+        (Decode.oneOf
+            [ Decode.map2 (\tag inputType -> tag == "TEXTAREA" || (tag == "INPUT" && inputType == "text"))
+                (Decode.at [ "target", "tagName" ] Decode.string)
+                (Decode.oneOf [ Decode.at [ "target", "type" ] Decode.string, Decode.succeed "" ])
+            , Decode.succeed False
+            ]
+        )
         |> Decode.andThen identity
+
+
+undoOrRedo : ( Bool, String, Bool ) -> Decode.Decoder Msg
+undoOrRedo shortcut =
+    case shortcut of
+        ( True, "z", False ) ->
+            Decode.succeed Undo
+
+        ( True, "z", True ) ->
+            Decode.succeed Redo
+
+        ( True, "y", _ ) ->
+            Decode.succeed Redo
+
+        _ ->
+            Decode.fail "not an undo shortcut"
 
 
 
@@ -1160,14 +1210,14 @@ viewEditor tree draft linkForm p =
 
                         _ ->
                             Html.input
-                                (Attr.type_
-                                    (if List.member detail [ Born, DeathYear, Sources ] then
-                                        "number"
+                                (Attr.type_ "text"
+                                    :: (if List.member detail [ Born, DeathYear, Sources ] then
+                                            -- Not type=number: browsers report a half-typed number as empty, which would forget the year.
+                                            Attr.attribute "inputmode" "numeric" :: attributes
 
-                                     else
-                                        "text"
-                                    )
-                                    :: attributes
+                                        else
+                                            attributes
+                                       )
                                 )
                                 []
             in
@@ -1233,7 +1283,7 @@ viewEditor tree draft linkForm p =
             (Html.span [ Attr.class "text-ink-soft" ] [ Html.text "Add" ]
                 :: fileButton [ Events.onClick (AddRelative p.id Parent), Attr.disabled (not canAddParent) ] "Parent"
                 :: fileButton [ Events.onClick (AddRelative p.id Spouse) ] "Spouse"
-                :: fileButton [ Events.onClick (AddRelative p.id Sibling), Attr.disabled (birthFamily == Nothing), Attr.title "Needs a parent first" ] "Sibling"
+                :: fileButton [ Events.onClick (AddRelative p.id Sibling), Attr.disabled (birthFamily == Nothing) ] "Sibling"
                 :: (if List.isEmpty families then
                         [ fileButton [ Events.onClick (AddRelative p.id (Child Nothing)) ] "Child" ]
 
@@ -1241,7 +1291,7 @@ viewEditor tree draft linkForm p =
                         []
                    )
             )
-        , viewLinkForm tree linkForm p
+        , Html.Lazy.lazy3 viewLinkForm tree linkForm p
         , Html.button
             [ Attr.type_ "button"
             , Attr.class "mt-2 min-h-11 cursor-pointer rounded-lg border border-unknown px-4 font-medium text-unknown"
@@ -1438,7 +1488,8 @@ viewFamily tree draft p family =
                     [ Html.text "Marriage year"
                     , Html.input
                         (draftable draft ("married-" ++ family.id) (Maybe.map String.fromInt family.married |> Maybe.withDefault "")
-                            ++ [ Attr.type_ "number"
+                            ++ [ Attr.type_ "text"
+                               , Attr.attribute "inputmode" "numeric"
                                , Attr.class "min-h-11 w-28 rounded-lg border border-rule bg-card px-3 text-ink"
                                , Events.on "change" (Decode.map (SetMarried family.id) Events.targetValue)
                                ]

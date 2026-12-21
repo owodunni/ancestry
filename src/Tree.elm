@@ -5,6 +5,7 @@ module Tree exposing
     , Lineage(..)
     , Person
     , PersonId
+    , Tangles
     , Tree
     , birthFamily
     , directLine
@@ -12,7 +13,7 @@ module Tree exposing
     , focus
     , person
     , surnames
-    , tangledFamilies
+    , tangles
     , wellFormed
     )
 
@@ -218,42 +219,52 @@ wellFormed tree =
     List.all (\id -> Dict.member id tree.people) members
         && (Set.size (Set.fromList children) == List.length children)
         && List.all distinctPartners tree.families
-        && (tangledFamilies tree == Just Set.empty)
+        && (tangles tree == { families = Set.empty, inLoops = Set.empty })
 
 
-{-| The families whose partners are in each other's direct line, or Nothing
-if someone is their own ancestor.
+{-| What keeps a tree from being as a real family is: families whose
+partners are in each other's direct line, and people who are their own
+ancestor or descend from someone who is. Families of the latter are not
+judged, since their line has no end.
 -}
-tangledFamilies : Tree -> Maybe (Set FamilyId)
-tangledFamilies tree =
+type alias Tangles =
+    { families : Set FamilyId
+    , inLoops : Set PersonId
+    }
+
+
+tangles : Tree -> Tangles
+tangles tree =
     let
-        isAncestorOf : Dict PersonId (Set PersonId) -> PersonId -> PersonId -> Bool
-        isAncestorOf ancestors elder younger =
+        ( ancestors, inLoops ) =
+            ancestry tree
+
+        isAncestorOf : PersonId -> PersonId -> Bool
+        isAncestorOf elder younger =
             Dict.get younger ancestors |> Maybe.map (Set.member elder) |> Maybe.withDefault False
 
-        tangled : Dict PersonId (Set PersonId) -> Family -> Bool
-        tangled ancestors family =
+        tangled : Family -> Bool
+        tangled family =
             List.any
                 (\partner ->
-                    List.any (\other -> isAncestorOf ancestors partner other || isAncestorOf ancestors other partner) family.partners
+                    List.any (\other -> isAncestorOf partner other || isAncestorOf other partner) family.partners
                 )
                 family.partners
     in
-    ancestry tree
-        |> Maybe.map
-            (\ancestors ->
-                tree.families
-                    |> List.filter (tangled ancestors)
-                    |> List.map .id
-                    |> Set.fromList
-            )
+    { families =
+        tree.families
+            |> List.filter tangled
+            |> List.map .id
+            |> Set.fromList
+    , inLoops = inLoops
+    }
 
 
 {-| Everyone's ancestors, worked out a generation at a time from those whose
-parents are already done. Nothing if someone is their own ancestor, because
-then they are never done.
+parents are already done, and the people never done: those who are their
+own ancestor, and their descendants.
 -}
-ancestry : Tree -> Maybe (Dict PersonId (Set PersonId))
+ancestry : Tree -> ( Dict PersonId (Set PersonId), Set PersonId )
 ancestry tree =
     let
         parents : Dict PersonId (List PersonId)
@@ -265,32 +276,28 @@ ancestry tree =
                 (Dict.map (\_ _ -> []) tree.people)
                 tree.families
 
-        go : Dict PersonId (List PersonId) -> Dict PersonId (Set PersonId) -> Maybe (Dict PersonId (Set PersonId))
+        go : Dict PersonId (List PersonId) -> Dict PersonId (Set PersonId) -> ( Dict PersonId (Set PersonId), Set PersonId )
         go waiting done =
-            if Dict.isEmpty waiting then
-                Just done
+            let
+                ( ready, stillWaiting ) =
+                    Dict.partition (\_ ofChild -> List.all (\parent -> Dict.member parent done) ofChild) waiting
+            in
+            if Dict.isEmpty ready then
+                ( done, Set.fromList (Dict.keys waiting) )
 
             else
-                let
-                    ( ready, stillWaiting ) =
-                        Dict.partition (\_ ofChild -> List.all (\parent -> Dict.member parent done) ofChild) waiting
-                in
-                if Dict.isEmpty ready then
-                    Nothing
-
-                else
-                    go stillWaiting
-                        (Dict.foldl
-                            (\child ofChild ->
-                                Dict.insert child
-                                    (List.foldl
-                                        (\parent -> Set.insert parent >> Set.union (Dict.get parent done |> Maybe.withDefault Set.empty))
-                                        Set.empty
-                                        ofChild
-                                    )
-                            )
-                            done
-                            ready
+                go stillWaiting
+                    (Dict.foldl
+                        (\child ofChild ->
+                            Dict.insert child
+                                (List.foldl
+                                    (\parent -> Set.insert parent >> Set.union (Dict.get parent done |> Maybe.withDefault Set.empty))
+                                    Set.empty
+                                    ofChild
+                                )
                         )
+                        done
+                        ready
+                    )
     in
     go parents Dict.empty

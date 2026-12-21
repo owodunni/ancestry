@@ -1,4 +1,4 @@
-module Fuzzers exposing (Edit, applyEdits, editedDocument, edits, tree, treeWithOneMarriageEach, treeWithSomeone, treeWithTwo)
+module Fuzzers exposing (Edit, FamilyEdit, applyEdits, applyFamilyEdit, editedDocument, edits, familyEdits, tree, treeWithOneMarriageEach, treeWithSomeone, treeWithTwo)
 
 {-| Random family trees and documents for property tests.
 
@@ -9,7 +9,7 @@ is born into at most one family. Cousins and other relatives may marry.
 -}
 
 import Dict exposing (Dict)
-import Document exposing (Document, Versioned)
+import Document exposing (Document, Relative(..), Versioned)
 import Fuzz exposing (Fuzzer)
 import Set exposing (Set)
 import Tree exposing (Death(..), Family, Person, PersonId, Tree)
@@ -255,3 +255,84 @@ updateNthKeyWrappingAround n change elements =
 editedDocument : Fuzzer Document
 editedDocument =
     Fuzz.map2 (\t changes -> applyEdits changes (Document.fromTree t)) tree edits
+
+
+{-| What a person does to a family from the editor, picking people and
+families by position so that any sequence applies to any tree.
+-}
+type FamilyEdit
+    = AddRelative Int Int
+    | Link Int Int Int
+    | Unlink Int Int
+    | Delete Int
+
+
+familyEdits : Fuzzer (List FamilyEdit)
+familyEdits =
+    let
+        pick : Fuzzer Int
+        pick =
+            Fuzz.intRange 0 20
+    in
+    Fuzz.listOfLengthBetween 0
+        12
+        (Fuzz.oneOf
+            [ Fuzz.map2 AddRelative pick pick
+            , Fuzz.map3 Link pick pick pick
+            , Fuzz.map2 Unlink pick pick
+            , Fuzz.map Delete pick
+            ]
+        )
+
+
+{-| One edit, with the step number as its tie-breaker and for new ids. An
+edit the tree has no room for changes nothing.
+-}
+applyFamilyEdit : Int -> FamilyEdit -> Document -> Document
+applyFamilyEdit step edit document =
+    let
+        current : Tree
+        current =
+            Document.toTree document
+
+        nth : Int -> List a -> Maybe a
+        nth n items =
+            List.drop (modBy (max 1 (List.length items)) n) items |> List.head
+
+        personAt : Int -> Maybe PersonId
+        personAt n =
+            nth n (Dict.keys current.people)
+
+        relativeAt : Int -> Relative
+        relativeAt n =
+            nth n ([ Parent, Spouse, Sibling, Child Nothing ] ++ List.map (.id >> Just >> Child) current.families)
+                |> Maybe.withDefault Spouse
+
+        newIds : Document.NewIds
+        newIds =
+            { person = "new-p" ++ String.fromInt step, family = "new-f" ++ String.fromInt step }
+
+        orUnchanged : Maybe Document -> Document
+        orUnchanged =
+            Maybe.withDefault document
+    in
+    case edit of
+        AddRelative kind who ->
+            personAt who
+                |> Maybe.andThen (\id -> Document.addRelative newIds step (relativeAt kind) id document)
+                |> orUnchanged
+
+        Link kind who whom ->
+            Maybe.map2 (\id other -> Document.link step newIds.family (relativeAt kind) id other document |> Result.toMaybe) (personAt who) (personAt whom)
+                |> Maybe.andThen identity
+                |> orUnchanged
+
+        Unlink family member ->
+            nth family current.families
+                |> Maybe.andThen (\f -> nth member (f.partners ++ f.children) |> Maybe.map (\id -> Document.unlink step f.id id document))
+                |> orUnchanged
+
+        Delete who ->
+            personAt who
+                |> Maybe.map (\id -> Document.deletePerson step id document)
+                |> orUnchanged

@@ -124,6 +124,82 @@ suite =
 
                     Err _ ->
                         Expect.pass
+        , Test.fuzz (Fuzz.pair Fuzzers.tree Fuzzers.familyEdits) "undoing every edit of any run gives back the tree, and redoing them all gives back the last" <|
+            \( tree, edits ) ->
+                let
+                    original : Document
+                    original =
+                        Document.fromTree tree
+
+                    ( edited, history ) =
+                        List.indexedMap Tuple.pair edits
+                            |> List.foldl (\( step, edit ) -> recordChange (Fuzzers.applyFamilyEdit (step + 10) edit)) ( original, History.empty )
+
+                    repeatedly : (Int -> Document -> History -> Maybe ( Document, History )) -> Int -> ( Document, History ) -> ( Document, History )
+                    repeatedly move tieBreaker ( document, steps ) =
+                        case move tieBreaker document steps of
+                            Just next ->
+                                repeatedly move (tieBreaker + 1) next
+
+                            Nothing ->
+                                ( document, steps )
+
+                    undone : ( Document, History )
+                    undone =
+                        repeatedly History.undo 1000 ( edited, history )
+                in
+                [ Tuple.first undone, Tuple.first (repeatedly History.redo 2000 undone) ]
+                    |> List.map Document.toTree
+                    |> Expect.equal [ Document.toTree original, Document.toTree edited ]
+        , Test.fuzz (Fuzz.pair Fuzzers.tree Fuzzers.familyEdits) "undoing all our own edits keeps another copy's renaming of the tree" <|
+            \( tree, edits ) ->
+                let
+                    original : Document
+                    original =
+                        Document.fromTree tree
+
+                    ( ours, history ) =
+                        List.indexedMap Tuple.pair edits
+                            |> List.foldl (\( step, edit ) -> recordChange (Fuzzers.applyFamilyEdit (step + 10) edit)) ( original, History.empty )
+
+                    renamedByThem : Document
+                    renamedByThem =
+                        { original | name = { version = 2, tieBreaker = 99, deleted = False, value = "Their name" } }
+
+                    undoAll : Int -> ( Document, History ) -> Document
+                    undoAll tieBreaker ( document, steps ) =
+                        case History.undo tieBreaker document steps of
+                            Just next ->
+                                undoAll (tieBreaker + 1) next
+
+                            Nothing ->
+                                document
+                in
+                undoAll 1000 ( Document.reconcile ours renamedByThem, history )
+                    |> .name
+                    |> .value
+                    |> Expect.equal "Their name"
+        , Test.test "undoing a rename after a later step keeps another copy's newer name" <|
+            \() ->
+                let
+                    rename : String -> Int -> Document -> Document
+                    rename name version document =
+                        { document | name = { version = version, tieBreaker = version, deleted = False, value = name } }
+
+                    ( ours, history ) =
+                        ( Sample.document, History.empty )
+                            |> recordChange (rename "Our name" 2)
+                            |> feature "rose"
+
+                    theirs : Document
+                    theirs =
+                        rename "Their name" 3 ours
+                in
+                History.undo 5 (Document.reconcile ours theirs) history
+                    -- The rename has nothing left to undo once theirs replaced it.
+                    |> Maybe.map (\( document, steps ) -> History.undo 6 document steps |> Maybe.map Tuple.first |> Maybe.withDefault document)
+                    |> Maybe.map (.name >> .value)
+                    |> Expect.equal (Just "Their name")
         , Test.test "a new change clears what could be redone" <|
             \() ->
                 roseFeatured
