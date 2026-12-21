@@ -197,6 +197,22 @@ addingAndRemoving =
                                     _ ->
                                         Nothing
                                 )
+        , Test.fuzz Fuzzers.tree "someone added on their own joins no family, and changes nothing else" <|
+            \tree ->
+                Document.fromTree tree
+                    |> Document.addPerson 7 "newcomer"
+                    |> Document.toTree
+                    |> Expect.all
+                        [ Tree.person "newcomer" >> Maybe.map .given >> Expect.equal (Just "")
+                        , .people >> Dict.remove "newcomer" >> Expect.equal tree.people
+                        , .families >> Expect.equal (sortedFamilies tree).families
+                        , Tree.wellFormed >> Expect.equal True
+                        ]
+        , Test.test "an empty tree has nobody in it" <|
+            \() ->
+                Document.emptyTree "Our family"
+                    |> Document.toTree
+                    |> Expect.equal { name = "Our family", people = Dict.empty, families = [] }
         , Test.test "a third parent cannot be added, nor a sibling to someone without parents" <|
             \() ->
                 [ Document.addRelative newIds 7 Parent "albert" Sample.document

@@ -8,10 +8,12 @@ module Document exposing
     , Relative(..)
     , TieBreaker
     , Versioned
+    , addPerson
     , addRelative
     , carryForward
     , childrenByFamily
     , deletePerson
+    , emptyTree
     , fromTree
     , imported
     , isRelated
@@ -87,6 +89,13 @@ fromTree tree =
                 (\family -> List.indexedMap (\order child -> ( ( family.id, child ), imported { order = order } )) family.children)
             |> Dict.fromList
     }
+
+
+{-| A tree with nobody in it yet.
+-}
+emptyTree : String -> Document
+emptyTree name =
+    fromTree { name = name, people = Dict.empty, families = [] }
 
 
 {-| The same for every import, so two imports of one file are identical.
@@ -246,29 +255,34 @@ addRelative ids tieBreaker relative id document =
                         _ ->
                             anchor.birthSurname
             in
-            { document
-                | people =
-                    Dict.insert ids.person
-                        (created tieBreaker
-                            { id = ids.person
-                            , given = ""
-                            , surname = surname
-                            , birthSurname = surname
-                            , born = Nothing
-                            , birthPlace = Nothing
-                            , death = livingIfAnchorIs
-                            , occupation = Nothing
-                            , photoUrl = Nothing
-                            , story = Nothing
-                            , sources = 0
-                            , featured = False
-                            }
-                        )
-                        document.people
-            }
+            { document | people = Dict.insert ids.person (created tieBreaker (unnamed ids.person surname livingIfAnchorIs)) document.people }
     in
     Dict.get id (live document.people)
         |> Maybe.andThen (\anchor -> link tieBreaker ids.family relative id ids.person (withRelative anchor) |> Result.toMaybe)
+
+
+{-| Someone new with no relatives yet, such as the first person in a tree.
+-}
+addPerson : TieBreaker -> PersonId -> Document -> Document
+addPerson tieBreaker id document =
+    { document | people = Dict.insert id (created tieBreaker (unnamed id "" Living)) document.people }
+
+
+unnamed : PersonId -> String -> Death -> Person
+unnamed id surname death =
+    { id = id
+    , given = ""
+    , surname = surname
+    , birthSurname = surname
+    , born = Nothing
+    , birthPlace = Nothing
+    , death = death
+    , occupation = Nothing
+    , photoUrl = Nothing
+    , story = Nothing
+    , sources = 0
+    , featured = False
+    }
 
 
 {-| Why two people cannot be linked as asked.
