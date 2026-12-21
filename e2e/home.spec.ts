@@ -507,9 +507,16 @@ test("links two people already in the tree, and says when it cannot", async ({
   });
   const relative = linking.getByRole("combobox", { name: "As their" });
   const person = linking.getByRole("combobox", { name: "Person" });
+  const suggestions = linking.getByRole("listbox", {
+    name: "People with that name",
+  });
 
   await relative.selectOption("Spouse");
-  await person.selectOption("Thomas Hartley (1862 – 1931)");
+  await person.fill("tho");
+  await page
+    .getByRole("option", { name: "Thomas Hartley (1862 – 1931)" })
+    .click();
+  await expect(person).toHaveValue("Thomas Hartley");
   await linking.getByRole("button", { name: "Link" }).click();
   await expect(page.getByRole("alert")).toHaveText(
     "That would make someone their own ancestor, or marry them into their own line.",
@@ -523,7 +530,12 @@ test("links two people already in the tree, and says when it cannot", async ({
   await expect(page.locator("svg.connectors path")).toHaveCount(13);
 
   await relative.selectOption("Sibling");
-  await person.selectOption("Albert Hartley (1894 – 1968)");
+  await person.fill("hartley");
+  await expect(suggestions.getByRole("option")).toHaveCount(7);
+  await person.pressSequentially(" alb");
+  await expect(suggestions.getByRole("option")).toHaveCount(1);
+  await person.press("Enter");
+  await expect(person).toHaveValue("Albert Hartley");
   await linking.getByRole("button", { name: "Link" }).click();
   await expect(page.locator("svg.connectors path")).toHaveCount(14);
   await expect(page.getByRole("alert")).toBeHidden();
@@ -608,6 +620,7 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
   const phone = { width: 390, height: 667 };
   await page.setViewportSize(phone);
   await page.goto("./");
+  await page.getByRole("button", { name: "Menu" }).click();
   await importFile(page, hartley);
   const zoom = page.getByRole("group", { name: "Zoom" });
   await expect(zoom).toBeVisible();
@@ -660,4 +673,30 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
   await page.mouse.up();
   await expect(sheet).toBeHidden();
   await expect(zoom).toBeVisible();
+});
+
+test("on a phone the header is short, with undo, redo, import and export in a menu", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.goto("./");
+  const menu = page.getByRole("button", { name: "Menu" });
+  const importButton = page.getByRole("button", { name: "Import…" });
+  await expect(importButton).toBeHidden();
+
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await importFile(page, hartley);
+  await expect(importButton).toBeHidden();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Add person" })).toBeVisible();
+  expect(
+    (await screenBoxOf(page.getByRole("banner"))).height,
+  ).toBeLessThanOrEqual(70);
+
+  await menu.click();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
 });
