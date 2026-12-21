@@ -1057,13 +1057,21 @@ placeholderCard action label =
 
 
 {-| The family's name and summary, with the buttons on the right, above where
-the side panel opens. On a phone the title is smaller and all but "Add person"
-fold away behind a menu button, to leave the chart room.
+the side panel opens. On a phone the buttons sit beside the title as icons,
+"Add person" and a menu that drops down over the chart with the rest.
 -}
 viewHeader : Model -> Html Msg
 viewHeader model =
-    Html.header [ Attr.class "flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-2 md:items-start md:gap-x-6 md:gap-y-3 md:px-8 md:pt-6 md:pb-4" ]
-        [ Html.div [ Attr.class "mr-auto min-w-0 max-md:flex-1 max-md:basis-0" ]
+    Html.header
+        [ Attr.classList [ ( "z-20", model.menuOpen ) ]
+        , Attr.class "relative flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-2 md:items-start md:gap-x-6 md:gap-y-3 md:px-8 md:pt-6 md:pb-4"
+        ]
+        [ if model.menuOpen then
+            Html.div [ Attr.class "fixed inset-0 md:hidden", Attr.attribute "aria-hidden" "true", Events.onClick ToggleMenu ] []
+
+          else
+            Html.text ""
+        , Html.div [ Attr.class "mr-auto min-w-0 max-md:flex-1 max-md:basis-0" ]
             [ Html.h1 [ Attr.class "truncate text-xl/tight font-semibold md:text-4xl/tight" ]
                 [ Html.text (model.file |> Maybe.map (.tree >> .name) |> Maybe.withDefault "Ancestry") ]
             , model.file
@@ -1071,10 +1079,15 @@ viewHeader model =
                 |> Maybe.withDefault (Html.text "")
             , importErrorAlert model.importError
             ]
-        , Html.div [ toolbarClass ]
+        , Html.div [ Attr.class "relative", toolbarClass ]
             [ case model.file of
                 Just _ ->
-                    fileButton [ Events.onClick AddPerson ] "Add person"
+                    Html.button
+                        [ Attr.type_ "button"
+                        , Attr.class "flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-rule bg-card font-medium md:px-4"
+                        , Events.onClick AddPerson
+                        ]
+                        [ icon "M10 4v12M4 10h12", Html.span [ Attr.class "max-md:sr-only" ] [ Html.text "Add person" ] ]
 
                 Nothing ->
                     Html.text ""
@@ -1086,34 +1099,54 @@ viewHeader model =
                 , Attr.attribute "aria-controls" headerMenuId
                 , Events.onClick ToggleMenu
                 ]
-                [ menuIcon ]
+                [ icon "M3 5h14M3 10h14M3 15h14" ]
             ]
         , Html.div
             [ Attr.id headerMenuId
             , Attr.classList [ ( "max-md:hidden", not model.menuOpen ) ]
-            , Attr.class "flex flex-wrap gap-x-6 gap-y-2 max-md:basis-full max-md:justify-end"
+            , Attr.class "flex gap-x-6 max-md:absolute max-md:top-full max-md:right-4 max-md:mt-1 max-md:min-w-44 max-md:flex-col max-md:overflow-hidden max-md:rounded-lg max-md:border max-md:border-rule max-md:bg-card max-md:shadow-lg"
             ]
             [ case model.file of
                 Just file ->
-                    Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
-                        [ fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty file.history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
-                        , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty file.history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
+                    Html.div [ menuGroupClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
+                        [ menuButton "M8 4 4 8l4 4M4 8h8a4 4 0 0 1 0 8H9" "Undo" [ Events.onClick Undo, Attr.disabled (List.isEmpty file.history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ]
+                        , menuButton "M12 4l4 4-4 4M16 8H8a4 4 0 0 0 0 8h3" "Redo" [ Events.onClick Redo, Attr.disabled (List.isEmpty file.history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ]
                         ]
 
                 Nothing ->
                     Html.text ""
-            , Html.nav [ toolbarClass, Attr.attribute "aria-label" "File" ]
-                [ fileButton [ Events.onClick Import ] "Import…"
-                , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
+            , Html.nav [ menuGroupClass, Attr.class "max-md:not-first:border-t max-md:not-first:border-rule", Attr.attribute "aria-label" "File" ]
+                [ menuButton "M10 3v9M6 8l4 4 4-4M4 14v3h12v-3" "Import…" [ Events.onClick Import ]
+                , menuButton "M10 12V3M6 7l4-4 4 4M4 14v3h12v-3" "Export" [ Events.onClick Export, Attr.disabled (model.file == Nothing) ]
                 ]
             ]
         ]
 
 
-menuIcon : Html msg
-menuIcon =
-    Svg.svg [ SvgAttr.viewBox "0 0 20 20", SvgAttr.width "20", SvgAttr.height "20", Attr.attribute "aria-hidden" "true" ]
-        [ Svg.path [ SvgAttr.d "M3 5h14M3 10h14M3 15h14", SvgAttr.stroke "currentColor", SvgAttr.strokeWidth "2", SvgAttr.strokeLinecap "round" ] [] ]
+{-| A 20px line drawing, in the colour of the text beside it.
+-}
+icon : String -> Html msg
+icon path =
+    Svg.svg [ SvgAttr.viewBox "0 0 20 20", SvgAttr.width "20", SvgAttr.height "20", SvgAttr.class "shrink-0", Attr.attribute "aria-hidden" "true" ]
+        [ Svg.path [ SvgAttr.d path, SvgAttr.fill "none", SvgAttr.stroke "currentColor", SvgAttr.strokeWidth "1.75", SvgAttr.strokeLinecap "round", SvgAttr.strokeLinejoin "round" ] [] ]
+
+
+menuGroupClass : Html.Attribute msg
+menuGroupClass =
+    Attr.class "flex gap-2 font-sans text-[15px] max-md:flex-col max-md:gap-0 print:hidden"
+
+
+{-| A button in the header's menu: a row of the drop-down on a phone, a
+button of its own beside the title on a larger screen.
+-}
+menuButton : String -> String -> List (Html.Attribute Msg) -> Html Msg
+menuButton iconPath label attributes =
+    Html.button
+        (Attr.type_ "button"
+            :: Attr.class "flex min-h-11 cursor-pointer items-center gap-2 px-4 font-medium disabled:cursor-default disabled:opacity-50 md:rounded-lg md:border md:border-rule md:bg-card"
+            :: attributes
+        )
+        [ icon iconPath, Html.text label ]
 
 
 headerMenuId : String

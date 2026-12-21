@@ -675,7 +675,7 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
   await expect(zoom).toBeVisible();
 });
 
-test("on a phone the header is short, with undo, redo, import and export in a menu", async ({
+test("on a phone the header is one row of icons beside the title, with undo, redo, import and export in a menu that drops down over the chart", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 667 });
@@ -697,6 +697,16 @@ test("on a phone the header is short, with undo, redo, import and export in a me
   await menu.click();
   await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
+  expect(
+    (await screenBoxOf(page.getByRole("banner"))).height,
+  ).toBeLessThanOrEqual(70);
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
+
+  await page.mouse.click(100, 400);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+  await expect(
+    page.getByRole("complementary", { name: "Selected person" }),
+  ).toBeHidden();
 });
