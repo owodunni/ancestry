@@ -1010,3 +1010,104 @@ test("records a full date, a christening and a divorce", async ({ page }) => {
     page.getByRole("button", { name: /^Albert Hartley.*1895/ }),
   ).toBeVisible();
 });
+
+async function rename(page: Page, from: RegExp, to: string): Promise<void> {
+  await page.getByRole("button", { name: from }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await page.getByRole("textbox", { name: "Given names" }).fill(to);
+  await page.getByRole("textbox", { name: "Given names" }).press("Enter");
+  await page.getByRole("button", { name: "Done" }).click();
+}
+
+test("shares a tree by link, and both tabs see each other's changes", async ({
+  page,
+  context,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: "Share" }).click();
+  const share = page.getByRole("region", { name: "Share" });
+  const link = await share
+    .getByRole("textbox", { name: "Link to this tree" })
+    .inputValue();
+  expect(link).toMatch(/#room=[\w-]+,[\w-]+$/);
+  expect(page.url()).toBe(link);
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.getByRole("button", { name: "Share" }).click();
+  await expect(share).toBeHidden();
+
+  const other = await context.newPage();
+  const otherErrors = collectErrors(other);
+  await other.goto(link);
+  await expect(other.getByRole("heading", { level: 1 })).toHaveText(
+    "The Hartley family",
+  );
+  await expect(other.locator(".card")).toHaveCount(15);
+
+  await rename(other, /^Rose Hartley/, "Rosie");
+  await expect(
+    page.getByRole("button", { name: /^Rosie Hartley/ }),
+  ).toBeVisible();
+
+  await rename(page, /^William Hartley/, "Bill");
+  await expect(
+    other.getByRole("button", { name: /^Bill Hartley/ }),
+  ).toBeVisible();
+
+  // Undo reverts only this tab's own change.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(
+    other.getByRole("button", { name: /^William Hartley/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Rosie Hartley/ }),
+  ).toBeVisible();
+
+  // Reloading rejoins with the shared tree.
+  await other.reload();
+  await expect(
+    other.getByRole("button", { name: /^Rosie Hartley/ }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Share" }).click();
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+  expect(page.url()).not.toContain("#");
+  await rename(page, /^Ellen Hartley née/, "Nell");
+  await expect(
+    page.getByRole("button", { name: /^Nell Hartley née/ }),
+  ).toBeVisible();
+  await expect(
+    other.getByRole("button", { name: /^Ellen Hartley née/ }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+  expect(otherErrors).toEqual([]);
+});
+
+test("a tab opening a shared tree keeps its own tree for when it leaves", async ({
+  page,
+  context,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: "Share" }).click();
+  const link = await page
+    .getByRole("textbox", { name: "Link to this tree" })
+    .inputValue();
+
+  const other = await context.newPage();
+  await other.goto("./");
+  await other
+    .getByRole("button", { name: "John Doe: start a new tree" })
+    .click();
+  await expect(other.locator(".card")).toHaveCount(1);
+  await other.goto(link);
+  await expect(other.locator(".card")).toHaveCount(15);
+
+  await other.goBack();
+  await expect(other.getByRole("heading", { level: 1 })).toHaveText(
+    "Our family",
+  );
+  await expect(other.locator(".card")).toHaveCount(1);
+});

@@ -15,6 +15,7 @@ import Main exposing (Model, Msg(..), ResizedPhoto)
 import MarriageDetail exposing (Detail(..))
 import Media
 import PersonDetail exposing (Detail(..))
+import Room
 import Sample
 import Session
 import Test exposing (Test)
@@ -595,6 +596,66 @@ suite =
                     |> labelledButton "Zoom out"
                     |> Event.simulate Event.click
                     |> Event.expect (ZoomBy (1 / 1.5))
+        , Test.test "Share makes a link to the open tree, to copy or stop sharing" <|
+            \() ->
+                let
+                    sharing : Model
+                    sharing =
+                        step Share opened
+                in
+                Expect.all
+                    [ \_ -> Main.view Main.init |> Query.fromHtml |> button "Share" |> Query.has [ Selector.disabled True ]
+                    , \_ -> Main.view opened |> Query.fromHtml |> button "Share" |> Event.simulate Event.click |> Event.expect Share
+                    , \_ -> Main.view sharing |> Query.fromHtml |> sharePanel |> Query.has [ Selector.text "Making a link…" ]
+                    , \_ ->
+                        Main.view (step (JoinedRoom roomLink) sharing)
+                            |> Query.fromHtml
+                            |> sharePanel
+                            |> Expect.all
+                                [ Query.find [ Selector.tag "input" ] >> Query.has [ Selector.attribute (Attr.value roomLink) ]
+                                , button "Copy link" >> Event.simulate Event.click >> Event.expect (CopyLink roomLink)
+                                , button "Stop sharing" >> Event.simulate Event.click >> Event.expect StopSharing
+                                ]
+                    , \_ -> step (JoinedRoom roomLink) sharing |> step StopSharing |> .room |> Expect.equal Nothing
+                    ]
+                    ()
+        , Test.test "a copy from the room joins the open tree, without becoming something to undo here" <|
+            \() ->
+                let
+                    theirs : Model
+                    theirs =
+                        opened |> step (AddRelative "rose" Spouse)
+
+                    ours : Model
+                    ours =
+                        opened
+                            |> step (SetFeatured "albert" True)
+                            |> step (JoinedRoom roomLink)
+                            |> step (ReceivedFromRoom (copyOf theirs))
+                in
+                ours.file
+                    |> Maybe.map (\file -> ( Dict.size file.tree.people, Maybe.map .featured (Dict.get "albert" file.tree.people), List.length file.history.past ))
+                    |> Expect.equal (Just ( 16, Just True, 1 ))
+        , Test.test "a tab opened from a link waits for the tree, then opens it" <|
+            \() ->
+                let
+                    joining : Model
+                    joining =
+                        Main.start { randomSeed = 0, storedSession = Nothing, room = Just roomLink } |> Tuple.first
+                in
+                Expect.all
+                    [ Main.view >> Query.fromHtml >> Query.has [ Selector.text "Waiting for the shared tree" ]
+                    , step (ReceivedFromRoom (copyOf opened)) >> .file >> Maybe.map (\file -> ( file.name, Dict.size file.tree.people, file.unsaved )) >> Expect.equal (Just ( "The Hartley family.ancestry", 15, False ))
+                    , step (ReceivedFromRoom "not a message") >> .file >> Expect.equal Nothing
+                    ]
+                    joining
+        , Test.test "opening another tree leaves the room, so it is not sent to the others" <|
+            \() ->
+                [ opened |> step (JoinedRoom roomLink) |> step (Read "hartley.json" (Json.encode Sample.document))
+                , opened |> step (JoinedRoom roomLink) |> step StartNewTree
+                ]
+                    |> List.map .room
+                    |> Expect.equal [ Nothing, Nothing ]
         ]
 
 
@@ -1092,7 +1153,22 @@ reload =
 
 startWith : Maybe String -> Model
 startWith storedSession =
-    Main.start { randomSeed = 0, storedSession = storedSession } |> Tuple.first
+    Main.start { randomSeed = 0, storedSession = storedSession, room = Nothing } |> Tuple.first
+
+
+roomLink : String
+roomLink =
+    "https://ancestry.example/#room=abc,def"
+
+
+copyOf : Model -> String
+copyOf =
+    .file >> Maybe.map (.document >> Room.Copy >> Room.encode) >> Maybe.withDefault ""
+
+
+sharePanel : Query.Single msg -> Query.Single msg
+sharePanel =
+    Query.find [ Selector.id "share-panel" ]
 
 
 alert : Model -> Query.Single Msg

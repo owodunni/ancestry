@@ -11,7 +11,10 @@ pnpm run dev # dev server with hot reloading
 
 ## Cloudflare
 
-`wrangler.jsonc` serves `dist` as static assets from the `ancestry` Worker.
+`wrangler.jsonc` describes the `ancestry` Worker: `dist/client` as static
+assets, and the relay for shared trees (`worker/index.ts`, a Durable Object
+per room). Vite builds both through `@cloudflare/vite-plugin`, and
+`pnpm run dev` and `vite preview` run the relay locally in workerd.
 Cloudflare's Git integration runs its defaults: `pnpm run build`, then
 `npx wrangler deploy` on `main` and `npx wrangler preview` on other branches,
 which needs the `previews` block. Previews also need _Builds for

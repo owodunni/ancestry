@@ -158,13 +158,20 @@ for merging copies of a file, and later for editing together.
       1 files still open.
 - [ ] Events, places and sources from the full data model as elements of
       their own.
-- [ ] Merge copies: import another copy of the open tree and reconcile the
-      two, instead of replacing it.
+- [ ] Merge copies on save: saving in place or to Drive reads the stored
+      copy and reconciles it with the open tree before writing, so changes
+      made elsewhere since it was opened are kept.
 - [ ] Children ordered by fractional indices, so two people reordering
       siblings at once do not collide.
-- [ ] Editing together, live: a small relay that forwards encrypted
-      element changes between open copies, the key kept in the link's `#`
-      part so the relay never sees the tree. It stores nothing.
+- [x] Editing together, live: "Share" in the family header makes a link;
+      everyone with it edits the same tree. A small relay (`worker/`, a
+      Durable Object per room) forwards each change, encrypted with a key
+      kept in the link's `#` part so the relay never sees the tree. It
+      stores nothing: copies reconcile when they meet (`src/Room.elm`,
+      `src/room.ts`).
+- [ ] Send only the elements that changed, not the whole tree, once trees
+      are big enough for it to matter.
+- [ ] Show who else has the shared tree open, and where they are.
 
 ## Editing
 
