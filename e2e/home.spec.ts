@@ -526,3 +526,26 @@ test("links two people already in the tree, and says when it cannot", async ({
   await expect(page.locator("svg.connectors path")).toHaveCount(14);
   await expect(page.getByRole("alert")).toBeHidden();
 });
+
+test("Ctrl+Z in a field undoes the typing, not the last change to the tree, and a half-typed year is kept", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await page.getByRole("textbox", { name: "Given names" }).fill("Rosie");
+  await page.getByRole("textbox", { name: "Given names" }).press("Tab");
+  const rosie = page.getByRole("button", { name: /^Rosie Hartley/ });
+  await expect(rosie).toBeVisible();
+
+  const occupation = page.getByRole("textbox", { name: "Occupation" });
+  await occupation.pressSequentially("Mill");
+  await occupation.press("ControlOrMeta+z");
+  await expect(rosie).toBeVisible();
+
+  const born = page.getByRole("textbox", { name: "Birth year" });
+  await born.fill("abt 1897");
+  await born.press("Tab");
+  await expect(born).toHaveValue("1897");
+});

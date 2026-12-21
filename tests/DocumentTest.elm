@@ -174,7 +174,7 @@ threeCopiesEditedApart =
 addingAndRemoving : Test
 addingAndRemoving =
     Test.describe "adding and removing"
-        [ Test.fuzz (Fuzz.pair Fuzzers.treeWithSomeone newRelative) "a new relative is related as asked, and the tree stays well formed" <|
+        [ Test.fuzz someoneAndNewRelative "a new relative is related as asked, and the tree stays well formed" <|
             \( ( tree, id ), asked ) ->
                 case Document.addRelative newIds 7 asked id (Document.fromTree tree) |> Maybe.map Document.toTree of
                     Just added ->
@@ -239,6 +239,44 @@ addingAndRemoving =
                             )
                                 |> Expect.equal ( untouched, True )
                         ]
+        , Test.fuzz (Fuzz.triple Fuzzers.tree (Fuzz.intRange 0 20) (Fuzz.intRange 0 4)) "unlinking unties only that link, and keeps everyone in the tree" <|
+            \( tree, familyIndex, memberIndex ) ->
+                case List.drop (modBy (max 1 (List.length tree.families)) familyIndex) tree.families of
+                    family :: _ ->
+                        let
+                            members : List PersonId
+                            members =
+                                family.partners ++ family.children
+
+                            member : PersonId
+                            member =
+                                List.drop (modBy (max 1 (List.length members)) memberIndex) members |> List.head |> Maybe.withDefault ""
+
+                            withoutMember : List PersonId -> List PersonId
+                            withoutMember =
+                                List.filter ((/=) member)
+                        in
+                        Document.fromTree tree
+                            |> Document.unlink 7 family.id member
+                            |> Document.toTree
+                            |> Expect.all
+                                [ .people >> Expect.equal tree.people
+                                , \unlinked ->
+                                    unlinked.families
+                                        |> List.filter (\f -> f.id == family.id)
+                                        |> List.map (\f -> ( f.partners, f.children ))
+                                        |> Expect.equal
+                                            (if familyJoinsSomeone { family | partners = withoutMember family.partners, children = withoutMember family.children } then
+                                                [ ( withoutMember family.partners, withoutMember family.children ) ]
+
+                                             else
+                                                []
+                                            )
+                                , .families >> List.filter (\f -> f.id /= family.id) >> Expect.equal (List.filter (\f -> f.id /= family.id) (sortedFamilies tree).families)
+                                ]
+
+                    [] ->
+                        Expect.pass
         , Test.test "deleting the only parent of an only child dissolves their family" <|
             \() ->
                 Sample.document
@@ -287,9 +325,17 @@ newIds =
     { person = "new-person", family = "new-family" }
 
 
-newRelative : Fuzzer Relative
-newRelative =
-    Fuzz.oneOfValues [ Parent, Spouse, Sibling, Child Nothing ]
+{-| Someone in a tree, and a relative to add: a child often in a family
+they already have.
+-}
+someoneAndNewRelative : Fuzzer ( ( Tree, PersonId ), Relative )
+someoneAndNewRelative =
+    Fuzzers.treeWithSomeone
+        |> Fuzz.andThen
+            (\( tree, id ) ->
+                Fuzz.oneOfValues (Parent :: Spouse :: Sibling :: Child Nothing :: List.map (.id >> Just >> Child) (Tree.familiesOf id tree))
+                    |> Fuzz.map (Tuple.pair ( tree, id ))
+            )
 
 
 familyJoinsSomeone : Family -> Bool
@@ -398,6 +444,45 @@ linking =
                     |> Document.link 8 "unused" Parent "rose" "ellen"
                     |> Result.map (Document.toTree >> Tree.birthFamily "rose" >> Maybe.map .id)
                     |> Expect.equal (Ok (Just "thomas-ellen"))
+        , Test.test "a child linked back after being unlinked stays linked when the copies are reconciled" <|
+            \() ->
+                let
+                    unlinked : Document
+                    unlinked =
+                        Document.unlink 7 "thomas-ellen" "rose" Sample.document
+                in
+                Document.link 8 "unused" (Child (Just "thomas-ellen")) "thomas" "rose" unlinked
+                    |> Result.map (\relinked -> Document.reconcile relinked unlinked |> Document.toTree |> Tree.birthFamily "rose" |> Maybe.map .id)
+                    |> Expect.equal (Ok (Just "thomas-ellen"))
+        , Test.fuzz (Fuzz.pair Fuzzers.tree Fuzzers.familyEdits) "any run of edits keeps the tree well formed at every step" <|
+            \( tree, edits ) ->
+                editedSteps tree edits
+                    |> List.map Document.toTree
+                    |> List.filter (not << Tree.wellFormed)
+                    |> Expect.equal []
+        , Test.fuzz (Fuzz.pair Fuzzers.tree Fuzzers.familyEdits) "a copy reconciled with any earlier copy of itself loses nothing" <|
+            \( tree, edits ) ->
+                case List.reverse (editedSteps tree edits) of
+                    latest :: earlier ->
+                        earlier
+                            |> List.map (\copy -> ( Document.reconcile latest copy |> Document.toTree, Document.reconcile copy latest |> Document.toTree ))
+                            |> List.filter (\( one, other ) -> one /= Document.toTree latest || other /= Document.toTree latest)
+                            |> Expect.equal []
+
+                    [] ->
+                        Expect.pass
+        , Test.test "a tree that already has a loop can still be edited, though not into a new loop" <|
+            \() ->
+                let
+                    -- As some imported files are: Thomas is his own great-great-grandson.
+                    looped : Document
+                    looped =
+                        Document.fromTree { sampleTree | families = { id = "loop", partners = [ "lily" ], married = Nothing, children = [ "thomas" ] } :: sampleTree.families }
+                in
+                [ Document.addRelative newIds 7 Spouse "johan" looped |> Maybe.map (always ())
+                , Document.link 7 "linked" Parent "johan" "lily" looped |> Result.toMaybe |> Maybe.map (always ())
+                ]
+                    |> Expect.equal [ Just (), Nothing ]
         , Test.test "linking says why it cannot" <|
             \() ->
                 [ linkIn Sample.tree Parent "albert" "johan"
@@ -447,3 +532,26 @@ twoAndHow =
                     (Parent :: Spouse :: Sibling :: Child Nothing :: List.map (.id >> Just >> Child) (Tree.familiesOf id tree))
                     |> Fuzz.map (TwoAndHow tree id other)
             )
+
+
+{-| The document after each edit in turn, starting with the tree as imported.
+-}
+editedSteps : Tree -> List Fuzzers.FamilyEdit -> List Document
+editedSteps tree edits =
+    List.indexedMap Tuple.pair edits
+        |> List.foldl
+            (\( step, edit ) steps ->
+                case steps of
+                    latest :: _ ->
+                        Fuzzers.applyFamilyEdit (step + 10) edit latest :: steps
+
+                    [] ->
+                        steps
+            )
+            [ Document.fromTree tree ]
+        |> List.reverse
+
+
+sampleTree : Tree
+sampleTree =
+    Sample.tree

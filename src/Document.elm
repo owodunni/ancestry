@@ -9,6 +9,7 @@ module Document exposing
     , TieBreaker
     , Versioned
     , addRelative
+    , carryForward
     , childrenByFamily
     , deletePerson
     , fromTree
@@ -324,20 +325,38 @@ link tieBreaker newFamily relative id other document =
                         |> List.maximum
                         |> Maybe.withDefault 0
             in
-            { document | children = Dict.insert ( family, child ) (created tieBreaker { order = nextOrder }) document.children }
+            -- A child taken out and put back again revises the old place, so that it outranks the taking out.
+            { document
+                | children =
+                    Dict.update ( family, child )
+                        (\place ->
+                            case place of
+                                Just old ->
+                                    Just (revised tieBreaker (\_ -> { order = nextOrder }) { old | deleted = False })
+
+                                Nothing ->
+                                    Just (created tieBreaker { order = nextOrder })
+                        )
+                        document.children
+            }
 
         headedAlone : PersonId -> Maybe Family
         headedAlone partner =
             Tree.familiesOf partner tree |> List.filter (\family -> family.partners == [ partner ]) |> List.head
 
+        before : Tree.Tangles
+        before =
+            Tree.tangles tree
+
         untangles : Document -> Bool
         untangles after =
-            case ( Tree.tangledFamilies tree, Tree.tangledFamilies (toTree after) ) of
-                ( Just before, Just afterwards ) ->
-                    Set.isEmpty (Set.diff afterwards before)
-
-                _ ->
-                    False
+            let
+                afterwards : Tree.Tangles
+                afterwards =
+                    Tree.tangles (toTree after)
+            in
+            Set.isEmpty (Set.diff afterwards.families before.families)
+                && Set.isEmpty (Set.diff afterwards.inLoops before.inLoops)
 
         firstUntangled : List Document -> Result LinkProblem Document
         firstUntangled candidates =
@@ -582,6 +601,51 @@ revertUnlessChangedSince tieBreaker change document =
       , after = { name = nameOrUnchanged name.after, people = people.after, families = families.after, children = children.after }
       }
     )
+
+
+{-| After `undone` was reverted by writing `reverse`, tells another step
+that still has an element as `undone` found it that it now has the version
+`reverse` wrote, on both sides of the step, so that our own undo is not
+taken for someone else's change.
+-}
+carryForward : Change -> Change -> Change -> Change
+carryForward undone reverse change =
+    { before = carryInto undone reverse change.before
+    , after = carryInto undone reverse change.after
+    }
+
+
+carryInto : Change -> Change -> Document -> Document
+carryInto undone reverse document =
+    let
+        carry : (Document -> Dict comparable (Versioned a)) -> Dict comparable (Versioned a)
+        carry field =
+            Dict.foldl
+                (\key rewritten elements ->
+                    case ( Dict.get key elements, Dict.get key (field undone.before) ) of
+                        ( Just held, Just found ) ->
+                            if versionOf held == versionOf found then
+                                Dict.insert key rewritten elements
+
+                            else
+                                elements
+
+                        _ ->
+                            elements
+                )
+                (field document)
+                (field reverse.after)
+    in
+    { people = carry .people
+    , families = carry .families
+    , children = carry .children
+    , name =
+        if versionOf reverse.after.name /= versionOf reverse.before.name && versionOf document.name == versionOf undone.before.name then
+            reverse.after.name
+
+        else
+            document.name
+    }
 
 
 type alias Reverted comparable a =

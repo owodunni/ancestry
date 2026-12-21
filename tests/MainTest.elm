@@ -588,8 +588,33 @@ editing =
                     linked =
                         step (Link "rose" Sibling "albert") unlinked
                 in
-                [ linesAfter opened, linesAfter unlinked, linesAfter linked ]
-                    |> Expect.equal [ linesAfter opened, linesAfter opened - 1, linesAfter opened ]
+                [ linesAfter opened, linesAfter unlinked, linesAfter linked, linesAfter (step Undo linked |> step Relayout) ]
+                    |> Expect.equal [ linesAfter opened, linesAfter opened - 1, linesAfter opened, linesAfter opened - 1 ]
+        , Test.test "undoing an added relative closes their panel, and the next click opens the details, not the editor" <|
+            \() ->
+                editingRose
+                    |> step (AddRelative "rose" Spouse)
+                    |> step Undo
+                    |> .file
+                    |> Maybe.map (\file -> ( file.selected, file.editing ))
+                    |> Expect.equal (Just ( Nothing, False ))
+        , Test.test "undoing past a focused person's arrival shows the whole tree again" <|
+            \() ->
+                let
+                    added : Model
+                    added =
+                        step (AddRelative "rose" Spouse) editingRose
+                in
+                added.file
+                    |> Maybe.andThen .selected
+                    |> Maybe.map (\newcomer -> added |> step (FocusOn newcomer Both) |> step Undo |> .file |> Maybe.andThen .focus)
+                    |> Expect.equal (Just Nothing)
+        , Test.test "a number field takes any text, so a half-typed year is not read as empty" <|
+            \() ->
+                Main.view editingRose
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.id "detail-birth-year" ]
+                    |> Query.has [ Selector.attribute (Attr.type_ "text"), Selector.attribute (Attr.attribute "inputmode" "numeric") ]
         , Test.test "a link that cannot be made says why" <|
             \() ->
                 editingRose

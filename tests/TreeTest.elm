@@ -120,8 +120,8 @@ wellFormed =
             \( tree, id ) ->
                 descendantsOf id tree
                     |> Set.toList
-                    |> List.map (\descendant -> Tree.tangledFamilies { tree | families = { id = "loop", partners = [ descendant ], married = Nothing, children = [ id ] } :: tree.families })
-                    |> List.all ((==) Nothing)
+                    |> List.map (\descendant -> Tree.tangles { tree | families = { id = "loop", partners = [ descendant ], married = Nothing, children = [ id ] } :: tree.families })
+                    |> List.all (.inLoops >> Set.member id)
                     |> Expect.equal True
         , Test.test "a child born into two families is not well formed" <|
             \() ->
