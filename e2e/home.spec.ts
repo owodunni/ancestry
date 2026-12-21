@@ -3,8 +3,35 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { inflateRawSync } from "node:zlib";
 
 const hartley = path.join(import.meta.dirname, "fixtures", "hartley.json");
+
+/** The tree.json in an exported .ancestry file (a zip), parsed. */
+function treeIn(archive: Buffer): unknown {
+  const localFileHeader = 0x04034b50;
+  const deflated = 8;
+  let offset = 0;
+  while (archive.readUInt32LE(offset) === localFileHeader) {
+    const method = archive.readUInt16LE(offset + 8);
+    const size = archive.readUInt32LE(offset + 18);
+    const nameLength = archive.readUInt16LE(offset + 26);
+    const extraLength = archive.readUInt16LE(offset + 28);
+    const start = offset + 30 + nameLength + extraLength;
+    const name = archive.toString(
+      "utf8",
+      offset + 30,
+      offset + 30 + nameLength,
+    );
+    const content = archive.subarray(start, start + size);
+    if (name === "tree.json") {
+      const json = method === deflated ? inflateRawSync(content) : content;
+      return JSON.parse(json.toString("utf8"));
+    }
+    offset = start + size;
+  }
+  throw new Error("No tree.json in this file.");
+}
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -186,7 +213,7 @@ test("exports the tree, with its changes and their versions, to a file of the sa
   await page.getByRole("button", { name: "Export" }).click();
   const saved = await download;
 
-  expect(saved.suggestedFilename()).toBe("hartley.json");
+  expect(saved.suggestedFilename()).toBe("hartley.ancestry");
   const original = JSON.parse(await readFile(hartley, "utf8")) as {
     people: { id: string; featured: boolean }[];
   };
@@ -206,9 +233,7 @@ test("exports the tree, with its changes and their versions, to a file of the sa
         : person,
     ),
   };
-  expect(JSON.parse(await readFile(await saved.path(), "utf8"))).toEqual(
-    expected,
-  );
+  expect(treeIn(await readFile(await saved.path()))).toEqual(expected);
 });
 
 test("imports a family from a file dropped on the page", async ({ page }) => {
@@ -257,7 +282,7 @@ test("the theme switches to dark colours", async ({ page }) => {
   expect(accessibility.violations).toEqual([]);
 });
 
-test("imports a GEDCOM file and exports it as our own JSON", async ({
+test("imports a GEDCOM file and exports it as our own .ancestry file", async ({
   page,
 }) => {
   await page.goto("./");
@@ -278,8 +303,8 @@ test("imports a GEDCOM file and exports it as our own JSON", async ({
   await page.getByRole("button", { name: "Export" }).click();
   const saved = await download;
 
-  expect(saved.suggestedFilename()).toBe("trad.json");
-  const exported = JSON.parse(await readFile(await saved.path(), "utf8")) as {
+  expect(saved.suggestedFilename()).toBe("trad.ancestry");
+  const exported = treeIn(await readFile(await saved.path())) as {
     format: string;
     people: { surname: string }[];
   };
@@ -524,7 +549,7 @@ test("reloading the page keeps the tree and its unsaved changes", async ({
 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export" }).click();
-  expect((await download).suggestedFilename()).toBe("hartley.json");
+  expect((await download).suggestedFilename()).toBe("hartley.ancestry");
   expect(errors).toEqual([]);
 });
 
@@ -719,7 +744,7 @@ test("starts a new tree with its first person, and grows it from there", async (
 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export" }).click();
-  expect((await download).suggestedFilename()).toBe("family-tree.json");
+  expect((await download).suggestedFilename()).toBe("family-tree.ancestry");
   expect(errors).toEqual([]);
 });
 

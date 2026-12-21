@@ -60,8 +60,7 @@ type alias Model =
 
 
 {-| A tree imported from a file, kept under the file's name so that exporting
-it writes a file of the same name, as our own JSON, or as an `.ancestry`
-file with the photos once it has some.
+it writes a file of the same name, as an `.ancestry` file with its photos.
 -}
 type alias OpenFile =
     { name : String
@@ -1030,28 +1029,22 @@ isGedcom name =
     String.endsWith ".ged" (String.toLower name)
 
 
-{-| Our own JSON, or an `.ancestry` file once there are photos to go with it.
--}
 export : OpenFile -> Cmd Msg
 export file =
-    if Archive.isArchive file.name || not (Dict.isEmpty (Media.usedIn file.tree file.media)) then
-        Task.map2 (\zone now -> Archive.encode ( zone, now ) file.media file.document) Time.here Time.now
-            |> Task.perform (DownloadArchive (exportName Archive.extension file.name))
-
-    else
-        downloadJson (exportName ".json" file.name) (Json.encode file.document)
+    Task.map2 (\zone now -> Archive.encode ( zone, now ) file.media file.document) Time.here Time.now
+        |> Task.perform (DownloadArchive (exportName file.name))
 
 
-{-| "trad.ged" is exported as "trad.json", or "trad.ancestry" with photos.
+{-| "trad.ged" is exported as "trad.ancestry".
 -}
-exportName : String -> String -> String
-exportName extension name =
+exportName : String -> String
+exportName name =
     let
         knownExtension : Maybe String
         knownExtension =
             List.filter (\known -> String.endsWith known (String.toLower name)) [ ".ged", ".json", Archive.extension, ".zip" ] |> List.head
     in
-    String.dropRight (knownExtension |> Maybe.map String.length |> Maybe.withDefault 0) name ++ extension
+    String.dropRight (knownExtension |> Maybe.map String.length |> Maybe.withDefault 0) name ++ Archive.extension
 
 
 {-| A file as `storeMedia` and `mediaLoaded` pass it: `{ path: dataUrl }`.
