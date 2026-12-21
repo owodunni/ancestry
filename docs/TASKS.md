@@ -168,7 +168,8 @@ for merging copies of a file, and later for editing together.
       Durable Object per room) forwards each change, encrypted with a key
       kept in the link's `#` part so the relay never sees the tree. It
       stores nothing: copies reconcile when they meet (`src/Room.elm`,
-      `src/room.ts`).
+      `src/room.ts`). Photos go once each, when they are new or someone
+      joins, rather than with every change.
 - [ ] Send only the elements that changed, not the whole tree, once trees
       are big enough for it to matter.
 - [ ] Show who else has the shared tree open, and where they are.

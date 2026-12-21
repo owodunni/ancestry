@@ -136,8 +136,8 @@ app.ports.stopSharing.subscribe(() => {
   moveSessionTo(ownSessionKey);
 });
 
-app.ports.sendToRoom.subscribe((text) => {
-  connection?.send(text);
+app.ports.sendToRoom.subscribe((texts) => {
+  texts.forEach((text) => connection?.send(text));
 });
 
 app.ports.copyToClipboard.subscribe((text) => {

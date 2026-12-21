@@ -340,7 +340,10 @@ port copyToClipboard : String -> Cmd msg
 port stopSharing : () -> Cmd msg
 
 
-port sendToRoom : String -> Cmd msg
+{-| All at once, because Elm runs a batch of commands in no set order and a
+photo must not arrive before the tree that shows it.
+-}
+port sendToRoom : List String -> Cmd msg
 
 
 port joinedRoom : (String -> msg) -> Sub msg
@@ -388,11 +391,21 @@ update msg model =
                 Cmd.none
 
             ( Just _, Just file, _ ) ->
-                if Maybe.map .document model.file /= Just file.document then
-                    sendToRoom (Room.encode (Room.Copy file.document))
+                let
+                    before : { document : Maybe Document, media : Media }
+                    before =
+                        { document = Maybe.map .document model.file
+                        , media = Maybe.map .media model.file |> Maybe.withDefault Media.empty
+                        }
+                in
+                (if before.document /= Just file.document then
+                    [ Room.Copy file.document ]
 
-                else
-                    Cmd.none
+                 else
+                    []
+                )
+                    ++ Room.photos (Dict.diff file.media before.media)
+                    |> sendAllToRoom
 
             _ ->
                 Cmd.none
@@ -563,11 +576,10 @@ updateModel msg model =
         PhotoResized { person, photo } ->
             case photo of
                 Just { path, dataUrl } ->
-                    ( model
-                        |> mapFile (\file -> withMedia (Media.add path dataUrl file.media) { file | photoProblem = Nothing })
+                    model
+                        |> mapFile (\file -> { file | photoProblem = Nothing })
                         |> editPerson person (\p -> { p | photoUrl = Just path })
-                    , Cmd.batch [ storeMedia (Encode.object [ ( path, Encode.string dataUrl ) ]), relayoutAfterRepaint ]
-                    )
+                        |> addPhoto path dataUrl
 
                 Nothing ->
                     ( mapFile (\file -> { file | photoProblem = Just "That file is not a photo this browser can open." }) model, Cmd.none )
@@ -717,7 +729,9 @@ updateModel msg model =
 
         JoinedRoom link ->
             ( { model | room = Just link }
-            , sendToRoom (Room.encode (Room.Greeting (Maybe.map .document model.file)))
+            , Room.Greeting (Maybe.map .document model.file)
+                :: (Maybe.map (.media >> Room.photos) model.file |> Maybe.withDefault [])
+                |> sendAllToRoom
             )
 
         ReceivedFromRoom text ->
@@ -725,9 +739,12 @@ updateModel msg model =
                 Just (Room.Greeting theirs) ->
                     ( Maybe.map (\document -> reconcileWith document model) theirs |> Maybe.withDefault model
                     , model.file
-                        |> Maybe.map (\file -> sendToRoom (Room.encode (Room.Copy file.document)))
+                        |> Maybe.map (\file -> sendAllToRoom (Room.Copy file.document :: Room.photos file.media))
                         |> Maybe.withDefault Cmd.none
                     )
+
+                Just (Room.Photo path dataUrl) ->
+                    addPhoto path dataUrl model
 
                 Just (Room.Copy theirs) ->
                     ( reconcileWith theirs model
@@ -901,6 +918,13 @@ opened name read model =
 
         Err error ->
             ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
+
+
+addPhoto : Media.Path -> Media.DataUrl -> Model -> ( Model, Cmd Msg )
+addPhoto path dataUrl model =
+    ( mapFile (\file -> withMedia (Media.add path dataUrl file.media) file) model
+    , Cmd.batch [ storeMedia (Encode.object [ ( path, Encode.string dataUrl ) ]), relayoutAfterRepaint ]
+    )
 
 
 withMedia : Media -> OpenFile -> OpenFile
@@ -1256,6 +1280,15 @@ reconcileWith theirs model =
 
         Nothing ->
             { model | file = Just (openFile ((Document.toTree theirs).name ++ ".ancestry") ( theirs, Media.empty )) }
+
+
+sendAllToRoom : List Room.Message -> Cmd msg
+sendAllToRoom messages =
+    if List.isEmpty messages then
+        Cmd.none
+
+    else
+        sendToRoom (List.map Room.encode messages)
 
 
 {-| Another tree opened in this tab is not the shared one, so it is not sent

@@ -19,8 +19,13 @@ declare module "*.elm" {
           readonly storeSession: Subscription<string>;
           readonly storeMedia: Subscription<Record<string, string>>;
           readonly loadMedia: Subscription<string[]>;
-          readonly mediaLoaded: { send: (files: Record<string, string>) => void };
-          readonly resizePhoto: Subscription<{ person: string; dataUrl: string }>;
+          readonly mediaLoaded: {
+            send: (files: Record<string, string>) => void;
+          };
+          readonly resizePhoto: Subscription<{
+            person: string;
+            dataUrl: string;
+          }>;
           readonly photoResized: {
             send: (answer: {
               person: string;
@@ -30,7 +35,7 @@ declare module "*.elm" {
           readonly shareTree: Subscription<null>;
           readonly copyToClipboard: Subscription<string>;
           readonly stopSharing: Subscription<null>;
-          readonly sendToRoom: Subscription<string>;
+          readonly sendToRoom: Subscription<string[]>;
           readonly joinedRoom: { send: (link: string) => void };
           readonly receivedFromRoom: { send: (text: string) => void };
         };
