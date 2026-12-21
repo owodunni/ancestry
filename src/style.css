@@ -200,6 +200,30 @@
     @apply border-solid border-ink text-ink;
   }
 
+  /* Says what the card does, so nobody has to guess that it is a button. */
+  .card-placeholder-action {
+    @apply mt-2 border-t border-dashed border-line pt-2 text-sm font-semibold text-gold;
+  }
+
+  .card-placeholder:hover .card-placeholder-action,
+  .card-placeholder:focus-visible .card-placeholder-action {
+    @apply border-solid underline;
+  }
+
+  /* A slow breath draws the eye to the one thing to do. */
+  @media (prefers-reduced-motion: no-preference) {
+    .card-placeholder:not(:hover, :focus-visible) {
+      animation: beckon 2.4s ease-in-out infinite;
+    }
+  }
+
+  @keyframes beckon {
+    50% {
+      box-shadow: 0 0 0 6px
+        color-mix(in srgb, var(--color-gold) 18%, transparent);
+    }
+  }
+
   .card-line {
     @apply truncate;
   }

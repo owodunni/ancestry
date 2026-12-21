@@ -931,11 +931,12 @@ placeholderCard action purpose =
         [ Attr.type_ "button"
         , Attr.class "card-placeholder"
         , Attr.attribute "aria-label" ("John Doe: " ++ purpose)
-        , Attr.title (String.left 1 (String.toUpper purpose) ++ String.dropLeft 1 purpose)
         , Events.onClick action
         ]
         [ Html.span [ Attr.class "card-line card-name" ] [ Html.text "John Doe" ]
         , Html.span [ Attr.class "card-line card-dates" ] [ Html.text "? – ?" ]
+        , Html.span [ Attr.class "card-placeholder-action" ]
+            [ Html.text ("+ " ++ String.left 1 (String.toUpper purpose) ++ String.dropLeft 1 purpose) ]
         ]
 
 
