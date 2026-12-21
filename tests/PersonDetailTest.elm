@@ -82,7 +82,7 @@ someone =
 
 allDetails : List Detail
 allDetails =
-    [ Given, Surname, BirthSurname, Born, BirthPlace, DeathYear, DeathPlace, Occupation, PhotoUrl, Story, Sources ]
+    [ Given, Surname, BirthSurname, Born, BirthPlace, DeathYear, DeathPlace, Occupation, Story, Sources ]
 
 
 detail : Fuzzer Detail

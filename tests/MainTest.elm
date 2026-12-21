@@ -1,14 +1,18 @@
 module MainTest exposing (suite)
 
+import Bytes exposing (Bytes)
+import Bytes.Encode
 import Camera exposing (Camera)
 import Dict
-import Document exposing (Relative(..))
+import Document exposing (Document, Relative(..))
 import Expect
+import Format.Archive as Archive
 import Format.Json as Json
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Main exposing (Model, Msg(..))
+import Media
 import PersonDetail exposing (Detail(..))
 import Sample
 import Session
@@ -16,6 +20,7 @@ import Test exposing (Test)
 import Test.Html.Event as Event exposing (Event)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector exposing (Selector)
+import Time
 import Tree exposing (Lineage(..))
 
 
@@ -593,7 +598,73 @@ suite =
 editing : Test
 editing =
     Test.describe "editing"
-        [ Test.test "the panel opens the selected person for editing" <|
+        [ Test.test "a person without a photo can be given one" <|
+            \() ->
+                Main.view editingRose
+                    |> Query.fromHtml
+                    |> button "Choose photo…"
+                    |> Event.simulate Event.click
+                    |> Event.expect (ChoosePhoto "rose")
+        , Test.test "a resized photo shows on the card and in the editor, unsaved, and is one step to undo" <|
+            \() ->
+                let
+                    withPhoto : Model
+                    withPhoto =
+                        editingJohan |> step (PhotoResized (resized "johan"))
+                in
+                Expect.all
+                    [ Main.view >> Query.fromHtml >> card "Johan" >> Query.find [ Selector.tag "img" ] >> Query.has [ Selector.attribute (Attr.src pixel) ]
+                    , Main.view >> Query.fromHtml >> Query.find [ attribute "alt" "Photo of Johan Lindqvist" ] >> Query.has [ Selector.attribute (Attr.src pixel) ]
+                    , .file >> Maybe.map .unsaved >> Expect.equal (Just True)
+                    , step Undo >> Main.view >> Query.fromHtml >> card "Johan" >> Query.find [ Selector.tag "img" ] >> Query.has [ Selector.attribute (Attr.src "photos/silhouette.svg") ]
+                    ]
+                    withPhoto
+        , Test.test "a photo can be removed" <|
+            \() ->
+                editingJohan
+                    |> step (RemovePhoto "johan")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> card "Johan"
+                    |> Query.findAll [ Selector.tag "img" ]
+                    |> Query.count (Expect.equal 0)
+        , Test.test "a file that is not a photo says so in the editor" <|
+            \() ->
+                editingJohan
+                    |> step (PhotoResized (Encode.object [ ( "person", Encode.string "johan" ) ]))
+                    |> alert
+                    |> Query.has [ Selector.text "That file is not a photo this browser can open." ]
+        , Test.test "after a reload, photos show again once they are loaded back" <|
+            \() ->
+                editingJohan
+                    |> step (PhotoResized (resized "johan"))
+                    |> reload
+                    |> step (MediaLoaded (Encode.object [ ( "media/johan.gif", Encode.string pixel ) ]))
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> card "Johan"
+                    |> Query.find [ Selector.tag "img" ]
+                    |> Query.has [ Selector.attribute (Attr.src pixel) ]
+        , Test.test "a zip file opens with its photos" <|
+            \() ->
+                Main.init
+                    |> step (ReadArchive "hartley.zip" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" pixel Media.empty) withJohansPhoto))
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> card "Johan"
+                    |> Query.find [ Selector.tag "img" ]
+                    |> Query.has [ Selector.attribute (Attr.src pixel) ]
+        , Test.test "a zip file that cannot be read says why" <|
+            \() ->
+                Main.init
+                    |> step (ReadArchive "hartley.zip" emptyBytes)
+                    |> alert
+                    |> Query.has [ Selector.text "hartley.zip: This is not a zip file." ]
+        , Test.test "a tree is exported as JSON, or as a zip once it has photos" <|
+            \() ->
+                List.map2 Main.exportName [ ".json", ".json", ".zip", ".zip", ".json" ] [ "hartley.json", "trad.ged", "hartley.json", "hartley.zip", "notes" ]
+                    |> Expect.equal [ "hartley.json", "trad.json", "hartley.zip", "hartley.zip", "notes.json" ]
+        , Test.test "the panel opens the selected person for editing" <|
             \() ->
                 Main.view (step (Select "rose") opened)
                     |> Query.fromHtml
@@ -869,6 +940,37 @@ editing =
 editingRose : Model
 editingRose =
     opened |> step (Select "rose") |> step (Edit True)
+
+
+editingJohan : Model
+editingJohan =
+    opened |> step (Select "johan") |> step (Edit True)
+
+
+{-| A one-pixel GIF, as small as a photo gets.
+-}
+pixel : String
+pixel =
+    "data:image/gif;base64,R0lGODlhAQABAAAAACw="
+
+
+resized : String -> Encode.Value
+resized id =
+    Encode.object
+        [ ( "person", Encode.string id )
+        , ( "path", Encode.string ("media/" ++ id ++ ".gif") )
+        , ( "dataUrl", Encode.string pixel )
+        ]
+
+
+withJohansPhoto : Document
+withJohansPhoto =
+    Document.updatePerson 1 "johan" (\p -> { p | photoUrl = Just "media/johan.gif" }) Sample.document
+
+
+emptyBytes : Bytes
+emptyBytes =
+    Bytes.Encode.encode (Bytes.Encode.sequence [])
 
 
 origin : Camera.Point

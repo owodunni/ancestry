@@ -15,7 +15,6 @@ type Detail
     | DeathYear
     | DeathPlace
     | Occupation
-    | PhotoUrl
     | Story
     | Sources
 
@@ -46,9 +45,6 @@ label detail =
 
         Occupation ->
             "Occupation"
-
-        PhotoUrl ->
-            "Photo URL"
 
         Story ->
             "Story"
@@ -93,9 +89,6 @@ shown detail p =
 
         Occupation ->
             text p.occupation
-
-        PhotoUrl ->
-            text p.photoUrl
 
         Story ->
             text p.story
@@ -158,9 +151,6 @@ set detail typed p =
 
         Occupation ->
             { p | occupation = known }
-
-        PhotoUrl ->
-            { p | photoUrl = known }
 
         Story ->
             { p | story = known }

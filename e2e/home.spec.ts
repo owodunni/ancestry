@@ -801,3 +801,117 @@ test("on a phone the header is one row, with import and export in a menu that dr
     page.getByRole("complementary", { name: "Selected person" }),
   ).toBeHidden();
 });
+
+/** A picture as a phone camera might take it: bigger than a card needs. */
+async function photoFile(
+  page: Page,
+): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
+  const dataUrl = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2000;
+    canvas.height = 1500;
+    const context = canvas.getContext("2d");
+    if (context !== null) {
+      context.fillStyle = "#7a5";
+      context.fillRect(0, 0, 2000, 1500);
+    }
+    return canvas.toDataURL("image/png");
+  });
+  return {
+    name: "rose.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(dataUrl.split(",")[1] ?? "", "base64"),
+  };
+}
+
+async function choosePhoto(
+  page: Page,
+  file: { name: string; mimeType: string; buffer: Buffer },
+): Promise<void> {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: /^(Choose photo|Replace)…$/ }).click();
+  await (await chooser).setFiles(file);
+}
+
+test("uploads a photo, made smaller, and exports it with the tree as a zip that opens again", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await choosePhoto(page, await photoFile(page));
+
+  const photo = page.getByRole("img", { name: "Photo of Rose Hartley" });
+  await expect(photo).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  expect(
+    await photo.evaluate((image: HTMLImageElement) => [
+      image.naturalWidth,
+      image.naturalHeight,
+    ]),
+  ).toEqual([1024, 768]);
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe("hartley.zip");
+  const zip = await readFile(await saved.path());
+  expect(zip.subarray(0, 2).toString()).toBe("PK");
+
+  await importFile(page, {
+    name: "copy.zip",
+    mimeType: "application/zip",
+    buffer: zip,
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The Hartley family",
+  );
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Selected person" })
+      .locator("img.photo--large"),
+  ).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  expect(errors).toEqual([]);
+});
+
+test("a photo stays after reloading the page", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await choosePhoto(page, await photoFile(page));
+  await expect(
+    page.getByRole("img", { name: "Photo of Rose Hartley" }),
+  ).toBeVisible();
+
+  await page.reload();
+
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Selected person" })
+      .locator("img.photo--large"),
+  ).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  expect(errors).toEqual([]);
+});
+
+test("a file that is not a photo says so", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await choosePhoto(page, {
+    name: "notes.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not a picture"),
+  });
+
+  await expect(page.getByRole("alert")).toHaveText(
+    "That file is not a photo this browser can open.",
+  );
+});
