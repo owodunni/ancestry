@@ -602,7 +602,7 @@ test("adds someone with no relatives yet to an open tree", async ({ page }) => {
   ).toBeFocused();
 });
 
-test("on a phone the person and their editor open as a sheet over the chart, pulled down to close", async ({
+test("on a phone the person opens as a sheet over the chart, their editor fills the screen, and both pull down to close", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -611,12 +611,21 @@ test("on a phone the person and their editor open as a sheet over the chart, pul
   const zoom = page.getByRole("group", { name: "Zoom" });
   await expect(zoom).toBeVisible();
   await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
 
   const sheet = page.getByRole("complementary", { name: "Selected person" });
-  const box = await screenBoxOf(sheet);
-  expect(box.y).toBeGreaterThan(0);
-  expect(box.y + box.height).toBeLessThanOrEqual(844);
+  const viewing = await screenBoxOf(sheet);
+  expect(viewing.height).toBeLessThanOrEqual(844 * 0.8);
+  expect(viewing.y + viewing.height).toBeCloseTo(844);
+
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await expect
+    .poll(() => sheet.boundingBox())
+    .toEqual({
+      x: 0,
+      y: 0,
+      width: 390,
+      height: 844,
+    });
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await expect(zoom).toBeHidden();
   const accessibility = await new AxeBuilder({ page }).analyze();

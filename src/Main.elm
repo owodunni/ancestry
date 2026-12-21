@@ -1122,7 +1122,7 @@ viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, sett
                  else
                     viewPanel tree focus
                 )
-            |> Maybe.map (panel sheetPull)
+            |> Maybe.map (panel editing sheetPull)
             |> Maybe.withDefault (Html.text "")
         ]
 
@@ -1292,10 +1292,11 @@ viewPanel tree focus p =
     ]
 
 
-{-| Beside the chart on a wide screen; on a phone, a sheet over its lower part.
+{-| Beside the chart on a wide screen; on a phone, a sheet over the chart,
+filling the screen while editing to leave room above the keyboard.
 -}
-panel : Maybe SheetPull -> List (Html Msg) -> Html Msg
-panel pull content =
+panel : Bool -> Maybe SheetPull -> List (Html Msg) -> Html Msg
+panel editing pull content =
     let
         held : Bool
         held =
@@ -1303,7 +1304,9 @@ panel pull content =
     in
     Html.aside
         [ Attr.classList
-            [ ( "sheet fixed inset-x-0 bottom-0 z-10 flex max-h-[60dvh] flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] shadow-[0_-4px_24px_rgb(0_0_0/0.15)] md:static md:z-auto md:max-h-full md:max-w-[420px] md:flex-[1_1_340px] md:rounded-none md:border-t-0 md:border-l md:shadow-none print:hidden", True )
+            [ ( "sheet fixed inset-x-0 bottom-0 z-10 flex flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] shadow-[0_-4px_24px_rgb(0_0_0/0.15)] md:static md:z-auto md:max-h-full md:max-w-[420px] md:flex-[1_1_340px] md:rounded-none md:border-t-0 md:border-l md:shadow-none print:hidden", True )
+            , ( "max-md:max-h-[80dvh]", not editing )
+            , ( "max-md:top-0 max-md:rounded-none max-md:border-t-0", editing )
             , ( "transition-transform", not held )
             ]
         , Attr.style "transform"
