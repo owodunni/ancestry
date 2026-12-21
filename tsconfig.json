@@ -25,5 +25,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": ["**/*.ts"],
-  "exclude": ["worker"]
+  "exclude": ["worker", "cloudflare.config.ts"]
 }

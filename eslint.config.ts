@@ -34,6 +34,13 @@ export default defineConfig(
     },
   },
   {
+    // The project service only finds the root tsconfig, which leaves these out.
+    files: ["worker/**/*.ts", "cloudflare.config.ts"],
+    languageOptions: {
+      parserOptions: { projectService: false, project: "worker/tsconfig.json" },
+    },
+  },
+  {
     files: ["e2e/**/*.ts"],
     extends: [playwright.configs["flat/recommended"]],
   },
