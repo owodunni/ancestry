@@ -72,6 +72,10 @@ export function connect(
 ): Connection {
   let socket: WebSocket;
   let closed = false;
+  // Encrypting and decrypting take their own time, so each waits for the one
+  // before it: a photo must not overtake the tree it belongs to.
+  let sent = Promise.resolve();
+  let received = Promise.resolve();
 
   const open = (): void => {
     socket = new WebSocket(
@@ -80,9 +84,12 @@ export function connect(
     socket.binaryType = "arraybuffer";
     socket.addEventListener("open", onOpen);
     socket.addEventListener("message", (event: MessageEvent<ArrayBuffer>) => {
-      void decrypt(room.key, event.data).then(onMessage, () => {
-        // Not from someone with the key; ignored.
-      });
+      const decrypted = decrypt(room.key, event.data);
+      received = received.then(() =>
+        decrypted.then(onMessage, () => {
+          // Not from someone with the key; ignored.
+        }),
+      );
     });
     socket.addEventListener("close", () => {
       if (!closed) {
@@ -94,13 +101,16 @@ export function connect(
 
   return {
     send: (text): void => {
-      void encrypt(room.key, text).then((data) => {
-        // Sent while reconnecting is lost; the greeting on reopening
-        // brings everyone up to date.
-        if (socket.readyState === WebSocket.OPEN) {
-          socket.send(data);
-        }
-      });
+      const encrypted = encrypt(room.key, text);
+      sent = sent.then(() =>
+        encrypted.then((data) => {
+          // Sent while reconnecting is lost; the greeting on reopening
+          // brings everyone up to date.
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(data);
+          }
+        }),
+      );
     },
     close: (): void => {
       closed = true;

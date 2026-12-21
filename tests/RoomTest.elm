@@ -10,7 +10,7 @@ import Test exposing (Test)
 suite : Test
 suite =
     Test.describe "Room"
-        [ Test.fuzz (Fuzz.oneOf [ Fuzz.constant (Greeting Nothing), Fuzz.map (Just >> Greeting) Fuzzers.editedDocument, Fuzz.map Copy Fuzzers.editedDocument ]) "any message arrives as it was sent" <|
+        [ Test.fuzz (Fuzz.oneOf [ Fuzz.constant (Greeting Nothing), Fuzz.map (Just >> Greeting) Fuzzers.editedDocument, Fuzz.map Copy Fuzzers.editedDocument, Fuzz.map2 Photo Fuzz.string Fuzz.string ]) "any message arrives as it was sent" <|
             \message ->
                 Room.encode message |> Room.decode |> Expect.equal (Just message)
         , Test.test "what is not a message is ignored" <|

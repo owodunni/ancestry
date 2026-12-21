@@ -1111,3 +1111,30 @@ test("a tab opening a shared tree keeps its own tree for when it leaves", async 
   );
   await expect(other.locator(".card")).toHaveCount(1);
 });
+
+test("a shared tree brings its photos, and a photo added by another tab arrives too", async ({
+  page,
+  context,
+}) => {
+  await choosePhotoForRose(page, await bigPhoto(page));
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Share" }).click();
+  const link = await page
+    .getByRole("textbox", { name: "Link to this tree" })
+    .inputValue();
+
+  const other = await context.newPage();
+  const otherErrors = collectErrors(other);
+  await other.goto(link);
+  await expectRosesPhotoInPanel(other);
+
+  await other.getByRole("button", { name: /^Albert Hartley/ }).click();
+  await other.getByRole("button", { name: "Edit details" }).click();
+  const chooser = other.waitForEvent("filechooser");
+  await other.getByRole("button", { name: "Choose photo…" }).click();
+  await (await chooser).setFiles(await bigPhoto(other));
+  await expect(
+    page.getByRole("button", { name: /^Albert Hartley/ }).locator("img"),
+  ).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  expect(otherErrors).toEqual([]);
+});

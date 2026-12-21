@@ -712,6 +712,13 @@ editing =
                     |> reload
                     |> step (PhotoResized (resized "johan"))
                     |> cardPhotoIs onePixelGif
+        , Test.test "a photo from the room shows on the card it belongs to" <|
+            \() ->
+                opened
+                    |> step (JoinedRoom roomLink)
+                    |> step (ReceivedFromRoom (copyOf (editingJohan |> step (PhotoResized (resized "johan")))))
+                    |> step (ReceivedFromRoom (Room.encode (Room.Photo "media/johan.gif" onePixelGif)))
+                    |> cardPhotoIs onePixelGif
         , Test.test "an .ancestry file opens with its photos" <|
             \() ->
                 Main.init
