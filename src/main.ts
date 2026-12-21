@@ -22,3 +22,11 @@ addEventListener("beforeunload", (event) => {
     event.preventDefault();
   }
 });
+
+// Elm cannot capture a pointer, and without capture a mouse outruns the
+// sheet it pulls and drops it. Touch is captured by the browser already.
+addEventListener("pointerdown", (event) => {
+  if (event.target instanceof Element) {
+    event.target.closest(".sheet-handle")?.setPointerCapture(event.pointerId);
+  }
+});

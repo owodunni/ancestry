@@ -5,6 +5,7 @@ import Dict
 import Document exposing (Relative(..))
 import Expect
 import Format.Json as Json
+import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Main exposing (Model, Msg(..))
@@ -251,6 +252,34 @@ suite =
                     |> .file
                     |> Maybe.andThen .selected
                     |> Expect.equal (Just "thomas")
+        , Test.fuzz (Fuzz.floatRange -200 300) "pulling the sheet down far enough closes it, and a shorter pull springs back" <|
+            \pulledBy ->
+                opened
+                    |> step (Select "rose")
+                    |> step (GrabSheet 500)
+                    |> step (PullSheet (500 + pulledBy))
+                    |> step LetGoOfSheet
+                    |> .file
+                    |> Maybe.andThen .selected
+                    |> Expect.equal
+                        (if pulledBy >= 80 then
+                            Nothing
+
+                         else
+                            Just "rose"
+                        )
+        , Test.test "tapping the sheet's handle closes it, but the click that ends a short pull does not" <|
+            \() ->
+                [ opened |> step (Select "rose") |> step TapSheetHandle
+                , opened
+                    |> step (Select "rose")
+                    |> step (GrabSheet 500)
+                    |> step (PullSheet 540)
+                    |> step LetGoOfSheet
+                    |> step TapSheetHandle
+                ]
+                    |> List.map (.file >> Maybe.andThen .selected)
+                    |> Expect.equal [ Nothing, Just "rose" ]
         , Test.test "selecting someone fades everyone off their direct line" <|
             \() ->
                 Main.view (step (Select "margaret") opened)
