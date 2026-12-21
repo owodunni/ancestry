@@ -11,6 +11,7 @@ import Json.Encode as Encode
 import Main exposing (Model, Msg(..))
 import PersonDetail exposing (Detail(..))
 import Sample
+import Session
 import Test exposing (Test)
 import Test.Html.Event as Event exposing (Event)
 import Test.Html.Query as Query
@@ -56,6 +57,47 @@ suite =
                     , .file >> Maybe.map (\file -> ( file.editing, file.selected /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
                     ]
                     started
+        , Test.test "after a reload, the tree carries on as it was left, unsaved changes and all" <|
+            \() ->
+                let
+                    edited : Model
+                    edited =
+                        opened |> step (AddRelative "margaret" Spouse)
+
+                    reloaded : Model
+                    reloaded =
+                        reload edited
+                in
+                Expect.all
+                    [ \_ -> Main.sessionOf reloaded |> Expect.equal (Main.sessionOf edited)
+                    , \_ -> reloaded.file |> Maybe.map .unsaved |> Expect.equal (Just True)
+                    , \_ -> reload opened |> .file |> Maybe.map .unsaved |> Expect.equal (Just False)
+                    , \_ -> startWith Nothing |> .file |> Expect.equal Nothing
+                    , \_ -> Main.view reloaded |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
+                    ]
+                    ()
+        , Test.test "a stored tree that cannot be opened is offered to download, until the next tree opened replaces it" <|
+            \() ->
+                let
+                    unopened : Model
+                    unopened =
+                        startWith (Just "not a session")
+                in
+                Expect.all
+                    [ \_ -> unopened.file |> Expect.equal Nothing
+                    , \_ -> alert unopened |> Query.has [ Selector.text "could not be opened", Selector.text "replaces it" ]
+                    , \_ -> alert unopened |> button "Download" |> Event.simulate Event.click |> Event.expect DownloadUnopenedSession
+                    , \_ -> alert unopened |> button "Dismiss" |> Event.simulate Event.click |> Event.expect DismissUnopenedSession
+                    , \_ -> step DismissUnopenedSession unopened |> .unopenedSession |> Expect.equal Nothing
+                    , \_ -> step StartNewTree unopened |> .unopenedSession |> Expect.equal Nothing
+                    , \_ -> step (Read "notes.txt" "hello") unopened |> .unopenedSession |> Maybe.map .text |> Expect.equal (Just "not a session")
+                    ]
+                    ()
+        , Test.test "a stored tree from a newer version says to reload for it" <|
+            \() ->
+                startWith (Just "{ \"version\": 99 }")
+                    |> alert
+                    |> Query.has [ Selector.text "newer version of Ancestry. Reload the page" ]
         , Test.test "undoing the first person leaves an empty tree whose outlined card adds one" <|
             \() ->
                 step StartNewTree Main.init
@@ -849,6 +891,21 @@ cameraOf =
 opened : Model
 opened =
     step (Read "hartley.json" (Json.encode Sample.document)) Main.init
+
+
+reload : Model -> Model
+reload =
+    Main.sessionOf >> Maybe.map Session.encode >> startWith
+
+
+startWith : Maybe String -> Model
+startWith storedSession =
+    Main.start { randomSeed = 0, storedSession = storedSession } |> Tuple.first
+
+
+alert : Model -> Query.Single Msg
+alert =
+    Main.view >> Query.fromHtml >> Query.find [ attribute "role" "alert" ]
 
 
 step : Msg -> Model -> Model

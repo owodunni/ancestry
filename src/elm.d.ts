@@ -4,11 +4,17 @@ declare module "*.elm" {
     readonly Main: {
       init: (options: {
         readonly node: HTMLElement | null;
-        readonly flags: number;
+        readonly flags: {
+          readonly randomSeed: number;
+          readonly storedSession: string | null;
+        };
       }) => {
         readonly ports: {
           readonly warnBeforeLeaving: {
             subscribe: (callback: (unsaved: boolean) => void) => void;
+          };
+          readonly storeSession: {
+            subscribe: (callback: (session: string) => void) => void;
           };
         };
       };

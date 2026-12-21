@@ -8,9 +8,32 @@ import "@fontsource/inter/600.css";
 import "./style.css";
 import { Elm } from "./Main.elm";
 
+const sessionKey = "ancestry-session";
+
+// Session storage, not local storage: each tab keeps its own tree, so tabs
+// never overwrite each other's. It is gone once the tab is closed.
+// Storage can be turned off or full; the page still works without it, only
+// forgetting the tree on reload.
+function unlessStorageFails<T>(use: () => T): T | null {
+  try {
+    return use();
+  } catch {
+    return null;
+  }
+}
+
 const app = Elm.Main.init({
   node: document.getElementById("app"),
-  flags: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
+  flags: {
+    randomSeed: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
+    storedSession: unlessStorageFails(() => sessionStorage.getItem(sessionKey)),
+  },
+});
+
+app.ports.storeSession.subscribe((session) => {
+  unlessStorageFails(() => {
+    sessionStorage.setItem(sessionKey, session);
+  });
 });
 
 let unsavedChanges = false;
