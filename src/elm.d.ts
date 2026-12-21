@@ -35,8 +35,7 @@ declare module "*.elm" {
           readonly photoResized: {
             send: (answer: {
               person: string;
-              path?: string;
-              dataUrl?: string;
+              photo: { path: string; dataUrl: string } | null;
             }) => void;
           };
         };

@@ -34,21 +34,19 @@ extension =
     ".ancestry"
 
 
-{-| Our own extension, or a plain zip made by unzipping and zipping one again.
+{-| Includes a plain zip made by unzipping and zipping one again.
 -}
 isArchive : String -> Bool
 isArchive name =
     List.any (\known -> String.endsWith known (String.toLower name)) [ extension, ".zip" ]
 
 
-{-| The time is when the files were last changed, as zip tools show it.
--}
 encode : ( Time.Zone, Time.Posix ) -> Media -> Document -> Bytes
-encode savedAt media document =
+encode lastModified media document =
     let
         meta : String -> Entry.Meta
         meta path =
-            { path = path, lastModified = savedAt, comment = Nothing }
+            { path = path, lastModified = lastModified, comment = Nothing }
 
         mediaEntries : List Entry
         mediaEntries =
@@ -123,27 +121,6 @@ dataUrlBytes dataUrl =
 
 mimeType : String -> String
 mimeType path =
-    case String.split "." (String.toLower path) |> List.reverse |> List.head of
-        Just "jpg" ->
-            "image/jpeg"
-
-        Just "jpeg" ->
-            "image/jpeg"
-
-        Just "png" ->
-            "image/png"
-
-        Just "gif" ->
-            "image/gif"
-
-        Just "webp" ->
-            "image/webp"
-
-        Just "svg" ->
-            "image/svg+xml"
-
-        Just "pdf" ->
-            "application/pdf"
-
-        _ ->
-            "application/octet-stream"
+    Dict.fromList [ ( "jpg", "image/jpeg" ), ( "jpeg", "image/jpeg" ), ( "png", "image/png" ), ( "gif", "image/gif" ), ( "webp", "image/webp" ), ( "svg", "image/svg+xml" ) ]
+        |> Dict.get (String.split "." (String.toLower path) |> List.reverse |> List.head |> Maybe.withDefault "")
+        |> Maybe.withDefault "application/octet-stream"

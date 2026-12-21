@@ -4,14 +4,14 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Camera exposing (Camera)
 import Dict
-import Document exposing (Document, Relative(..))
-import Expect
+import Document exposing (Relative(..))
+import Expect exposing (Expectation)
 import Format.Archive as Archive
 import Format.Json as Json
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
-import Main exposing (Model, Msg(..))
+import Main exposing (Model, Msg(..), ResizedPhoto)
 import Media
 import PersonDetail exposing (Detail(..))
 import Sample
@@ -21,7 +21,7 @@ import Test.Html.Event as Event exposing (Event)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector exposing (Selector)
 import Time
-import Tree exposing (Lineage(..))
+import Tree exposing (Lineage(..), PersonId)
 
 
 suite : Test
@@ -613,10 +613,10 @@ editing =
                         editingJohan |> step (PhotoResized (resized "johan"))
                 in
                 Expect.all
-                    [ Main.view >> Query.fromHtml >> card "Johan" >> Query.find [ Selector.tag "img" ] >> Query.has [ Selector.attribute (Attr.src pixel) ]
-                    , Main.view >> Query.fromHtml >> Query.find [ attribute "alt" "Photo of Johan Lindqvist" ] >> Query.has [ Selector.attribute (Attr.src pixel) ]
+                    [ cardPhotoIs onePixelGif
+                    , Main.view >> Query.fromHtml >> Query.find [ attribute "alt" "Photo of Johan Lindqvist" ] >> Query.has [ Selector.attribute (Attr.src onePixelGif) ]
                     , .file >> Maybe.map .unsaved >> Expect.equal (Just True)
-                    , step Undo >> Main.view >> Query.fromHtml >> card "Johan" >> Query.find [ Selector.tag "img" ] >> Query.has [ Selector.attribute (Attr.src "photos/silhouette.svg") ]
+                    , step Undo >> cardPhotoIs "photos/silhouette.svg"
                     ]
                     withPhoto
         , Test.test "a photo can be removed" <|
@@ -631,7 +631,7 @@ editing =
         , Test.test "a file that is not a photo says so in the editor" <|
             \() ->
                 editingJohan
-                    |> step (PhotoResized (Encode.object [ ( "person", Encode.string "johan" ) ]))
+                    |> step (PhotoResized { person = "johan", photo = Nothing })
                     |> alert
                     |> Query.has [ Selector.text "That file is not a photo this browser can open." ]
         , Test.test "after a reload, photos show again once they are loaded back" <|
@@ -639,21 +639,13 @@ editing =
                 editingJohan
                     |> step (PhotoResized (resized "johan"))
                     |> reload
-                    |> step (MediaLoaded (Encode.object [ ( "media/johan.gif", Encode.string pixel ) ]))
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> card "Johan"
-                    |> Query.find [ Selector.tag "img" ]
-                    |> Query.has [ Selector.attribute (Attr.src pixel) ]
+                    |> step (MediaLoaded (Encode.object [ ( "media/johan.gif", Encode.string onePixelGif ) ]))
+                    |> cardPhotoIs onePixelGif
         , Test.test "an .ancestry file opens with its photos" <|
             \() ->
                 Main.init
-                    |> step (ReadArchive "hartley.ancestry" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" pixel Media.empty) withJohansPhoto))
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> card "Johan"
-                    |> Query.find [ Selector.tag "img" ]
-                    |> Query.has [ Selector.attribute (Attr.src pixel) ]
+                    |> step (ReadArchive "hartley.ancestry" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" onePixelGif Media.empty) (Sample.setPhoto "johan" "media/johan.gif" Sample.document)))
+                    |> cardPhotoIs onePixelGif
         , Test.test "an .ancestry file that cannot be read says why" <|
             \() ->
                 Main.init
@@ -947,25 +939,19 @@ editingJohan =
     opened |> step (Select "johan") |> step (Edit True)
 
 
-{-| A one-pixel GIF, as small as a photo gets.
--}
-pixel : String
-pixel =
+onePixelGif : String
+onePixelGif =
     "data:image/gif;base64,R0lGODlhAQABAAAAACw="
 
 
-resized : String -> Encode.Value
+resized : PersonId -> ResizedPhoto
 resized id =
-    Encode.object
-        [ ( "person", Encode.string id )
-        , ( "path", Encode.string ("media/" ++ id ++ ".gif") )
-        , ( "dataUrl", Encode.string pixel )
-        ]
+    { person = id, photo = Just { path = "media/" ++ id ++ ".gif", dataUrl = onePixelGif } }
 
 
-withJohansPhoto : Document
-withJohansPhoto =
-    Document.updatePerson 1 "johan" (\p -> { p | photoUrl = Just "media/johan.gif" }) Sample.document
+cardPhotoIs : String -> Model -> Expectation
+cardPhotoIs src =
+    Main.view >> Query.fromHtml >> card "Johan" >> Query.find [ Selector.tag "img" ] >> Query.has [ Selector.attribute (Attr.src src) ]
 
 
 emptyBytes : Bytes

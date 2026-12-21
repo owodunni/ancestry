@@ -1,4 +1,4 @@
-module Sample exposing (document, featured, setFeatured, tree)
+module Sample exposing (document, featured, setFeatured, setPhoto, tree)
 
 {-| A made-up family to test with: five generations and four
 surnames, some people well documented and some barely known.
@@ -17,6 +17,11 @@ document =
 setFeatured : Document.TieBreaker -> PersonId -> Bool -> Document -> Document
 setFeatured tieBreaker id isFeatured =
     Document.updatePerson tieBreaker id (\p -> { p | featured = isFeatured })
+
+
+setPhoto : PersonId -> String -> Document -> Document
+setPhoto id photoUrl =
+    Document.updatePerson 1 id (\p -> { p | photoUrl = Just photoUrl })
 
 
 featured : Tree -> List PersonId

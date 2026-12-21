@@ -1,7 +1,7 @@
 module ChartTest exposing (suite)
 
 import Chart exposing (ZoomDetail(..))
-import Dict
+import Document
 import Expect
 import Html.Attributes as Attr
 import Layout
@@ -10,7 +10,7 @@ import Sample
 import Test exposing (Test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
-import Tree exposing (PersonId, Tree)
+import Tree exposing (PersonId)
 
 
 suite : Test
@@ -70,7 +70,7 @@ suite =
                     |> Query.count (Expect.equal 0)
         , Test.test "a photo kept with the tree is shown from its file" <|
             \() ->
-                Chart.view { config | tree = withPhoto "johan" "media/johan.jpg", media = Media.add "media/johan.jpg" "data:image/jpeg;base64,AA==" Media.empty }
+                Chart.view { config | tree = Document.toTree (Sample.setPhoto "johan" "media/johan.jpg" Sample.document), media = Media.add "media/johan.jpg" "data:image/jpeg;base64,AA==" Media.empty }
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "card", Selector.containing [ Selector.text "Johan " ] ]
                     |> Query.find [ Selector.tag "img" ]
@@ -100,13 +100,3 @@ atZoom zoom =
     , settledZoom = zoom
     , moving = False
     }
-
-
-withPhoto : PersonId -> String -> Tree
-withPhoto id path =
-    let
-        sample : Tree
-        sample =
-            Sample.tree
-    in
-    { sample | people = Dict.update id (Maybe.map (\p -> { p | photoUrl = Just path })) sample.people }

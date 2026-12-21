@@ -1,4 +1,4 @@
-port module Main exposing (Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, SheetPull, UnopenedSession, exportName, init, main, sessionOf, start, update, view)
+port module Main exposing (Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, ResizedPhoto, SheetPull, UnopenedSession, exportName, init, main, sessionOf, start, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -185,33 +185,18 @@ start flags =
                     let
                         file : OpenFile
                         file =
-                            openFile session.name session.document
+                            openFile session.name ( session.document, Media.empty )
 
                         unsaved : Bool
                         unsaved =
                             file.tree /= session.savedTree
                     in
                     ( { seeded | file = Just { file | savedTree = session.savedTree, unsaved = unsaved } }
-                    , Cmd.batch [ zoomToFit, warnBeforeLeaving unsaved, loadMediaFor file.tree ]
+                    , Cmd.batch [ zoomToFit, warnBeforeLeaving unsaved, loadMedia (Media.pathsIn file.tree) ]
                     )
 
                 Err problem ->
                     ( { seeded | unopenedSession = Just { text = text, problem = problem } }, Cmd.none )
-
-
-loadMediaFor : Tree -> Cmd msg
-loadMediaFor tree =
-    case Dict.values tree.people |> List.filterMap .photoUrl |> List.filter Media.isPath of
-        [] ->
-            Cmd.none
-
-        paths ->
-            loadMedia paths
-
-
-downloadJson : String -> String -> Cmd msg
-downloadJson name =
-    File.Download.string name "application/json"
 
 
 sessionOf : Model -> Maybe Session
@@ -246,7 +231,7 @@ type Msg
     | ChoosePhoto PersonId
     | PhotoChosen PersonId File
     | ResizePhoto PersonId String
-    | PhotoResized Decode.Value
+    | PhotoResized ResizedPhoto
     | RemovePhoto PersonId
     | MediaLoaded Decode.Value
     | SetMarried FamilyId String
@@ -286,17 +271,17 @@ port warnBeforeLeaving : Bool -> Cmd msg
 port storeSession : String -> Cmd msg
 
 
-{-| Asks for a photo to be made small enough to keep in the file, answered
-by `photoResized`.
--}
-port resizePhoto : Encode.Value -> Cmd msg
+type alias ResizedPhoto =
+    { person : PersonId, photo : Maybe { path : Media.Path, dataUrl : Media.DataUrl } }
 
 
-port photoResized : (Decode.Value -> msg) -> Sub msg
+port resizePhoto : { person : PersonId, dataUrl : String } -> Cmd msg
 
 
-{-| Keeps files for the tab, so that reloading the page still shows them;
-`loadMedia` asks for them back, answered by `mediaLoaded`.
+port photoResized : (ResizedPhoto -> msg) -> Sub msg
+
+
+{-| So that reloading the page still shows them.
 -}
 port storeMedia : Encode.Value -> Cmd msg
 
@@ -351,7 +336,7 @@ updateModel msg model =
             ( { model | menuOpen = not model.menuOpen }, Cmd.none )
 
         Import ->
-            ( { model | menuOpen = False }, File.Select.file [ ".ged", ".ancestry" ] Imported )
+            ( { model | menuOpen = False }, File.Select.file [ ".ged", Archive.extension ] Imported )
 
         Imported file ->
             ( model
@@ -369,33 +354,17 @@ updateModel msg model =
             )
 
         ReadArchive name bytes ->
-            case Archive.decode bytes of
-                Ok ( document, media ) ->
-                    let
-                        file : OpenFile
-                        file =
-                            openFile name document
-                    in
-                    ( { model | file = Just { file | media = media }, importError = Nothing }
-                    , Cmd.batch [ zoomToFit, storeMedia (encodeMedia media) ]
-                    )
-
-                Err error ->
-                    ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
+            opened name (Archive.decode bytes) model
 
         Read name text ->
-            case
-                if isGedcom name then
-                    Gedcom.parse text |> Result.map Document.fromTree
+            (if isGedcom name then
+                Gedcom.parse text |> Result.map Document.fromTree
 
-                else
-                    Json.decode text
-            of
-                Ok document ->
-                    ( { model | file = Just (openFile name document), importError = Nothing }, zoomToFit )
-
-                Err error ->
-                    ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
+             else
+                Json.decode text
+            )
+                |> Result.map (\document -> ( document, Media.empty ))
+                |> (\read -> opened name read model)
 
         Export ->
             ( mapFile (\file -> { file | savedTree = file.tree, unsaved = False }) { model | menuOpen = False }
@@ -410,7 +379,7 @@ updateModel msg model =
         DownloadUnopenedSession ->
             ( model
             , model.unopenedSession
-                |> Maybe.map (.text >> downloadJson "unopened-tree.json")
+                |> Maybe.map (.text >> File.Download.string "unopened-tree.json" "application/json")
                 |> Maybe.withDefault Cmd.none
             )
 
@@ -514,39 +483,30 @@ updateModel msg model =
             ( model, Task.perform (ResizePhoto id) (File.toUrl photo) )
 
         ResizePhoto id dataUrl ->
-            ( model, resizePhoto (Encode.object [ ( "person", Encode.string id ), ( "dataUrl", Encode.string dataUrl ) ]) )
+            ( model, resizePhoto { person = id, dataUrl = dataUrl } )
 
-        PhotoResized answer ->
-            case Decode.decodeValue resizedPhoto answer of
-                Ok ( id, Just ( path, dataUrl ) ) ->
+        PhotoResized { person, photo } ->
+            case photo of
+                Just { path, dataUrl } ->
                     ( model
                         |> mapFile (\file -> { file | media = Media.add path dataUrl file.media, photoProblem = Nothing })
-                        |> editPerson id (\p -> { p | photoUrl = Just path })
-                    , Cmd.batch [ storeMedia (encodeMedia (Media.add path dataUrl Media.empty)), relayoutAfterRepaint ]
+                        |> editPerson person (\p -> { p | photoUrl = Just path })
+                    , Cmd.batch [ storeMedia (Encode.object [ ( path, Encode.string dataUrl ) ]), relayoutAfterRepaint ]
                     )
 
-                Ok ( _, Nothing ) ->
+                Nothing ->
                     ( mapFile (\file -> { file | photoProblem = Just "That file is not a photo this browser can open." }) model, Cmd.none )
-
-                Err _ ->
-                    ( model, Cmd.none )
 
         RemovePhoto id ->
             ( editPerson id (\p -> { p | photoUrl = Nothing }) model, relayoutAfterRepaint )
 
         MediaLoaded files ->
-            ( mapFile
-                (\file ->
-                    { file
-                        | media =
-                            Decode.decodeValue (Decode.keyValuePairs Decode.string) files
-                                |> Result.withDefault []
-                                |> List.foldl (\( path, dataUrl ) -> Media.add path dataUrl) file.media
-                    }
-                )
-                model
-            , Cmd.none
-            )
+            let
+                loaded : Media
+                loaded =
+                    Decode.decodeValue (Decode.dict Decode.string) files |> Result.withDefault Media.empty
+            in
+            ( mapFile (\file -> { file | media = Dict.union loaded file.media }) model, Cmd.none )
 
         SetMarried family typed ->
             ( editAndRecord (\tieBreaker -> Document.updateFamily tieBreaker family (\p -> { p | married = PersonDetail.parseYear typed p.married })) model
@@ -576,7 +536,7 @@ updateModel msg model =
             ( addPerson model, Cmd.batch [ focusField Given, zoomToFit ] )
 
         StartNewTree ->
-            ( addPerson { model | file = Just (openFile "family-tree.json" (Document.empty "Our family")), importError = Nothing }
+            ( addPerson { model | file = Just (openFile "family-tree.json" ( Document.empty "Our family", Media.empty )), importError = Nothing }
             , Cmd.batch [ focusField Given, zoomToFit ]
             )
 
@@ -788,8 +748,20 @@ updateModel msg model =
             ( model, Cmd.none )
 
 
-openFile : String -> Document -> OpenFile
-openFile name document =
+opened : String -> Result String ( Document, Media ) -> Model -> ( Model, Cmd Msg )
+opened name read model =
+    case read of
+        Ok ( document, media ) ->
+            ( { model | file = Just (openFile name ( document, media )), importError = Nothing }
+            , Cmd.batch [ zoomToFit, storeMedia (encodeMedia media) ]
+            )
+
+        Err error ->
+            ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
+
+
+openFile : String -> ( Document, Media ) -> OpenFile
+openFile name ( document, media ) =
     let
         tree : Tree
         tree =
@@ -797,7 +769,7 @@ openFile name document =
     in
     { name = name
     , document = document
-    , media = Media.empty
+    , media = media
     , history = History.empty
     , tree = tree
     , layout = layoutOf tree Nothing
@@ -1039,28 +1011,19 @@ export file =
 -}
 exportName : String -> String
 exportName name =
-    let
-        knownExtension : Maybe String
-        knownExtension =
-            List.filter (\known -> String.endsWith known (String.toLower name)) [ ".ged", ".json", Archive.extension, ".zip" ] |> List.head
-    in
-    String.dropRight (knownExtension |> Maybe.map String.length |> Maybe.withDefault 0) name ++ Archive.extension
+    (case List.reverse (String.indexes "." name) of
+        lastDot :: _ ->
+            String.left lastDot name
+
+        [] ->
+            name
+    )
+        ++ Archive.extension
 
 
-{-| A file as `storeMedia` and `mediaLoaded` pass it: `{ path: dataUrl }`.
--}
 encodeMedia : Media -> Encode.Value
 encodeMedia =
     Encode.dict identity Encode.string
-
-
-{-| Who the photo is for, and the photo unless it could not be opened.
--}
-resizedPhoto : Decode.Decoder ( PersonId, Maybe ( Media.Path, Media.DataUrl ) )
-resizedPhoto =
-    Decode.map2 Tuple.pair
-        (Decode.field "person" Decode.string)
-        (Decode.maybe (Decode.map2 Tuple.pair (Decode.field "path" Decode.string) (Decode.field "dataUrl" Decode.string)))
 
 
 focusField : Detail -> Cmd Msg
@@ -1548,7 +1511,7 @@ viewPanel tree media focus p =
     [ Html.div [ Attr.class "flex items-center gap-4" ]
         ((case p.photoUrl of
             Just url ->
-                [ Html.img [ Attr.class "photo photo--large", Attr.src (Media.resolve media url), Attr.alt "" ] [] ]
+                [ Html.img [ Attr.class "photo photo--large", Attr.src (Media.photoSource media url), Attr.alt "" ] [] ]
 
             Nothing ->
                 []
@@ -1768,7 +1731,7 @@ viewPhotoEditor media photoProblem p =
         , Html.div [ Attr.class "flex flex-wrap items-center gap-3" ]
             (case p.photoUrl of
                 Just url ->
-                    [ Html.img [ Attr.class "photo", Attr.src (Media.resolve media url), Attr.alt ("Photo of " ++ fullName p) ] []
+                    [ Html.img [ Attr.class "photo", Attr.src (Media.photoSource media url), Attr.alt ("Photo of " ++ fullName p) ] []
                     , fileButton [ Events.onClick (ChoosePhoto p.id) ] "Replace…"
                     , fileButton [ Events.onClick (RemovePhoto p.id) ] "Remove"
                     ]

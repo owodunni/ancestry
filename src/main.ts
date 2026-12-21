@@ -56,7 +56,7 @@ app.ports.loadMedia.subscribe((paths) => {
 
 app.ports.resizePhoto.subscribe(({ person, dataUrl }) => {
   void resizePhoto(dataUrl).then((photo) => {
-    app.ports.photoResized.send({ person, ...photo });
+    app.ports.photoResized.send({ person, photo });
   });
 });
 
