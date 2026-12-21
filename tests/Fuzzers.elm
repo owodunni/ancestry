@@ -1,4 +1,4 @@
-module Fuzzers exposing (Edit, applyEdits, editedDocument, edits, tree, treeWithOneMarriageEach, treeWithSomeone)
+module Fuzzers exposing (Edit, applyEdits, editedDocument, edits, tree, treeWithOneMarriageEach, treeWithSomeone, treeWithTwo)
 
 {-| Random family trees and documents for property tests.
 
@@ -63,6 +63,19 @@ treeWithSomeone : Fuzzer ( Tree, PersonId )
 treeWithSomeone =
     tree
         |> Fuzz.andThen (\t -> Fuzz.map (Tuple.pair t) (Fuzz.oneOfValues (Dict.keys t.people)))
+
+
+{-| A tree and two of the people in it, sometimes the same one.
+-}
+treeWithTwo : Fuzzer ( Tree, PersonId, PersonId )
+treeWithTwo =
+    tree
+        |> Fuzz.andThen
+            (\t ->
+                Fuzz.map2 (\a b -> ( t, a, b ))
+                    (Fuzz.oneOfValues (Dict.keys t.people))
+                    (Fuzz.oneOfValues (Dict.keys t.people))
+            )
 
 
 personId : Int -> PersonId

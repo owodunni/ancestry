@@ -108,6 +108,22 @@ suite =
                     |> List.filterMap (\change -> recordChange change ( original, History.empty ) |> stepWith (History.undo 8) |> Maybe.map (Tuple.first >> Document.toTree))
                     |> List.all ((==) (Document.toTree original))
                     |> Expect.equal True
+        , Test.fuzz (Fuzz.pair Fuzzers.treeWithTwo (Fuzz.oneOfValues [ Parent, Spouse, Sibling, Child Nothing ])) "undoing a link unties them again" <|
+            \( ( tree, id, other ), relative ) ->
+                let
+                    original : Document
+                    original =
+                        Document.fromTree tree
+                in
+                case Document.link 7 "linked" relative id other original of
+                    Ok linked ->
+                        recordChange (always linked) ( original, History.empty )
+                            |> stepWith (History.undo 8)
+                            |> Maybe.map (Tuple.first >> Document.toTree)
+                            |> Expect.equal (Just (Document.toTree original))
+
+                    Err _ ->
+                        Expect.pass
         , Test.test "a new change clears what could be redone" <|
             \() ->
                 roseFeatured

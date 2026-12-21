@@ -2,6 +2,7 @@ module Document exposing
     ( Change
     , ChildPlace
     , Document
+    , LinkProblem(..)
     , NewIds
     , Partnership
     , Relative(..)
@@ -12,6 +13,8 @@ module Document exposing
     , deletePerson
     , fromTree
     , imported
+    , isRelated
+    , link
     , newIds
     , randomTieBreaker
     , reconcile
@@ -29,6 +32,7 @@ that a deletion outranks older copies.
 
 import Dict exposing (Dict)
 import Random
+import Set
 import Tree exposing (Death(..), Family, FamilyId, Person, PersonId, Tree)
 
 
@@ -218,10 +222,6 @@ for one: a third parent, or a sibling of someone whose parents are unknown.
 addRelative : NewIds -> TieBreaker -> Relative -> PersonId -> Document -> Maybe Document
 addRelative ids tieBreaker relative id document =
     let
-        tree : Tree
-        tree =
-            toTree document
-
         withRelative : Person -> Document
         withRelative anchor =
             let
@@ -265,72 +265,180 @@ addRelative ids tieBreaker relative id document =
                         )
                         document.people
             }
+    in
+    Dict.get id (live document.people)
+        |> Maybe.andThen (\anchor -> link tieBreaker ids.family relative id ids.person (withRelative anchor) |> Result.toMaybe)
 
-        newFamily : List PersonId -> List PersonId -> Document -> Document
-        newFamily partners children doc =
-            { doc
-                | families = Dict.insert ids.family (created tieBreaker { partners = partners, married = Nothing }) doc.families
+
+{-| Why two people cannot be linked as asked.
+-}
+type LinkProblem
+    = SamePerson
+    | NotInTree
+    | AlreadyRelated
+    | HasTwoParents
+    | HasParents
+    | NoParentsKnown
+    | NotTheirFamily
+    | TanglesTheLine
+
+
+{-| Makes `other` the person's parent, spouse, sibling or child, keeping the
+tree as a real family is (`Tree.wellFormed`). A new family, if one is
+needed, gets `newFamily` as its id.
+
+A parent who has one family takes the person into it as a child; a spouse
+joins a family the person heads alone, or one the spouse does. Either falls
+back to a family of their own if joining would tangle the line, say by
+making someone the parent of their own spouse.
+
+-}
+link : TieBreaker -> FamilyId -> Relative -> PersonId -> PersonId -> Document -> Result LinkProblem Document
+link tieBreaker newFamily relative id other document =
+    let
+        tree : Tree
+        tree =
+            toTree document
+
+        startFamily : List PersonId -> List PersonId -> Document
+        startFamily partners children =
+            { document
+                | families = Dict.insert newFamily (created tieBreaker { partners = partners, married = Nothing }) document.families
                 , children =
-                    List.indexedMap (\order child -> ( ( ids.family, child ), created tieBreaker { order = order } )) children
-                        |> List.foldl (\( key, place ) -> Dict.insert key place) doc.children
+                    List.indexedMap (\order child -> ( ( newFamily, child ), created tieBreaker { order = order } )) children
+                        |> List.foldl (\( key, place ) -> Dict.insert key place) document.children
             }
 
-        addPartner : FamilyId -> Document -> Document
-        addPartner family =
-            updateFamily tieBreaker family (\partnership -> { partnership | partners = partnership.partners ++ [ ids.person ] })
+        addPartner : PersonId -> FamilyId -> Document
+        addPartner partner family =
+            updateFamily tieBreaker family (\partnership -> { partnership | partners = partnership.partners ++ [ partner ] }) document
 
-        addChild : FamilyId -> Document -> Document
-        addChild family doc =
+        addChild : PersonId -> FamilyId -> Document
+        addChild child family =
             let
                 nextOrder : Int
                 nextOrder =
-                    Dict.get family (childrenByFamily doc)
+                    Dict.get family (childrenByFamily document)
                         |> Maybe.withDefault []
                         |> List.map (\( _, place ) -> place.value.order + 1)
                         |> List.maximum
                         |> Maybe.withDefault 0
             in
-            { doc | children = Dict.insert ( family, ids.person ) (created tieBreaker { order = nextOrder }) doc.children }
+            { document | children = Dict.insert ( family, child ) (created tieBreaker { order = nextOrder }) document.children }
 
-        partnerIn : FamilyId -> Maybe Family
-        partnerIn family =
-            Tree.familiesOf id tree |> List.filter (\f -> f.id == family) |> List.head
+        headedAlone : PersonId -> Maybe Family
+        headedAlone partner =
+            Tree.familiesOf partner tree |> List.filter (\family -> family.partners == [ partner ]) |> List.head
+
+        untangles : Document -> Bool
+        untangles after =
+            case ( Tree.tangledFamilies tree, Tree.tangledFamilies (toTree after) ) of
+                ( Just before, Just afterwards ) ->
+                    Set.isEmpty (Set.diff afterwards before)
+
+                _ ->
+                    False
+
+        firstUntangled : List Document -> Result LinkProblem Document
+        firstUntangled candidates =
+            List.filter untangles candidates
+                |> List.head
+                |> Result.fromMaybe TanglesTheLine
     in
-    Tree.person id tree
-        |> Maybe.andThen
-            (\anchor ->
+    if id == other then
+        Err SamePerson
+
+    else if not (Dict.member id tree.people && Dict.member other tree.people) then
+        Err NotInTree
+
+    else if isRelated relative id other tree then
+        Err AlreadyRelated
+
+    else
+        let
+            -- Ways to make the link, best first; the first that leaves the line untangled wins.
+            linked : Result LinkProblem (List Document)
+            linked =
                 case relative of
                     Spouse ->
-                        case Tree.familiesOf id tree |> List.filter (\family -> family.partners == [ id ]) of
-                            withoutPartner :: _ ->
-                                Just (addPartner withoutPartner.id (withRelative anchor))
-
-                            [] ->
-                                Just (newFamily [ id, ids.person ] [] (withRelative anchor))
+                        Ok
+                            (List.filterMap identity
+                                [ headedAlone id |> Maybe.map (.id >> addPartner other)
+                                , headedAlone other |> Maybe.map (.id >> addPartner id)
+                                , Just (startFamily [ id, other ] [])
+                                ]
+                            )
 
                     Parent ->
-                        case Tree.birthFamily id tree of
-                            Just family ->
+                        case ( Tree.birthFamily id tree, Tree.familiesOf other tree ) of
+                            ( Just family, _ ) ->
                                 if List.length family.partners < 2 then
-                                    Just (addPartner family.id (withRelative anchor))
+                                    Ok [ addPartner other family.id ]
 
                                 else
-                                    Nothing
+                                    Err HasTwoParents
 
-                            Nothing ->
-                                Just (newFamily [ ids.person ] [ id ] (withRelative anchor))
+                            ( Nothing, [ family ] ) ->
+                                Ok [ addChild id family.id, startFamily [ other ] [ id ] ]
+
+                            ( Nothing, _ ) ->
+                                Ok [ startFamily [ other ] [ id ] ]
 
                     Sibling ->
-                        Tree.birthFamily id tree
-                            |> Maybe.map (\family -> addChild family.id (withRelative anchor))
+                        case ( Tree.birthFamily id tree, Tree.birthFamily other tree ) of
+                            ( Just family, Nothing ) ->
+                                Ok [ addChild other family.id ]
 
-                    Child (Just family) ->
-                        partnerIn family
-                            |> Maybe.map (\_ -> addChild family (withRelative anchor))
+                            ( Nothing, Just family ) ->
+                                Ok [ addChild id family.id ]
 
-                    Child Nothing ->
-                        Just (newFamily [ id ] [ ids.person ] (withRelative anchor))
-            )
+                            ( Just _, Just _ ) ->
+                                Err HasParents
+
+                            ( Nothing, Nothing ) ->
+                                Err NoParentsKnown
+
+                    Child family ->
+                        if Tree.birthFamily other tree /= Nothing then
+                            Err HasParents
+
+                        else
+                            case family of
+                                Just theirs ->
+                                    if List.any (\f -> f.id == theirs) (Tree.familiesOf id tree) then
+                                        Ok [ addChild other theirs ]
+
+                                    else
+                                        Err NotTheirFamily
+
+                                Nothing ->
+                                    Ok [ startFamily [ id ] [ other ] ]
+        in
+        Result.andThen firstUntangled linked
+
+
+{-| Whether `other` is already the person's parent, spouse, sibling or
+child, in any family.
+-}
+isRelated : Relative -> PersonId -> PersonId -> Tree -> Bool
+isRelated relative id other tree =
+    let
+        together : (Family -> List PersonId) -> (Family -> List PersonId) -> Bool
+        together first second =
+            List.any (\family -> List.member id (first family) && List.member other (second family)) tree.families
+    in
+    case relative of
+        Parent ->
+            together .children .partners
+
+        Spouse ->
+            together .partners .partners
+
+        Sibling ->
+            together .children .children
+
+        Child _ ->
+            together .partners .children
 
 
 created : TieBreaker -> a -> Versioned a

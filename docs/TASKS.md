@@ -136,6 +136,9 @@ for merging copies of a file, and later for editing together.
       is left (`src/PersonDetail.elm`).
 - [x] Add parent, spouse, child or sibling from the tree; the new person
       gets random ids so copies never collide, and opens for editing.
+- [x] Link two people already in the tree as parent, spouse, sibling or
+      child, refusing links that would make someone their own ancestor or
+      marry them into their own line (`Tree.wellFormed`).
 - [x] Delete people and relationships: a deleted person, or one unlinked
       from a family, takes with them any family left joining nobody.
 - [x] Undo and redo as a log of element changes: undo writes the earlier

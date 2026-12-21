@@ -1,7 +1,7 @@
 module DocumentTest exposing (suite)
 
 import Dict exposing (Dict)
-import Document exposing (Document, NewIds, Relative(..))
+import Document exposing (Document, LinkProblem(..), NewIds, Relative(..))
 import Expect
 import Fuzz exposing (Fuzzer)
 import Fuzzers
@@ -111,6 +111,7 @@ suite =
                         |> Expect.equal (Dict.map (\id v -> max v (Dict.get id (versions theirs) |> Maybe.withDefault 0)) (versions ours))
             ]
         , addingAndRemoving
+        , linking
         , Test.fuzz Fuzzers.tree "any tree comes back out as it went in" <|
             \tree ->
                 Document.toTree (Document.fromTree tree)
@@ -173,14 +174,14 @@ threeCopiesEditedApart =
 addingAndRemoving : Test
 addingAndRemoving =
     Test.describe "adding and removing"
-        [ Test.fuzz (Fuzz.pair Fuzzers.treeWithSomeone relative) "a new relative is related as asked, and the tree stays well formed" <|
+        [ Test.fuzz (Fuzz.pair Fuzzers.treeWithSomeone newRelative) "a new relative is related as asked, and the tree stays well formed" <|
             \( ( tree, id ), asked ) ->
                 case Document.addRelative newIds 7 asked id (Document.fromTree tree) |> Maybe.map Document.toTree of
                     Just added ->
                         Expect.all
                             [ \_ -> Tree.person newIds.person added |> Maybe.map .given |> Expect.equal (Just "")
-                            , \_ -> isRelated asked id newIds.person added |> Expect.equal True
-                            , \_ -> wellFormed added |> Expect.equal True
+                            , \_ -> Document.isRelated asked id newIds.person added |> Expect.equal True
+                            , \_ -> Tree.wellFormed added |> Expect.equal True
                             , \_ -> Dict.remove newIds.person added.people |> Expect.equal tree.people
                             ]
                             ()
@@ -286,46 +287,163 @@ newIds =
     { person = "new-person", family = "new-family" }
 
 
-relative : Fuzzer Relative
-relative =
+newRelative : Fuzzer Relative
+newRelative =
     Fuzz.oneOfValues [ Parent, Spouse, Sibling, Child Nothing ]
-
-
-isRelated : Relative -> PersonId -> PersonId -> Tree -> Bool
-isRelated asked id other tree =
-    let
-        together : (Family -> List PersonId) -> (Family -> List PersonId) -> Bool
-        together first second =
-            List.any (\family -> List.member id (first family) && List.member other (second family)) tree.families
-    in
-    case asked of
-        Parent ->
-            together .children .partners
-
-        Spouse ->
-            together .partners .partners
-
-        Sibling ->
-            together .children .children
-
-        Child _ ->
-            together .partners .children
-
-
-{-| Everyone in a family is in the tree, and each child is born into one
-family only.
--}
-wellFormed : Tree -> Bool
-wellFormed tree =
-    let
-        children : List PersonId
-        children =
-            List.concatMap .children tree.families
-    in
-    List.all (\id -> Dict.member id tree.people) (List.concatMap (\family -> family.partners ++ family.children) tree.families)
-        && (Set.size (Set.fromList children) == List.length children)
 
 
 familyJoinsSomeone : Family -> Bool
 familyJoinsSomeone family =
     not (List.isEmpty family.partners) && List.length family.partners + List.length family.children >= 2
+
+
+linking : Test
+linking =
+    Test.describe "linking two people already in the tree"
+        [ Test.fuzz twoAndHow "a link relates them as asked, keeps the tree well formed, and changes one family only" <|
+            \{ tree, id, other, relative } ->
+                case linkIn tree relative id other of
+                    Ok linked ->
+                        Expect.all
+                            [ Document.isRelated relative id other >> Expect.equal True
+                            , Tree.wellFormed >> Expect.equal True
+                            , .people >> Expect.equal tree.people
+                            , \after ->
+                                List.filter (\family -> not (List.member family (sortedFamilies tree).families)) after.families
+                                    |> List.length
+                                    |> Expect.equal 1
+                            , \after ->
+                                List.filter (\family -> not (List.member family after.families)) (sortedFamilies tree).families
+                                    |> List.length
+                                    |> Expect.atMost 1
+                            ]
+                            linked
+
+                    Err _ ->
+                        Expect.pass
+        , Test.fuzz twoAndHow "the same link twice is refused as already made" <|
+            \{ tree, id, other, relative } ->
+                case Document.link 7 "linked" relative id other (Document.fromTree tree) of
+                    Ok once ->
+                        Document.link 8 "again" relative id other once
+                            |> Result.map (always ())
+                            |> Expect.equal (Err AlreadyRelated)
+
+                    Err _ ->
+                        Expect.pass
+        , Test.fuzz twoAndHow "someone is never linked to themselves" <|
+            \{ tree, id, relative } ->
+                linkIn tree relative id id
+                    |> Result.map (always ())
+                    |> Expect.equal (Err SamePerson)
+        , Test.fuzz Fuzzers.treeWithTwo "two people can marry exactly when they differ, are not married, and neither is in the other's line" <|
+            \( tree, id, other ) ->
+                (linkIn tree Spouse id other |> Result.toMaybe |> (/=) Nothing)
+                    |> Expect.equal
+                        (id
+                            /= other
+                            && not (Document.isRelated Spouse id other tree)
+                            && not (Set.member other (Tree.directLine id tree))
+                        )
+        , Test.fuzz Fuzzers.treeWithTwo "marriage links the same pair whichever of them it starts from" <|
+            \( tree, id, other ) ->
+                [ linkIn tree Spouse id other, linkIn tree Spouse other id ]
+                    |> List.map (Result.map (Document.isRelated Spouse other id) >> Result.withDefault False)
+                    |> (\results -> List.all identity results || List.all not results)
+                    |> Expect.equal True
+        , Test.fuzz twoAndHow "a link and a change to someone in another copy are both kept" <|
+            \{ tree, id, other, relative } ->
+                let
+                    original : Document
+                    original =
+                        Document.fromTree tree
+                in
+                case Document.link 7 "linked" relative id other original of
+                    Ok ours ->
+                        let
+                            theirs : Document
+                            theirs =
+                                Document.updatePerson 9 other (\p -> { p | given = "Renamed" }) original
+                        in
+                        Document.reconcile ours theirs
+                            |> Document.toTree
+                            |> Expect.all
+                                [ Document.isRelated relative id other >> Expect.equal True
+                                , Tree.person other >> Maybe.map .given >> Expect.equal (Just "Renamed")
+                                ]
+
+                    Err _ ->
+                        Expect.pass
+        , Test.test "marrying someone who raises children alone, one of them your spouse, starts a family of its own" <|
+            \() ->
+                let
+                    -- Found by the marriage property: p2 must not become p4's parent.
+                    raisingAlone : Tree
+                    raisingAlone =
+                        { name = ""
+                        , people = Dict.filter (\id _ -> List.member id [ "thomas", "ellen", "rose" ]) Sample.tree.people
+                        , families =
+                            [ { id = "alone", partners = [ "thomas" ], married = Nothing, children = [ "rose" ] }
+                            , { id = "rose-ellen", partners = [ "ellen", "rose" ], married = Nothing, children = [] }
+                            ]
+                        }
+                in
+                [ linkIn raisingAlone Spouse "thomas" "ellen", linkIn raisingAlone Spouse "ellen" "thomas" ]
+                    |> List.map (Result.map (Tree.familiesOf "thomas" >> List.map .partners))
+                    |> Expect.equal [ Ok [ [ "thomas" ], [ "thomas", "ellen" ] ], Ok [ [ "thomas" ], [ "ellen", "thomas" ] ] ]
+        , Test.test "a parent with one family takes the child into it" <|
+            \() ->
+                Sample.document
+                    |> Document.unlink 7 "thomas-ellen" "rose"
+                    |> Document.link 8 "unused" Parent "rose" "ellen"
+                    |> Result.map (Document.toTree >> Tree.birthFamily "rose" >> Maybe.map .id)
+                    |> Expect.equal (Ok (Just "thomas-ellen"))
+        , Test.test "linking says why it cannot" <|
+            \() ->
+                [ linkIn Sample.tree Parent "albert" "johan"
+                , linkIn Sample.tree Sibling "albert" "ingrid"
+                , linkIn Sample.tree Sibling "thomas" "johan"
+                , linkIn Sample.tree Spouse "thomas" "albert"
+                , linkIn Sample.tree (Child (Just "johan-maria")) "albert" "thomas"
+                , linkIn Sample.tree (Child Nothing) "lily" "thomas"
+                , linkIn Sample.tree Spouse "albert" "nobody"
+                ]
+                    |> List.map (Result.map (always ()))
+                    |> Expect.equal
+                        [ Err HasTwoParents
+                        , Err HasParents
+                        , Err NoParentsKnown
+                        , Err TanglesTheLine
+                        , Err NotTheirFamily
+                        , Err TanglesTheLine
+                        , Err NotInTree
+                        ]
+        ]
+
+
+linkIn : Tree -> Relative -> PersonId -> PersonId -> Result LinkProblem Tree
+linkIn tree relative id other =
+    Document.link 7 "linked" relative id other (Document.fromTree tree)
+        |> Result.map Document.toTree
+
+
+type alias TwoAndHow =
+    { tree : Tree
+    , id : PersonId
+    , other : PersonId
+    , relative : Relative
+    }
+
+
+{-| Two people and a way to relate them, a child often in a family the
+first person already has.
+-}
+twoAndHow : Fuzzer TwoAndHow
+twoAndHow =
+    Fuzzers.treeWithTwo
+        |> Fuzz.andThen
+            (\( tree, id, other ) ->
+                Fuzz.oneOfValues
+                    (Parent :: Spouse :: Sibling :: Child Nothing :: List.map (.id >> Just >> Child) (Tree.familiesOf id tree))
+                    |> Fuzz.map (TwoAndHow tree id other)
+            )

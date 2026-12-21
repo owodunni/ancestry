@@ -492,3 +492,37 @@ test("stops warning once the changes are exported", async ({ page }) => {
 
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(false);
 });
+
+test("links two people already in the tree, and says when it cannot", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  const linking = page.getByRole("group", {
+    name: "Link someone already in the tree",
+  });
+  const relative = linking.getByRole("combobox", { name: "As their" });
+  const person = linking.getByRole("combobox", { name: "Person" });
+
+  await relative.selectOption("Spouse");
+  await person.selectOption("Thomas Hartley (1862 – 1931)");
+  await linking.getByRole("button", { name: "Link" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "That would make someone their own ancestor, or marry them into their own line.",
+  );
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  await page
+    .getByRole("button", { name: "Remove Rose Hartley from their parents" })
+    .click();
+  await expect(page.locator("svg.connectors path")).toHaveCount(13);
+
+  await relative.selectOption("Sibling");
+  await person.selectOption("Albert Hartley (1894 – 1968)");
+  await linking.getByRole("button", { name: "Link" }).click();
+  await expect(page.locator("svg.connectors path")).toHaveCount(14);
+  await expect(page.getByRole("alert")).toBeHidden();
+});
