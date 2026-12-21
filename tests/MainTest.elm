@@ -20,22 +20,69 @@ import Tree exposing (Lineage(..))
 suite : Test
 suite =
     Test.describe "Main"
-        [ Test.test "nothing is open at first, and there is nothing to export" <|
+        [ Test.test "nothing is open at first: a welcome, with nothing to export" <|
             \() ->
                 Main.view Main.init
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "No family tree open" ]
+                        [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Welcome to Ancestry" ]
                         , Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 0)
-                        , button "Export" >> Query.has [ Selector.disabled True ]
+                        , Query.findAll [ Selector.tag "button", Selector.containing [ Selector.text "Export" ] ] >> Query.count (Expect.equal 0)
+                        , Query.hasNot [ Selector.tag "header" ]
+                        ]
+        , Test.test "the welcome starts a new tree or imports a file" <|
+            \() ->
+                Main.view Main.init
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ button "Start a new tree" >> Event.simulate Event.click >> Event.expect StartNewTree
+                        , button "Import a file…" >> Event.simulate Event.click >> Event.expect Import
                         ]
         , Test.test "the header imports a file" <|
             \() ->
-                Main.view Main.init
+                Main.view opened
                     |> Query.fromHtml
                     |> button "Import…"
                     |> Event.simulate Event.click
                     |> Event.expect Import
+        , Test.test "a new tree starts with one person, open for editing, and unsaved" <|
+            \() ->
+                let
+                    started : Model
+                    started =
+                        step StartNewTree Main.init
+                in
+                Expect.all
+                    [ Main.view >> Query.fromHtml >> Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 1)
+                    , Main.view >> Query.fromHtml >> Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Our family" ]
+                    , .file >> Maybe.map (\file -> ( file.editing, file.selected /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
+                    ]
+                    started
+        , Test.test "undoing the first person leaves an empty tree that offers to add one" <|
+            \() ->
+                step StartNewTree Main.init
+                    |> step Undo
+                    |> step Relayout
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.has [ Selector.text "Nobody is in this tree yet." ]
+                        , Query.has [ Selector.text "Nobody yet" ]
+                        , button "Add the first person" >> Event.simulate Event.click >> Event.expect AddPerson
+                        ]
+        , Test.test "the header adds someone with no relatives yet, showing the whole tree to make room" <|
+            \() ->
+                let
+                    added : Model
+                    added =
+                        opened |> step (FocusOn "margaret" Ancestors) |> step AddPerson
+                in
+                Expect.all
+                    [ \_ -> Main.view opened |> Query.fromHtml |> button "Add person" |> Event.simulate Event.click |> Event.expect AddPerson
+                    , \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
+                    , \_ -> added.file |> Maybe.map (\file -> ( file.focus, file.editing )) |> Expect.equal (Just ( Nothing, True ))
+                    ]
+                    ()
         , Test.test "the header exports the open tree" <|
             \() ->
                 Main.view opened

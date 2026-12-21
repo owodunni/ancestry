@@ -30,7 +30,8 @@ async function importFile(
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import…" }).click();
+  // "Import a file…" on the welcome screen, "Import…" once a tree is open.
+  await page.getByRole("button", { name: /^Import/ }).click();
   await (await chooser).setFiles(file);
 }
 
@@ -43,17 +44,26 @@ async function warnsBeforeLeaving(page: Page): Promise<boolean> {
   });
 }
 
-test("starts with nothing open and nothing to export", async ({ page }) => {
+test("welcomes a visitor with ways to start, and nothing to export", async ({
+  page,
+}) => {
   const errors = collectErrors(page);
 
   await page.goto("./");
 
   await expect(page).toHaveTitle("Ancestry");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "No family tree open",
+    "Welcome to Ancestry",
   );
+  const choices = page.getByRole("list", { name: "Get started" });
+  await expect(
+    choices.getByRole("button", { name: "Start a new tree" }),
+  ).toBeVisible();
+  await expect(
+    choices.getByRole("button", { name: "Import a file…" }),
+  ).toBeVisible();
   await expect(page.locator(".card")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Export" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Export" })).toHaveCount(0);
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
   expect(errors).toEqual([]);
@@ -229,7 +239,7 @@ test("a file that is not a tree says why", async ({ page }) => {
     "notes.txt: This is not a family tree file.",
   );
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "No family tree open",
+    "Welcome to Ancestry",
   );
 });
 
@@ -548,4 +558,52 @@ test("Ctrl+Z in a field undoes the typing, not the last change to the tree, and 
   await born.fill("abt 1897");
   await born.press("Tab");
   await expect(born).toHaveValue("1897");
+});
+
+test("starts a new tree with its first person, and grows it from there", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("./");
+  await page.getByRole("button", { name: "Start a new tree" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Our family",
+  );
+  await expect(page.locator(".card")).toHaveCount(1);
+  const given = page.getByRole("textbox", { name: "Given names" });
+  await expect(given).toBeFocused();
+  await given.fill("Ada");
+  await page
+    .getByRole("textbox", { name: "Surname", exact: true })
+    .fill("Moss");
+  await page
+    .getByRole("textbox", { name: "Surname", exact: true })
+    .press("Tab");
+  await expect(page.getByRole("button", { name: /^Ada Moss/ })).toBeVisible();
+
+  await page
+    .getByRole("group", { name: "Add a relative" })
+    .getByRole("button", { name: "Parent" })
+    .click();
+  await expect(page.locator(".card")).toHaveCount(2);
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  expect((await download).suggestedFilename()).toBe("family-tree.json");
+  expect(errors).toEqual([]);
+});
+
+test("adds someone with no relatives yet to an open tree", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+
+  await page.getByRole("button", { name: "Add person" }).click();
+
+  await expect(page.locator(".card")).toHaveCount(16);
+  await expect(
+    page.getByRole("textbox", { name: "Given names" }),
+  ).toBeFocused();
 });

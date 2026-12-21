@@ -139,6 +139,8 @@ type Msg
     | SetMarried FamilyId String
     | AddRelative PersonId Relative
     | DeletePerson PersonId
+    | AddPerson
+    | StartNewTree
     | ChooseLinkRelative Relative
     | ChooseLinkPerson (Maybe PersonId)
     | Link PersonId Relative PersonId
@@ -211,37 +213,7 @@ updateModel msg model =
                     Json.decode text
             of
                 Ok document ->
-                    let
-                        tree : Tree
-                        tree =
-                            Document.toTree document
-                    in
-                    ( { model
-                        | file =
-                            Just
-                                { name = name
-                                , document = document
-                                , history = History.empty
-                                , tree = tree
-                                , layout = layoutOf tree Nothing
-                                , focus = Nothing
-                                , selected = Nothing
-                                , editing = False
-                                , draft = Nothing
-                                , linkForm = emptyLinkForm
-                                , savedTree = tree
-                                , unsaved = False
-                                , camera = Camera.initial
-                                , settledZoom = Camera.initial.zoom
-                                , cameraMoves = 0
-                                , moving = False
-                                , pressedPointers = Dict.empty
-                                , dragDistance = 0
-                                }
-                        , importError = Nothing
-                      }
-                    , zoomToFit
-                    )
+                    ( { model | file = Just (openFile name document), importError = Nothing }, zoomToFit )
 
                 Err error ->
                     ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
@@ -323,16 +295,17 @@ updateModel msg model =
                                 Document.addRelative ids tieBreaker relative id before
                                     |> Maybe.map (\after -> ( after, History.record { before = before, after = after } history ))
                             )
-                        |> mapFile
-                            (\file ->
-                                if Dict.member ids.person file.tree.people then
-                                    { file | selected = Just ids.person, editing = True, layout = layoutOf file.tree file.focus }
-
-                                else
-                                    file
-                            )
+                        |> mapFile (openNewcomer ids.person)
             in
             ( added, focusField Given )
+
+        AddPerson ->
+            ( addPerson model, Cmd.batch [ focusField Given, zoomToFit ] )
+
+        StartNewTree ->
+            ( addPerson { model | file = Just (openFile "family-tree.json" (Document.emptyTree "Our family")), importError = Nothing }
+            , Cmd.batch [ focusField Given, zoomToFit ]
+            )
 
         ChooseLinkRelative relative ->
             ( mapFile (\file -> { file | linkForm = { relative = relative, other = file.linkForm.other, problem = Nothing } }) model, Cmd.none )
@@ -529,6 +502,59 @@ updateModel msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+
+openFile : String -> Document -> OpenFile
+openFile name document =
+    let
+        tree : Tree
+        tree =
+            Document.toTree document
+    in
+    { name = name
+    , document = document
+    , history = History.empty
+    , tree = tree
+    , layout = layoutOf tree Nothing
+    , focus = Nothing
+    , selected = Nothing
+    , editing = False
+    , draft = Nothing
+    , linkForm = emptyLinkForm
+    , savedTree = tree
+    , unsaved = False
+    , camera = Camera.initial
+    , settledZoom = Camera.initial.zoom
+    , cameraMoves = 0
+    , moving = False
+    , pressedPointers = Dict.empty
+    , dragDistance = 0
+    }
+
+
+{-| Someone with no relatives yet. The whole tree is shown again, since a
+focus on someone else would hide them.
+-}
+addPerson : Model -> Model
+addPerson model =
+    let
+        ( ids, seed ) =
+            Random.step Document.newIds model.seed
+    in
+    { model | seed = seed }
+        |> editAndRecord (\tieBreaker -> Document.addPerson tieBreaker ids.person)
+        |> mapFile (\file -> openNewcomer ids.person { file | focus = Nothing })
+
+
+{-| Selects someone just added and opens them for editing, with a card.
+-}
+openNewcomer : PersonId -> OpenFile -> OpenFile
+openNewcomer id file =
+    if Dict.member id file.tree.people then
+        { file | selected = Just id, editing = True, draft = Nothing, linkForm = emptyLinkForm, layout = layoutOf file.tree file.focus }
+
+    else
+        file
 
 
 moveCameraThenSettle : (Camera -> Camera) -> Model -> ( Model, Cmd Msg )
@@ -886,53 +912,92 @@ view model =
         , Events.preventDefaultOn "dragover" (Decode.succeed ( NoOp, True ))
         , Events.preventDefaultOn "drop" (Decode.map (\file -> ( Imported file, True )) droppedFile)
         ]
-        [ viewHeader model
-        , case model.file of
+        (case model.file of
             Just file ->
-                viewTree file
+                [ viewHeader model.importError file, viewTree file ]
 
             Nothing ->
-                Html.main_ [ Attr.class "flex-1" ] []
+                [ viewWelcome model.importError ]
+        )
+
+
+{-| What to do when no tree is open: start one, or open a file.
+-}
+viewWelcome : Maybe String -> Html Msg
+viewWelcome importError =
+    let
+        choice : { action : Msg, label : String, explanation : String } -> Html Msg
+        choice { action, label, explanation } =
+            Html.li [ Attr.class "flex flex-col items-start gap-2 rounded-lg border border-rule bg-card p-5" ]
+                [ Html.button
+                    [ Attr.type_ "button"
+                    , Attr.class "min-h-11 cursor-pointer rounded-lg bg-ink px-5 font-sans text-[15px] font-medium text-paper"
+                    , Events.onClick action
+                    ]
+                    [ Html.text label ]
+                , Html.p [ Attr.class "font-sans text-[15px] text-ink-soft" ] [ Html.text explanation ]
+                ]
+    in
+    Html.main_ [ Attr.class "mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-8 py-16" ]
+        [ Html.div []
+            [ Html.h1 [ Attr.class "text-5xl/tight font-semibold" ] [ Html.text "Welcome to Ancestry" ]
+            , Html.p [ Attr.class "mt-3 text-xl text-ink-soft italic" ]
+                [ Html.text "Draw your family as a tree worth framing. Your tree stays on your computer, as a file you open and save." ]
+            ]
+        , case importError of
+            Just error ->
+                Html.p [ Attr.class "font-sans text-[15px] text-unknown", Attr.attribute "role" "alert" ] [ Html.text error ]
+
+            Nothing ->
+                Html.text ""
+        , Html.ul [ Attr.class "grid gap-4 sm:grid-cols-2", Attr.attribute "aria-label" "Get started" ]
+            [ choice
+                { action = StartNewTree
+                , label = "Start a new tree"
+                , explanation = "Begin with one person, often yourself, then add their parents, partners and children."
+                }
+            , choice
+                { action = Import
+                , label = "Import a file…"
+                , explanation = "A tree saved from here (.json), or a GEDCOM file (.ged) from another genealogy program. You can also drop the file anywhere on this page."
+                }
+            ]
+        , Html.section [ Attr.class "font-sans text-[15px]" ]
+            [ Html.h2 [ sectionHeadingClass ] [ Html.text "Once a tree is open" ]
+            , Html.ol [ Attr.class "mt-3 list-decimal space-y-2 pl-5 text-ink-soft" ]
+                [ Html.li [] [ Html.text "Click someone to see what is known about them, and to show only their ancestors or descendants." ]
+                , Html.li [] [ Html.text "Choose Edit details to change them, to add or link relatives, or to remove them." ]
+                , Html.li [] [ Html.text "Drag to move around, and pinch or Ctrl+scroll to zoom. Undo takes back any change." ]
+                , Html.li [] [ Html.text "Export saves the tree to your computer. You are asked before leaving with changes not yet exported." ]
+                ]
+            ]
         ]
 
 
 {-| The family's name and summary, with the file buttons on the right, above
 where the side panel opens.
 -}
-viewHeader : Model -> Html Msg
-viewHeader model =
-    let
-        ( title, subtitle ) =
-            case model.file of
-                Just file ->
-                    ( file.tree.name, generationsSurnamesAndSpan file )
-
-                Nothing ->
-                    ( "No family tree open", "Import a family tree file from your computer, or drop one on the page, to see it here." )
-    in
+viewHeader : Maybe String -> OpenFile -> Html Msg
+viewHeader importError file =
     Html.header [ Attr.class "flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-rule px-8 pt-6 pb-4" ]
         [ Html.div [ Attr.class "mr-auto" ]
-            [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ] [ Html.text title ]
-            , Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text subtitle ]
-            , case model.importError of
+            [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ] [ Html.text file.tree.name ]
+            , Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text (generationsSurnamesAndSpan file) ]
+            , case importError of
                 Just error ->
                     Html.p [ Attr.class "mt-2 font-sans text-[15px] text-unknown", Attr.attribute "role" "alert" ] [ Html.text error ]
 
                 Nothing ->
                     Html.text ""
             ]
-        , case model.file of
-            Just { history } ->
-                Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
-                    [ fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
-                    , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
-                    ]
-
-            Nothing ->
-                Html.text ""
+        , Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
+            [ fileButton [ Events.onClick AddPerson ] "Add person"
+            , fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty file.history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
+            , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty file.history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
+            ]
         , Html.nav [ toolbarClass, Attr.attribute "aria-label" "File" ]
             [ fileButton [ Events.onClick Import ] "Import…"
-            , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
+            , fileButton [ Events.onClick Export ] "Export"
             ]
         ]
 
@@ -981,6 +1046,14 @@ viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, sett
                 , moving = moving
                 }
             ]
+        , if Dict.isEmpty tree.people then
+            Html.div [ Attr.class "absolute inset-0 flex flex-col items-center justify-center gap-3 font-sans text-[15px] text-ink-soft" ]
+                [ Html.p [] [ Html.text "Nobody is in this tree yet." ]
+                , fileButton [ Events.onClick AddPerson ] "Add the first person"
+                ]
+
+          else
+            Html.text ""
         , viewZoomButtons camera.zoom
         , focus
             |> Maybe.andThen (\{ on, lineage } -> Tree.person on tree |> Maybe.map (viewFocus lineage))
@@ -1046,20 +1119,24 @@ zoomButton attributes label =
 
 generationsSurnamesAndSpan : OpenFile -> String
 generationsSurnamesAndSpan { tree, layout } =
-    let
-        generations : Int
-        generations =
-            List.length layout.bands
+    if Dict.isEmpty tree.people then
+        "Nobody yet"
 
-        earliest : String
-        earliest =
-            Dict.values tree.people |> List.filterMap .born |> List.minimum |> Maybe.map String.fromInt |> Maybe.withDefault "?"
+    else
+        let
+            generations : Int
+            generations =
+                List.length layout.bands
 
-        surnames : Int
-        surnames =
-            List.length (Tree.surnames tree)
-    in
-    String.fromInt generations ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
+            earliest : String
+            earliest =
+                Dict.values tree.people |> List.filterMap .born |> List.minimum |> Maybe.map String.fromInt |> Maybe.withDefault "?"
+
+            surnames : Int
+            surnames =
+                List.length (Tree.surnames tree)
+        in
+        String.fromInt generations ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
 
 
 viewPanel : Tree -> Maybe Focus -> Person -> Html Msg

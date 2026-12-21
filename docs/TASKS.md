@@ -93,8 +93,11 @@ than the current layout (62–69k px).
 - [x] Import and Export in the family header: import a file by picker,
       export it back as a download under the same name.
 - [x] Import a file by drag and drop.
-- [ ] Welcome screen when no tree is open: its own layout in place of the
-      empty family header, with instructions on getting started.
+- [x] Welcome screen when no tree is open: its own layout in place of the
+      empty family header, with instructions on getting started. Starts a
+      new tree with its first person, or imports a file.
+- [ ] Name a tree: a new tree is called "Our family" until it can be
+      renamed.
 - [ ] Save in place with the File System Access API.
 - [ ] GEDCOM 5.5.1 read and write.
 - [ ] GEDCOM 7 and GEDZIP read and write.
@@ -134,6 +137,8 @@ for merging copies of a file, and later for editing together.
 - [x] Select a person and edit their details in a side panel: "Edit
       details" turns the panel into fields, each one step to undo when it
       is left (`src/PersonDetail.elm`).
+- [x] Add someone with no relatives yet ("Add person"), such as the first
+      person in a new tree.
 - [x] Add parent, spouse, child or sibling from the tree; the new person
       gets random ids so copies never collide, and opens for editing.
 - [x] Link two people already in the tree as parent, spouse, sibling or
