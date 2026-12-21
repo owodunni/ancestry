@@ -14,7 +14,7 @@ import Sample
 import Test exposing (Test)
 import Test.Html.Event as Event exposing (Event)
 import Test.Html.Query as Query
-import Test.Html.Selector as Selector
+import Test.Html.Selector as Selector exposing (Selector)
 import Tree exposing (Lineage(..))
 
 
@@ -105,16 +105,16 @@ suite =
                 in
                 Expect.all
                     [ \() -> menu opened |> Query.has [ Selector.class "max-md:hidden", Selector.containing [ Selector.text "Import…" ], Selector.containing [ Selector.text "Export" ] ]
-                    , \() -> menuButton opened |> Query.has [ Selector.class "md:hidden", Selector.attribute (Attr.attribute "aria-expanded" "false") ]
+                    , \() -> menuButton opened |> Query.has [ Selector.class "md:hidden", attribute "aria-expanded" "false" ]
                     , \() -> menuButton opened |> Event.simulate Event.click |> Event.expect ToggleMenu
                     , \() -> menu menuOpen |> Query.hasNot [ Selector.class "max-md:hidden" ]
-                    , \() -> menuButton menuOpen |> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "true") ]
+                    , \() -> menuButton menuOpen |> Query.has [ attribute "aria-expanded" "true" ]
                     , \() -> [ Import, Export ] |> List.map (\msg -> (step msg menuOpen).menuOpen) |> Expect.equal [ False, False ]
                     , \() ->
                         Main.view menuOpen
                             |> Query.fromHtml
                             |> Query.find [ Selector.tag "header" ]
-                            |> Query.children [ Selector.attribute (Attr.attribute "aria-hidden" "true") ]
+                            |> Query.children [ attribute "aria-hidden" "true" ]
                             |> Query.first
                             |> Event.simulate Event.click
                             |> Event.expect ToggleMenu
@@ -138,7 +138,7 @@ suite =
                     |> Main.view
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.find [ Selector.attribute (Attr.attribute "role" "alert") ]
+                        [ Query.find [ attribute "role" "alert" ]
                             >> Query.has [ Selector.text "notes.txt: This is not a family tree file." ]
                         , Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "The Hartley family" ]
                         ]
@@ -218,7 +218,7 @@ suite =
                     |> Query.find [ Selector.id "chart-toolbar" ]
                     |> Query.findAll [ Selector.tag "button" ]
                     |> Expect.all
-                        (List.indexedMap (\index label -> Query.index index >> Query.has [ Selector.attribute (Attr.attribute "aria-label" label) ])
+                        (List.indexedMap (\index label -> Query.index index >> Query.has [ attribute "aria-label" label ])
                             [ "Add person", "Undo", "Redo", "Zoom out", "Zoom in" ]
                         )
         , Test.test "the toolbar undoes the last change" <|
@@ -542,7 +542,7 @@ suite =
             \() ->
                 Main.view opened
                     |> Query.fromHtml
-                    |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Zoom out") ]
+                    |> labelledButton "Zoom out"
                     |> Event.simulate Event.click
                     |> Event.expect (ZoomBy (1 / 1.5))
         ]
@@ -625,7 +625,7 @@ editing =
             \() ->
                 Main.view editingRose
                     |> Query.fromHtml
-                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Add a relative") ]
+                    |> Query.find [ attribute "aria-label" "Add a relative" ]
                     |> Expect.all
                         [ button "Spouse" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" Spouse)
                         , button "Child" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (Child Nothing))
@@ -659,7 +659,7 @@ editing =
                     |> Query.fromHtml
                     |> Expect.all
                         [ button "Delete Rose Hartley" >> Event.simulate Event.click >> Event.expect (DeletePerson "rose")
-                        , Query.find [ Selector.attribute (Attr.attribute "aria-label" "Remove Rose Hartley from their parents") ]
+                        , Query.find [ attribute "aria-label" "Remove Rose Hartley from their parents" ]
                             >> Event.simulate Event.click
                             >> Event.expect (Unlink "thomas-ellen" "rose")
                         ]
@@ -679,9 +679,9 @@ editing =
                     |> Main.view
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.find [ Selector.attribute (Attr.attribute "role" "combobox") ]
-                            >> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "true"), Selector.attribute (Attr.attribute "aria-activedescendant" "link-suggestion-albert") ]
-                        , Query.findAll [ Selector.attribute (Attr.attribute "role" "option") ]
+                        [ linkPersonField
+                            >> Query.has [ attribute "aria-expanded" "true", attribute "aria-activedescendant" "link-suggestion-albert" ]
+                        , Query.findAll [ attribute "role" "option" ]
                             >> Expect.all
                                 [ Query.count (Expect.equal 7)
                                 , Query.first >> Query.has [ Selector.text "Albert Hartley (1894 – 1968)" ]
@@ -709,13 +709,13 @@ editing =
                     , \() ->
                         Main.view typed
                             |> Query.fromHtml
-                            |> Query.find [ Selector.attribute (Attr.attribute "role" "combobox") ]
+                            |> linkPersonField
                             |> keyDown "ArrowDown"
                             |> Event.expect (HighlightLinkSuggestion 1)
                     , \() ->
                         Main.view (step (HighlightLinkSuggestion 1) typed)
                             |> Query.fromHtml
-                            |> Query.find [ Selector.attribute (Attr.attribute "role" "combobox") ]
+                            |> linkPersonField
                             |> keyDown "Enter"
                             |> Event.expect (ChooseLinkPerson "johan")
                     ]
@@ -729,9 +729,9 @@ editing =
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "fieldset" ]
                     |> Expect.all
-                        [ Query.find [ Selector.attribute (Attr.attribute "role" "combobox") ]
-                            >> Query.has [ Selector.attribute (Attr.value "Johan Lindqvist"), Selector.attribute (Attr.attribute "aria-expanded" "false") ]
-                        , Query.findAll [ Selector.attribute (Attr.attribute "role" "option") ] >> Query.count (Expect.equal 0)
+                        [ linkPersonField
+                            >> Query.has [ Selector.attribute (Attr.value "Johan Lindqvist"), attribute "aria-expanded" "false" ]
+                        , Query.findAll [ attribute "role" "option" ] >> Query.count (Expect.equal 0)
                         , button "Link" >> Event.simulate Event.click >> Event.expect (Link "rose" Spouse "johan")
                         ]
         , Test.test "typing again after choosing someone starts over" <|
@@ -748,7 +748,7 @@ editing =
                     |> step (TypeLinkName "Zebedee")
                     |> Main.view
                     |> Query.fromHtml
-                    |> Query.find [ Selector.attribute (Attr.attribute "role" "status") ]
+                    |> Query.find [ attribute "role" "status" ]
                     |> Query.has [ Selector.text "Nobody in the tree has that name." ]
         , Test.test "Link is off until someone is chosen" <|
             \() ->
@@ -798,14 +798,14 @@ editing =
                 Main.view editingRose
                     |> Query.fromHtml
                     |> Query.find [ Selector.id "detail-birth-year" ]
-                    |> Query.has [ Selector.attribute (Attr.type_ "text"), Selector.attribute (Attr.attribute "inputmode" "numeric") ]
+                    |> Query.has [ Selector.attribute (Attr.type_ "text"), attribute "inputmode" "numeric" ]
         , Test.test "a link that cannot be made says why" <|
             \() ->
                 editingRose
                     |> step (Link "rose" Parent "albert")
                     |> Main.view
                     |> Query.fromHtml
-                    |> Query.find [ Selector.attribute (Attr.attribute "role" "alert") ]
+                    |> Query.find [ attribute "role" "alert" ]
                     |> Query.has [ Selector.text "Both parents are already known." ]
         , Test.test "changes are unsaved until exported, or undone" <|
             \() ->
@@ -863,7 +863,17 @@ button label =
 
 labelledButton : String -> Query.Single msg -> Query.Single msg
 labelledButton label =
-    Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" label) ]
+    Query.find [ Selector.tag "button", attribute "aria-label" label ]
+
+
+linkPersonField : Query.Single msg -> Query.Single msg
+linkPersonField =
+    Query.find [ attribute "role" "combobox" ]
+
+
+attribute : String -> String -> Selector
+attribute name value =
+    Selector.attribute (Attr.attribute name value)
 
 
 card : String -> Query.Single msg -> Query.Single msg
