@@ -1,14 +1,16 @@
 module ChartTest exposing (suite)
 
 import Chart exposing (ZoomDetail(..))
+import Dict
 import Expect
 import Html.Attributes as Attr
 import Layout
+import Media
 import Sample
 import Test exposing (Test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
-import Tree exposing (PersonId)
+import Tree exposing (PersonId, Tree)
 
 
 suite : Test
@@ -66,6 +68,13 @@ suite =
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.class "band-label" ]
                     |> Query.count (Expect.equal 0)
+        , Test.test "a photo kept with the tree is shown from its file" <|
+            \() ->
+                Chart.view { config | tree = withPhoto "johan" "media/johan.jpg", media = Media.add "media/johan.jpg" "data:image/jpeg;base64,AA==" Media.empty }
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.class "card", Selector.containing [ Selector.text "Johan " ] ]
+                    |> Query.find [ Selector.tag "img" ]
+                    |> Query.has [ Selector.attribute (Attr.src "data:image/jpeg;base64,AA==") ]
         , Test.test "cards are coloured by the family they were born into" <|
             \() ->
                 Chart.view (atZoom 1)
@@ -83,6 +92,7 @@ config =
 atZoom : Float -> Chart.Config PersonId
 atZoom zoom =
     { tree = Sample.tree
+    , media = Media.empty
     , layout = Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
     , selected = Nothing
     , onSelect = identity
@@ -90,3 +100,13 @@ atZoom zoom =
     , settledZoom = zoom
     , moving = False
     }
+
+
+withPhoto : PersonId -> String -> Tree
+withPhoto id path =
+    let
+        sample : Tree
+        sample =
+            Sample.tree
+    in
+    { sample | people = Dict.update id (Maybe.map (\p -> { p | photoUrl = Just path })) sample.people }

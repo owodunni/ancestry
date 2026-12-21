@@ -7,6 +7,8 @@ import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "./style.css";
 import { Elm } from "./Main.elm";
+import { forgetUnusedMedia, loadMedia, storeMedia } from "./mediaStore.ts";
+import { resizePhoto } from "./photos.ts";
 
 const sessionKey = "ancestry-session";
 
@@ -33,6 +35,28 @@ const app = Elm.Main.init({
 app.ports.storeSession.subscribe((session) => {
   unlessStorageFails(() => {
     sessionStorage.setItem(sessionKey, session);
+  });
+});
+
+// Like session storage, IndexedDB can be turned off; photos are then only
+// forgotten on reload.
+void forgetUnusedMedia().catch(() => undefined);
+
+app.ports.storeMedia.subscribe((files) => {
+  void storeMedia(files).catch(() => undefined);
+});
+
+app.ports.loadMedia.subscribe((paths) => {
+  void loadMedia(paths)
+    .then((files) => {
+      app.ports.mediaLoaded.send(files);
+    })
+    .catch(() => undefined);
+});
+
+app.ports.resizePhoto.subscribe(({ person, dataUrl }) => {
+  void resizePhoto(dataUrl).then((photo) => {
+    app.ports.photoResized.send({ person, ...photo });
   });
 });
 
