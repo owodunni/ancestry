@@ -605,7 +605,8 @@ test("adds someone with no relatives yet to an open tree", async ({ page }) => {
 test("on a phone the person opens as a sheet over the chart, their editor fills the screen, and both pull down to close", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = { width: 390, height: 667 };
+  await page.setViewportSize(phone);
   await page.goto("./");
   await importFile(page, hartley);
   const zoom = page.getByRole("group", { name: "Zoom" });
@@ -614,8 +615,17 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
 
   const sheet = page.getByRole("complementary", { name: "Selected person" });
   const viewing = await screenBoxOf(sheet);
-  expect(viewing.height).toBeLessThanOrEqual(844 * 0.8);
-  expect(viewing.y + viewing.height).toBeCloseTo(844);
+  expect(viewing.height).toBeLessThanOrEqual(phone.height * 0.8);
+  expect(viewing.y + viewing.height).toBeCloseTo(phone.height);
+  await page.mouse.move(195, viewing.y + viewing.height / 2);
+  await page.mouse.wheel(0, 400);
+  const contents = sheet.locator("> div");
+  await expect
+    .poll(() => contents.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  expect(
+    await page.evaluate(() => document.scrollingElement?.scrollHeight),
+  ).toBe(phone.height);
 
   await page.getByRole("button", { name: "Edit details" }).click();
   await expect
@@ -624,7 +634,7 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
       x: 0,
       y: 0,
       width: 390,
-      height: 844,
+      height: phone.height,
     });
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await expect(zoom).toBeHidden();
