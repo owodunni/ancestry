@@ -1,35 +1,59 @@
 module KnowledgeTest exposing (suite)
 
+import Date
 import Document
 import Expect
 import Knowledge exposing (Level(..))
 import Sample
 import Test exposing (Test)
-import Tree exposing (Person, PersonId, Tree)
+import Tree exposing (Divorce(..), Person, PersonId, Tree)
 
 
 suite : Test
 suite =
     Test.describe "Knowledge"
-        [ Test.test "married people are asked for a marriage year, others are not" <|
+        [ Test.test "married people are asked for a marriage date, others are not" <|
             \() ->
                 ( labels "thomas", labels "william" )
                     |> Expect.equal
-                        ( [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Marriage year", "Sources", "Photo", "Story" ]
-                        , [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Sources", "Photo", "Story" ]
+                        ( [ "Birth date", "Birthplace", "Death date", "Place of death", "Occupation", "Marriage date", "Sources", "Photo", "Story" ]
+                        , [ "Birth date", "Birthplace", "Death date", "Place of death", "Occupation", "Sources", "Photo", "Story" ]
                         )
         , Test.test "the details leave out photo and story" <|
             \() ->
                 personOf "thomas"
                     |> Maybe.map (Knowledge.factsExceptPhotoAndStory Sample.tree >> List.map .label)
-                    |> Expect.equal (Just [ "Birth year", "Birthplace", "Death year", "Place of death", "Occupation", "Marriage year", "Sources" ])
-        , Test.test "a marriage without a year is unknown" <|
+                    |> Expect.equal (Just [ "Birth date", "Birthplace", "Death date", "Place of death", "Occupation", "Marriage date", "Sources" ])
+        , Test.test "a marriage without a date is unknown" <|
             \() ->
-                factValue "johan" "Marriage year" |> Expect.equal (Just ( "Unknown", False ))
-        , Test.test "the living count as known for death year and place" <|
+                factValue "johan" "Marriage date" |> Expect.equal (Just ( "Unknown", False ))
+        , Test.test "the living count as known for death date and place" <|
             \() ->
-                ( factValue "grace" "Death year", factValue "grace" "Place of death" )
+                ( factValue "grace" "Death date", factValue "grace" "Place of death" )
                     |> Expect.equal ( Just ( "Living", True ), Just ( "Living", True ) )
+        , Test.test "extra facts are told only when known, and do not change how much is known" <|
+            \() ->
+                let
+                    christened : Tree
+                    christened =
+                        Sample.document
+                            |> Document.updatePerson 1 "thomas" (\p -> { p | callName = Just "Tom", christening = { date = Date.fromText "3 May 1862", place = Just "Leeds" } })
+                            |> Document.updateFamily 1 "thomas-ellen" (\f -> { f | marriage = { date = f.marriage.date, place = Just "York", note = Nothing, divorce = Divorced Nothing } })
+                            |> Document.toTree
+
+                    extras : Tree -> Maybe (List ( String, String ))
+                    extras tree =
+                        Tree.person "thomas" tree |> Maybe.map (Knowledge.extraFacts tree >> List.map (\fact -> ( fact.label, fact.value )))
+                in
+                Expect.all
+                    [ \_ -> extras Sample.tree |> Expect.equal (Just [])
+                    , \_ -> extras christened |> Expect.equal (Just [ ( "Goes by", "Tom" ), ( "Christened", "3 May 1862, Leeds" ), ( "Place of marriage", "York" ), ( "Divorced", "Yes" ) ])
+                    , \_ ->
+                        Tree.person "thomas" christened
+                            |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown christened)
+                            |> Expect.equal (levelOf "thomas")
+                    ]
+                    ()
         , Test.test "one source is not enough to count as sourced" <|
             \() ->
                 factValue "david" "Sources" |> Expect.equal (Just ( "1", False ))

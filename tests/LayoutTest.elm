@@ -1,6 +1,7 @@
 module LayoutTest exposing (suite)
 
 import Chart
+import Date
 import Dict exposing (Dict)
 import Expect
 import Fuzz exposing (Fuzzer)
@@ -8,7 +9,7 @@ import Fuzzers
 import Layout exposing (Box, Layout, Segment, SiblingBar)
 import Sample
 import Test exposing (Test)
-import Tree exposing (Death(..), Person, PersonId, Tree)
+import Tree exposing (Person, PersonId, Tree)
 
 
 suite : Test
@@ -68,10 +69,11 @@ suite =
                     tree : Tree
                     tree =
                         { name = "Two lines"
+                        , about = Tree.unknownAbout
                         , people = Dict.fromList (List.map (\( id, born ) -> ( id, bornIn born id )) [ ( "old", 1700 ), ( "oldChild", 1730 ), ( "new", 1900 ), ( "newChild", 1930 ) ])
                         , families =
-                            [ { id = "f1", partners = [ "old" ], married = Nothing, children = [ "oldChild" ] }
-                            , { id = "f2", partners = [ "new" ], married = Nothing, children = [ "newChild" ] }
+                            [ Sample.family "f1" [ "old" ] [ "oldChild" ]
+                            , Sample.family "f2" [ "new" ] [ "newChild" ]
                             ]
                         }
                 in
@@ -84,6 +86,7 @@ suite =
                     tree : Tree
                     tree =
                         { name = "Hartleys and a stranger"
+                        , about = Tree.unknownAbout
                         , people = Dict.insert "stranger" (bornIn 1900 "stranger") Sample.tree.people
                         , families = Sample.tree.families
                         }
@@ -180,7 +183,7 @@ suite =
                     |> Expect.equal 2
         , Test.test "an empty tree lays out to nothing" <|
             \() ->
-                Layout.layout (\_ -> { width = 100, height = 50 }) { name = "", people = Dict.empty, families = [] }
+                Layout.layout (\_ -> { width = 100, height = 50 }) { name = "", about = Tree.unknownAbout, people = Dict.empty, families = [] }
                     |> .boxes
                     |> Expect.equal Dict.empty
         , Test.describe "in any tree"
@@ -352,33 +355,27 @@ bornIn year id =
         person =
             birthUnknown id
     in
-    { person | born = Just year }
+    { person | born = Just (Date.fromYear year) }
 
 
 birthUnknown : String -> Person
 birthUnknown id =
-    { id = id
-    , given = id
-    , surname = "Line"
-    , birthSurname = "Line"
-    , born = Nothing
-    , birthPlace = Nothing
-    , death = Living
-    , occupation = Nothing
-    , photoUrl = Nothing
-    , story = Nothing
-    , sources = 0
-    , featured = False
-    }
+    let
+        unnamed : Person
+        unnamed =
+            Tree.unnamed id
+    in
+    { unnamed | given = id, surname = "Line", birthSurname = "Line" }
 
 
 loop : Tree
 loop =
     { name = "Loop"
+    , about = Tree.unknownAbout
     , people = Dict.fromList [ ( "a", birthUnknown "a" ), ( "b", birthUnknown "b" ) ]
     , families =
-        [ { id = "f3", partners = [ "a" ], married = Nothing, children = [ "b" ] }
-        , { id = "f4", partners = [ "b" ], married = Nothing, children = [ "a" ] }
+        [ Sample.family "f3" [ "a" ] [ "b" ]
+        , Sample.family "f4" [ "b" ] [ "a" ]
         ]
     }
 
@@ -404,6 +401,7 @@ intermarriedVillage =
             List.map2 Tuple.pair villageHouses (List.drop 1 villageHouses)
     in
     { name = "Village"
+    , about = Tree.unknownAbout
     , people =
         (List.concat (List.indexedMap house villageHouses)
             ++ List.map (\( left, right ) -> ( left ++ right ++ "Child", 1862 )) pairs
@@ -411,19 +409,20 @@ intermarriedVillage =
             |> List.map (\( id, born ) -> ( id, bornIn born id ))
             |> Dict.fromList
     , families =
-        List.map (\name -> { id = name, partners = [ name ++ "Father", name ++ "Mother" ], married = Nothing, children = [ name ++ "Eldest", name ++ "Late" ] }) villageHouses
-            ++ List.map (\( left, right ) -> { id = left ++ right, partners = [ left ++ "Eldest", right ++ "Eldest" ], married = Nothing, children = [ left ++ right ++ "Child" ] }) pairs
+        List.map (\name -> Sample.family name [ name ++ "Father", name ++ "Mother" ] [ name ++ "Eldest", name ++ "Late" ]) villageHouses
+            ++ List.map (\( left, right ) -> Sample.family (left ++ right) [ left ++ "Eldest", right ++ "Eldest" ] [ left ++ right ++ "Child" ]) pairs
     }
 
 
 parentOfThreeFamilies : Tree
 parentOfThreeFamilies =
     { name = "Three families"
+    , about = Tree.unknownAbout
     , people =
         Dict.fromList (( "partner", bornIn 1500 "partner" ) :: List.map (\id -> ( id, birthUnknown id )) [ "parent", "a1", "a2", "b1", "c1" ])
     , families =
-        [ { id = "alone", partners = [ "parent" ], married = Nothing, children = [ "a1", "a2" ] }
-        , { id = "together", partners = [ "parent", "partner" ], married = Nothing, children = [ "c1" ] }
-        , { id = "aloneAgain", partners = [ "parent" ], married = Nothing, children = [ "b1" ] }
+        [ Sample.family "alone" [ "parent" ] [ "a1", "a2" ]
+        , Sample.family "together" [ "parent", "partner" ] [ "c1" ]
+        , Sample.family "aloneAgain" [ "parent" ] [ "b1" ]
         ]
     }

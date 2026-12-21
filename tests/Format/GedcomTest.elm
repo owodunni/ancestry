@@ -1,12 +1,13 @@
 module Format.GedcomTest exposing (suite)
 
 import Bytes.Encode
+import Date
 import Dict
 import Expect
 import Format.Gedcom as Gedcom
 import Fuzz exposing (Fuzzer)
 import Test exposing (Test)
-import Tree exposing (Death(..))
+import Tree exposing (Death(..), Divorce(..), Person, Sex(..))
 
 
 {-| A cut-down Disgen export, CRLF line ends and ANSEL accents included
@@ -16,9 +17,27 @@ file : String
 file =
     String.join "\u{000D}\n"
         [ "0 HEAD"
+        , "1 SOUR Disgen"
+        , "2 VERS 8.2a"
+        , "2 CORP Fèoreningen DIS"
+        , "3 ADDR Gamla Linkèoping"
+        , "1 DATE 10 SEP 2022"
+        , "2 TIME 12:14:58"
+        , "1 SUBM @S@"
+        , "1 GEDC"
+        , "2 VERS 5.5"
+        , "2 FORM LINEAGE-LINKED"
         , "1 CHAR ANSEL"
         , "1 FILE C:\\Users\\Someone\\trad.ged"
+        , "0 @S@ SUBM"
+        , "1 NAME Nils Strèom"
+        , "1 ADDR Storgatan 1"
+        , "2 ADR1 12345"
+        , "2 ADR2 Malmèo"
+        , "1 PHON 040123"
+        , "0 @N1@ NOTE Lèos"
         , "0 @1@ INDI"
+        , "1 SEX M"
         , "1 NAME Nils* Erik /Strèom/"
         , "1 BIRT"
         , "2 DATE 3 MAR 1941"
@@ -27,6 +46,9 @@ file =
         , "1 NOTE Bodde i "
         , "2 CONC Malmèo."
         , "2 CONT Flyttade sen."
+        , "1 CHAN"
+        , "2 DATE 19 DEC 2007"
+        , "3 TIME 16:56:00"
         , "0 @2@ INDI"
         , "1 NAME Anna /Persdotter/"
         , "1 CHR"
@@ -35,11 +57,20 @@ file =
         , "2 DATE 1 APR 1901"
         , "2 PLAC Ystad"
         , "2 SOUR Kyrkbok"
+        , "1 BURI"
+        , "2 DATE 4 APR 1901"
+        , "2 PLAC Ystad"
         , "0 @3@ INDI"
         , "1 NAME Per /Olsson/"
         , "0 @4@ FAM"
         , "1 MARR"
         , "2 DATE BET 1870 AND 1872"
+        , "2 PLAC Malmèo"
+        , "2 TYPE  1:a giftet"
+        , "1 DIV"
+        , "2 DATE 30 AUG 1890"
+        , "1 DIV"
+        , "2 DATE 31 AUG 1890"
         , "1 WIFE @2@"
         , "1 HUSB @3@"
         , "1 CHIL @1@"
@@ -58,37 +89,119 @@ suite =
                     |> Expect.equal
                         (Ok
                             (Just
-                                { id = "@1@"
-                                , given = "Nils Erik"
-                                , surname = "Ström"
-                                , birthSurname = "Ström"
-                                , born = Just 1941
-                                , birthPlace = Just "Skåne"
-                                , death = Living
-                                , occupation = Just "Snickare"
-                                , photoUrl = Nothing
-                                , story = Just "Bodde i Malmö.\nFlyttade sen."
-                                , sources = 0
-                                , featured = False
+                                { nils
+                                    | given = "Nils Erik"
+                                    , callName = Just "Nils"
+                                    , surname = "Ström"
+                                    , birthSurname = "Ström"
+                                    , sex = Just Male
+                                    , born = Date.fromText "3 Mar 1941"
+                                    , birthPlace = Just "Skåne"
+                                    , occupation = Just "Snickare"
+                                    , story = Just "Bodde i Malmö.\nFlyttade sen."
+                                    , otherRecords = Just "1 CHAN\n2 DATE 19 DEC 2007\n3 TIME 16:56:00"
                                 }
                             )
                         )
-        , Test.test "falls back to christening for birth, and counts sources" <|
+        , Test.test "reads christening, death and burial, with the sources written there" <|
             \() ->
                 Gedcom.parse file
-                    |> Result.map (Tree.person "@2@" >> Maybe.map (\p -> ( p.born, p.death, p.sources )))
-                    |> Expect.equal (Ok (Just ( Just 1850, Died { year = Just 1901, place = Just "Ystad" }, 1 )))
+                    |> Result.map (Tree.person "@2@" >> Maybe.map (\p -> [ ( p.born, Nothing ), ( p.christening.date, p.christening.place ), ( p.burial.date, p.burial.place ) ]))
+                    |> Expect.equal (Ok (Just [ ( Nothing, Nothing ), ( Date.fromText "about 1850", Nothing ), ( Date.fromText "4 Apr 1901", Just "Ystad" ) ]))
+        , Test.test "a source in words is noted with what it is for, and counted" <|
+            \() ->
+                Gedcom.parse file
+                    |> Result.map (Tree.person "@2@" >> Maybe.map (\p -> ( p.sources, p.sourceNotes, p.death )))
+                    |> Expect.equal (Ok (Just ( 1, Just "Death: Kyrkbok", Died { date = Date.fromText "1 Apr 1901", place = Just "Ystad" } )))
+        , Test.test "the christening tells the year of an unknown birth" <|
+            \() ->
+                Gedcom.parse file
+                    |> Result.map (Tree.person "@2@" >> Maybe.andThen Tree.birthYear)
+                    |> Expect.equal (Ok (Just 1850))
+        , Test.test "reads who made the file, and with what" <|
+            \() ->
+                Gedcom.parse file
+                    |> Result.map .about
+                    |> Expect.equal
+                        (Ok
+                            { description = Nothing
+                            , author = Just "Nils Ström"
+                            , address = Just "Storgatan 1\n12345\nMalmö"
+                            , phone = Just "040123"
+                            , email = Nothing
+                            , madeWith = Just "Disgen 8.2a, Föreningen DIS"
+                            , exportedOn = Just "10 Sep 2022 12:14:58"
+                            , originalFile = Just "C:\\Users\\Someone\\trad.ged"
+                            , otherRecords = Just "0 HEAD\n1 SOUR Disgen\n2 CORP Föreningen DIS\n3 ADDR Gamla Linköping\n0 @N1@ NOTE Lös"
+                            }
+                        )
+        , Test.test "dates keep what is vague or damaged about them" <|
+            \() ->
+                [ "16 MAY 1845", "... 1758", "... ....", "23 ... 1823", "BET 1880 AND ", "11 APR !912", "FROM 1900 TO 1910" ]
+                    |> List.map bornOn
+                    |> Expect.equal
+                        [ ( Just "16 May 1845", Just 1845 )
+                        , ( Just "1758", Just 1758 )
+                        , ( Nothing, Nothing )
+                        , ( Just "23 ... 1823", Just 1823 )
+                        , ( Just "between 1880 and", Just 1880 )
+                        , ( Just "11 Apr !912", Nothing )
+                        , ( Just "from 1900 to 1910", Just 1900 )
+                        ]
+        , Test.test "a surname may have slashes in it" <|
+            \() ->
+                personWith [ "1 NAME Carl /Berg/Dahl/" ]
+                    |> Maybe.map (\p -> ( p.given, p.surname, p.otherRecords ))
+                    |> Expect.equal (Just ( "Carl", "Berg/Dahl", Nothing ))
+        , Test.test "what has no field is kept as it was written, with the lines it belongs to" <|
+            \() ->
+                personWith
+                    [ "1 NAME John /Smith/ Jr."
+                    , "1 BIRT"
+                    , "2 DATE 1850"
+                    , "2 AGNC Parish"
+                    , "1 OCCU Smith"
+                    , "1 OCCU Farmer"
+                    , "1 NOTE @N1@"
+                    , "1 FAMC @F1@"
+                    , "2 PEDI adopted"
+                    ]
+                    |> Maybe.andThen .otherRecords
+                    |> Expect.equal
+                        (Just "1 NAME John /Smith/ Jr.\n1 BIRT\n2 AGNC Parish\n1 OCCU Farmer\n1 NOTE @N1@\n1 FAMC @F1@\n2 PEDI adopted")
+        , Test.fuzz (Fuzz.list (Fuzz.oneOfValues unmodelledLines)) "lines with tags we do not know are never lost" <|
+            \lines ->
+                personWith lines
+                    |> Maybe.andThen .otherRecords
+                    |> Maybe.withDefault ""
+                    |> Expect.equal (String.join "\n" lines)
         , Test.test "someone born long ago with no death recorded has died" <|
             \() ->
                 Gedcom.parse file
                     |> Result.map (Tree.person "@3@" >> Maybe.map .death)
-                    |> Expect.equal (Ok (Just (Died { year = Nothing, place = Nothing })))
+                    |> Expect.equal (Ok (Just (Died Tree.unknownEvent)))
         , Test.test "reads families and names the tree after the file" <|
             \() ->
                 Gedcom.parse file
                     |> Result.map (\tree -> ( tree.name, Dict.size tree.people, tree.families ))
                     |> Expect.equal
-                        (Ok ( "trad", 3, [ { id = "@4@", partners = [ "@3@", "@2@" ], married = Just 1870, children = [ "@1@" ] } ] ))
+                        (Ok
+                            ( "trad"
+                            , 3
+                            , [ { id = "@4@"
+                                , partners = [ "@3@", "@2@" ]
+                                , marriage =
+                                    { date = Date.fromText "between 1870 and 1872"
+                                    , place = Just "Malmö"
+                                    , note = Just "1:a giftet"
+                                    , divorce = Divorced (Date.fromText "30 Aug 1890")
+                                    }
+                                , children = [ "@1@" ]
+                                , otherRecords = Just "1 DIV\n2 DATE 31 AUG 1890"
+                                }
+                              ]
+                            )
+                        )
         , Test.test "rejects text without a header" <|
             \() ->
                 Gedcom.parse "hello"
@@ -112,9 +225,35 @@ suite =
                     , "2 DATE " ++ written
                     ]
                     |> Gedcom.parse
-                    |> Result.map (.people >> Dict.values >> List.map (\p -> ( p.given, p.surname, p.born )))
+                    |> Result.map (.people >> Dict.values >> List.map (\p -> ( p.given, p.surname, Tree.birthYear p )))
                     |> Expect.equal (Ok [ ( given, surname, Just year ) ])
         ]
+
+
+nils : Person
+nils =
+    Tree.unnamed "@1@"
+
+
+personWith : List String -> Maybe Person
+personWith lines =
+    ("0 HEAD" :: "0 @I1@ INDI" :: lines)
+        |> String.join "\n"
+        |> Gedcom.parse
+        |> Result.toMaybe
+        |> Maybe.andThen (Tree.person "@I1@")
+
+
+bornOn : String -> ( Maybe String, Maybe Int )
+bornOn written =
+    personWith [ "1 BIRT", "2 DATE " ++ written ]
+        |> Maybe.map (\p -> ( Maybe.map Date.toText p.born, Tree.birthYear p ))
+        |> Maybe.withDefault ( Nothing, Nothing )
+
+
+unmodelledLines : List String
+unmodelledLines =
+    [ "1 CHAN", "1 RELI Lutheran", "1 _UID 12 34", "1 @X@ ODD", "1 EVEN Moved  house" ]
 
 
 gedcomName : Fuzzer String

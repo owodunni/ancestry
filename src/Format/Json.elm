@@ -3,15 +3,21 @@ module Format.Json exposing (decode, documentDecoder, encode, toValue, version)
 {-| Our own JSON file format for a family tree.
 
     { "format": "ancestry"
-    , "version": 2
+    , "version": 3
     , "name": "The Hartley family"
     , "people": [ { "id": "thomas", "given": "Thomas", ... } ]
     , "families": [ { "id": "f1", "partners": [ "thomas", "ellen" ], "children": [ ... ] } ]
     }
 
-A fact that is not known is left out of the file. A person with `"living": true`
-is alive; anyone else has died, with `"death"` holding the year and place if
-they are known.
+A fact that is not known is left out of the file. A date is a number when it
+is only a year, otherwise text such as `"16 May 1845"`. A person with
+`"living": true` is alive; anyone else has died, with `"death"` holding the
+date and place if they are known, as do `"christening"` and `"burial"`. A
+family's `"divorced"` is the date, or `true` when that is not known.
+
+`"about"` holds what is known about the tree as a whole. `"otherRecords"`, in
+a person, a family or `"about"`, are lines of an imported GEDCOM file that
+have no field of their own.
 
 The file holds the whole `Document`, so that two copies of it can be
 reconciled. `"version"`, `"tieBreaker"` and `"deleted"` are written only when
@@ -21,23 +27,25 @@ tree keeps its name's version and tie-breaker under `"renamed"`.
 
 Version 1 files are read too: they are version 2 files where nothing has
 changed yet, except that a family may have no `"id"`. It is then named after
-its place in the list: the first is `"f1"`.
+its place in the list: the first is `"f1"`. Versions 1 and 2 have only years
+for dates, and a death's is called `"year"`.
 
 -}
 
+import Date exposing (Date)
 import Dict exposing (Dict)
 import Document exposing (ChildPlace, Document, Partnership, Versioned)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Set exposing (Set)
-import Tree exposing (Death(..), FamilyId, Person, PersonId)
+import Tree exposing (About, Death(..), Divorce(..), Event, FamilyId, Marriage, Person, PersonId, Sex(..))
 
 
 {-| The newest version of the format, the one written.
 -}
 version : Int
 version =
-    2
+    3
 
 
 {-| The document as the text of a file, indented to be readable and to diff
@@ -61,6 +69,12 @@ toValue document =
 
               else
                 [ ( "renamed", Encode.object (stampFields document.name) ) ]
+            , case aboutFields document.about.value ++ stampFields document.about of
+                [] ->
+                    []
+
+                fields ->
+                    [ ( "about", Encode.object fields ) ]
             , [ ( "people", Encode.list (\p -> Encode.object (personFields p.value ++ stampFields p)) (Dict.values document.people) )
               , ( "families", Encode.list (encodeFamily (Document.childrenByFamily document)) (Dict.toList document.families) )
               ]
@@ -89,6 +103,21 @@ unless default value =
         Just value
 
 
+aboutFields : About -> List ( String, Encode.Value )
+aboutFields about =
+    List.concat
+        [ optional "description" Encode.string about.description
+        , optional "author" Encode.string about.author
+        , optional "address" Encode.string about.address
+        , optional "phone" Encode.string about.phone
+        , optional "email" Encode.string about.email
+        , optional "madeWith" Encode.string about.madeWith
+        , optional "exportedOn" Encode.string about.exportedOn
+        , optional "originalFile" Encode.string about.originalFile
+        , optional "otherRecords" Encode.string about.otherRecords
+        ]
+
+
 personFields : Person -> List ( String, Encode.Value )
 personFields p =
     List.concat
@@ -97,24 +126,61 @@ personFields p =
           , ( "surname", Encode.string p.surname )
           , ( "birthSurname", Encode.string p.birthSurname )
           ]
-        , optional "born" Encode.int p.born
+        , optional "callName" Encode.string p.callName
+        , optional "sex" encodeSex p.sex
+        , optional "born" encodeDate p.born
         , optional "birthPlace" Encode.string p.birthPlace
+        , optional "christening" encodeEvent (unless Tree.unknownEvent p.christening)
         , case p.death of
             Living ->
                 [ ( "living", Encode.bool True ) ]
 
             Died death ->
-                [ ( "death"
-                  , Encode.object (optional "year" Encode.int death.year ++ optional "place" Encode.string death.place)
-                  )
-                ]
+                [ ( "death", encodeEvent death ) ]
+        , optional "burial" encodeEvent (unless Tree.unknownEvent p.burial)
         , optional "occupation" Encode.string p.occupation
         , optional "photoUrl" Encode.string p.photoUrl
         , optional "story" Encode.string p.story
         , [ ( "sources", Encode.int p.sources )
           , ( "featured", Encode.bool p.featured )
           ]
+        , optional "sourceNotes" Encode.string p.sourceNotes
+        , optional "otherRecords" Encode.string p.otherRecords
         ]
+
+
+encodeSex : Sex -> Encode.Value
+encodeSex sex =
+    Encode.string
+        (case sex of
+            Female ->
+                "female"
+
+            Male ->
+                "male"
+
+            OtherSex ->
+                "other"
+        )
+
+
+encodeEvent : Event -> Encode.Value
+encodeEvent event =
+    Encode.object (optional "date" encodeDate event.date ++ optional "place" Encode.string event.place)
+
+
+encodeDate : Date -> Encode.Value
+encodeDate date =
+    case Date.year date of
+        Just year ->
+            if Date.fromYear year == date then
+                Encode.int year
+
+            else
+                Encode.string (Date.toText date)
+
+        Nothing ->
+            Encode.string (Date.toText date)
 
 
 encodeFamily : Dict FamilyId (List ( PersonId, Versioned ChildPlace )) -> ( FamilyId, Versioned Partnership ) -> Encode.Value
@@ -124,11 +190,27 @@ encodeFamily children ( id, family ) =
             [ [ ( "id", Encode.string id )
               , ( "partners", Encode.list Encode.string family.value.partners )
               ]
-            , optional "married" Encode.int family.value.married
+            , marriageFields family.value.marriage
+            , optional "otherRecords" Encode.string family.value.otherRecords
             , [ ( "children", Encode.list identity (List.indexedMap encodeChild (Dict.get id children |> Maybe.withDefault [])) ) ]
             , stampFields family
             ]
         )
+
+
+marriageFields : Marriage -> List ( String, Encode.Value )
+marriageFields marriage =
+    List.concat
+        [ optional "married" encodeDate marriage.date
+        , optional "marriagePlace" Encode.string marriage.place
+        , optional "marriageNote" Encode.string marriage.note
+        , case marriage.divorce of
+            NotDivorced ->
+                []
+
+            Divorced date ->
+                [ ( "divorced", Maybe.map encodeDate date |> Maybe.withDefault (Encode.bool True) ) ]
+        ]
 
 
 encodeChild : Int -> ( PersonId, Versioned ChildPlace ) -> Encode.Value
@@ -208,15 +290,16 @@ decoder =
                     Decode.succeed (Err "This file was saved by a newer version of Ancestry.")
 
                 else
-                    Decode.map3 check
+                    Decode.map4 check
                         (Decode.map2 (|>) (Decode.field "name" Decode.string) (fieldOr "renamed" stampDecoder Document.imported))
+                        (fieldOr "about" (versioned aboutDecoder) (Document.imported Tree.unknownAbout))
                         (Decode.field "people" (Decode.list (versioned personDecoder)))
                         (Decode.field "families" (indexedList familyDecoder))
             )
 
 
-check : Versioned String -> List (Versioned Person) -> List FamilyEntry -> Result String Document
-check name people families =
+check : Versioned String -> Versioned About -> List (Versioned Person) -> List FamilyEntry -> Result String Document
+check name about people families =
     let
         known : Set PersonId
         known =
@@ -234,6 +317,7 @@ check name people families =
     else
         Ok
             { name = name
+            , about = about
             , people = Dict.fromList (List.map (\p -> ( p.value.id, p )) people)
             , families = Dict.fromList (List.map (\family -> ( family.id, family.partnership )) families)
             , children =
@@ -256,53 +340,129 @@ stampDecoder =
         (fieldOr "deleted" Decode.bool fresh.deleted)
 
 
+andMap : Decoder a -> Decoder (a -> b) -> Decoder b
+andMap =
+    Decode.map2 (|>)
+
+
+aboutDecoder : Decoder About
+aboutDecoder =
+    Decode.succeed About
+        |> andMap (maybeField "description" Decode.string)
+        |> andMap (maybeField "author" Decode.string)
+        |> andMap (maybeField "address" Decode.string)
+        |> andMap (maybeField "phone" Decode.string)
+        |> andMap (maybeField "email" Decode.string)
+        |> andMap (maybeField "madeWith" Decode.string)
+        |> andMap (maybeField "exportedOn" Decode.string)
+        |> andMap (maybeField "originalFile" Decode.string)
+        |> andMap (maybeField "otherRecords" Decode.string)
+
+
 personDecoder : Decoder Person
 personDecoder =
-    Decode.map8
-        (\( id, given ) ( surname, birthSurname ) ( born, birthPlace ) death occupation photoUrl story ( sources, featured ) ->
-            { id = id
-            , given = given
-            , surname = surname
-            , birthSurname = Maybe.withDefault surname birthSurname
-            , born = born
-            , birthPlace = birthPlace
-            , death = death
-            , occupation = occupation
-            , photoUrl = photoUrl
-            , story = story
-            , sources = sources
-            , featured = featured
-            }
-        )
-        (Decode.map2 Tuple.pair (Decode.field "id" Decode.string) (Decode.field "given" Decode.string))
-        (Decode.map2 Tuple.pair (Decode.field "surname" Decode.string) (maybeField "birthSurname" Decode.string))
-        (Decode.map2 Tuple.pair (maybeField "born" Decode.int) (maybeField "birthPlace" Decode.string))
-        deathDecoder
-        (maybeField "occupation" Decode.string)
-        (maybeField "photoUrl" Decode.string)
-        (maybeField "story" Decode.string)
-        (Decode.map2 Tuple.pair
-            (fieldOr "sources" Decode.int 0)
-            (fieldOr "featured" Decode.bool False)
-        )
+    Decode.succeed Person
+        |> andMap (Decode.field "id" Decode.string)
+        |> andMap (Decode.field "given" Decode.string)
+        |> andMap (maybeField "callName" Decode.string)
+        |> andMap (Decode.field "surname" Decode.string)
+        |> andMap (Decode.map2 Maybe.withDefault (Decode.field "surname" Decode.string) (maybeField "birthSurname" Decode.string))
+        |> andMap (maybeField "sex" sexDecoder)
+        |> andMap (maybeField "born" dateDecoder)
+        |> andMap (maybeField "birthPlace" Decode.string)
+        |> andMap (fieldOr "christening" eventDecoder Tree.unknownEvent)
+        |> andMap deathDecoder
+        |> andMap (fieldOr "burial" eventDecoder Tree.unknownEvent)
+        |> andMap (maybeField "occupation" Decode.string)
+        |> andMap (maybeField "photoUrl" Decode.string)
+        |> andMap (maybeField "story" Decode.string)
+        |> andMap (fieldOr "sources" Decode.int 0)
+        |> andMap (maybeField "sourceNotes" Decode.string)
+        |> andMap (fieldOr "featured" Decode.bool False)
+        |> andMap (maybeField "otherRecords" Decode.string)
+
+
+sexDecoder : Decoder Sex
+sexDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\sex ->
+                case sex of
+                    "female" ->
+                        Decode.succeed Female
+
+                    "male" ->
+                        Decode.succeed Male
+
+                    "other" ->
+                        Decode.succeed OtherSex
+
+                    _ ->
+                        Decode.fail "not a sex we know"
+            )
 
 
 deathDecoder : Decoder Death
 deathDecoder =
-    maybeField "living" Decode.bool
+    fieldOr "living" Decode.bool False
         |> Decode.andThen
             (\living ->
-                if living == Just True then
+                if living then
                     Decode.succeed Living
 
                 else
-                    maybeField "death"
-                        (Decode.map2 (\year place -> { year = year, place = place })
-                            (maybeField "year" Decode.int)
-                            (maybeField "place" Decode.string)
-                        )
-                        |> Decode.map (Maybe.withDefault { year = Nothing, place = Nothing } >> Died)
+                    fieldOr "death" eventDecoder Tree.unknownEvent |> Decode.map Died
             )
+
+
+eventDecoder : Decoder Event
+eventDecoder =
+    Decode.map2 Event
+        (Decode.map2 firstKnown (maybeField "date" dateDecoder) (maybeField "year" dateDecoder))
+        (maybeField "place" Decode.string)
+
+
+firstKnown : Maybe a -> Maybe a -> Maybe a
+firstKnown first second =
+    if first == Nothing then
+        second
+
+    else
+        first
+
+
+dateDecoder : Decoder Date
+dateDecoder =
+    Decode.oneOf
+        [ Decode.map Date.fromYear Decode.int
+        , Decode.string
+            |> Decode.andThen (Date.fromText >> Maybe.map Decode.succeed >> Maybe.withDefault (Decode.fail "an empty date"))
+        ]
+
+
+marriageDecoder : Decoder Marriage
+marriageDecoder =
+    Decode.map4 Marriage
+        (maybeField "married" dateDecoder)
+        (maybeField "marriagePlace" Decode.string)
+        (maybeField "marriageNote" Decode.string)
+        (fieldOr "divorced" divorceDecoder NotDivorced)
+
+
+divorceDecoder : Decoder Divorce
+divorceDecoder =
+    Decode.oneOf
+        [ Decode.map
+            (\divorced ->
+                if divorced then
+                    Divorced Nothing
+
+                else
+                    NotDivorced
+            )
+            Decode.bool
+        , Decode.map (Just >> Divorced) dateDecoder
+        ]
 
 
 {-| A family, given its place in the list to name it after if it has no id.
@@ -312,9 +472,10 @@ familyDecoder position =
     Decode.map3 (\id partnership children -> FamilyEntry (Maybe.withDefault ("f" ++ String.fromInt (position + 1)) id) partnership children)
         (maybeField "id" Decode.string)
         (versioned
-            (Decode.map2 Partnership
+            (Decode.map3 Partnership
                 (Decode.field "partners" (Decode.list Decode.string))
-                (maybeField "married" Decode.int)
+                marriageDecoder
+                (maybeField "otherRecords" Decode.string)
             )
         )
         (fieldOr "children" (indexedList childDecoder) [])

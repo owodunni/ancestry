@@ -501,13 +501,15 @@ lifespan p =
     in
     case p.death of
         Living ->
-            "born " ++ year p.born
+            "born " ++ year (Tree.birthYear p)
 
-        Died died ->
-            year p.born ++ " – " ++ year died.year
+        Died _ ->
+            year (Tree.birthYear p) ++ " – " ++ year (Tree.deathYear p)
 
 
 {-| Where someone was born and died, as one line for their card:
+
+A christening place stands in for a birthplace that is not known.
 
   - "Leeds" when born and died in the same place, or only the birthplace is known
   - "Leeds → York" when born in one place and died in another
@@ -518,6 +520,14 @@ lifespan p =
 birthAndDeathPlaces : Person -> Maybe String
 birthAndDeathPlaces p =
     let
+        birthPlace : Maybe String
+        birthPlace =
+            if p.birthPlace == Nothing then
+                p.christening.place
+
+            else
+                p.birthPlace
+
         deathPlace : Maybe String
         deathPlace =
             case p.death of
@@ -527,7 +537,7 @@ birthAndDeathPlaces p =
                 Living ->
                     Nothing
     in
-    case ( p.birthPlace, deathPlace ) of
+    case ( birthPlace, deathPlace ) of
         ( Just birth, Just death ) ->
             if birth == death then
                 Just birth

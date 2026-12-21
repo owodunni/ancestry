@@ -113,19 +113,19 @@ wellFormed =
                 Tree.directLine id tree
                     |> Set.remove id
                     |> Set.toList
-                    |> List.map (\relative -> Tree.wellFormed { tree | families = { id = "tangle", partners = [ id, relative ], married = Nothing, children = [] } :: tree.families })
+                    |> List.map (\relative -> Tree.wellFormed { tree | families = Sample.family "tangle" [ id, relative ] [] :: tree.families })
                     |> List.member True
                     |> Expect.equal False
         , Test.fuzz Fuzzers.treeWithSomeone "making yourself or any descendant your parent is caught as a loop" <|
             \( tree, id ) ->
                 descendantsOf id tree
                     |> Set.toList
-                    |> List.map (\descendant -> Tree.tangles { tree | families = { id = "loop", partners = [ descendant ], married = Nothing, children = [ id ] } :: tree.families })
+                    |> List.map (\descendant -> Tree.tangles { tree | families = Sample.family "loop" [ descendant ] [ id ] :: tree.families })
                     |> List.all (.inLoops >> Set.member id)
                     |> Expect.equal True
         , Test.test "a child born into two families is not well formed" <|
             \() ->
-                Tree.wellFormed { sampleTree | families = { id = "again", partners = [ "johan" ], married = Nothing, children = [ "rose" ] } :: sampleTree.families }
+                Tree.wellFormed { sampleTree | families = Sample.family "again" [ "johan" ] [ "rose" ] :: sampleTree.families }
                     |> Expect.equal False
         ]
 

@@ -181,6 +181,28 @@ suite =
                     |> Maybe.map (\( document, steps ) -> History.undo 6 document steps |> Maybe.map Tuple.first |> Maybe.withDefault document)
                     |> Maybe.map (.name >> .value)
                     |> Expect.equal (Just "Their name")
+        , Test.test "editing the details of the tree can be undone and redone, past other steps" <|
+            \() ->
+                let
+                    author : Document -> Maybe String
+                    author =
+                        .about >> .value >> .author
+
+                    by : String -> ( Document, History ) -> ( Document, History )
+                    by name =
+                        recordChange (Document.updateAbout 7 (\about -> { about | author = Just name }))
+
+                    edited : ( Document, History )
+                    edited =
+                        ( Sample.document, History.empty ) |> by "Lily" |> feature "rose" |> by "Grace"
+
+                    undone : Int -> Maybe ( Document, History )
+                    undone times =
+                        List.foldl (\tieBreaker -> Maybe.andThen (stepWith (History.undo tieBreaker))) (Just edited) (List.range 11 (10 + times))
+                in
+                [ undone 1, undone 2, undone 3, undone 3 |> Maybe.andThen (stepWith (History.redo 20)) ]
+                    |> List.map (Maybe.map (Tuple.first >> author))
+                    |> Expect.equal [ Just (Just "Lily"), Just (Just "Lily"), Just Nothing, Just (Just "Lily") ]
         , Test.test "a new change clears what could be redone" <|
             \() ->
                 roseFeatured

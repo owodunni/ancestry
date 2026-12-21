@@ -1,5 +1,6 @@
 module PersonDetailTest exposing (suite)
 
+import Date
 import Dict
 import Expect
 import Fuzz exposing (Fuzzer)
@@ -39,28 +40,28 @@ suite =
                     |> PersonDetail.set BirthPlace "   "
                     |> (\p -> ( p.given, p.birthPlace ))
                     |> Expect.equal ( "Rosie", Nothing )
-        , Test.test "a year that is not a number leaves the year as it was, and an empty one forgets it" <|
+        , Test.test "a date is kept in any words, and an empty one is forgotten" <|
             \() ->
-                [ PersonDetail.set Born "about 1897" rose, PersonDetail.set Born "" rose, PersonDetail.set Born " 1898 " rose ]
+                [ PersonDetail.set Born "about 1897 " rose, PersonDetail.set Born "" rose, PersonDetail.set Born " 1898 " rose ]
                     |> List.map .born
-                    |> Expect.equal [ Just 1897, Nothing, Just 1898 ]
+                    |> Expect.equal [ Date.fromText "about 1897", Nothing, Just (Date.fromYear 1898) ]
         , Test.test "a place of death for someone living records them as dead" <|
             \() ->
                 { rose | death = Living }
                     |> PersonDetail.set DeathPlace "York"
                     |> .death
-                    |> Expect.equal (Died { year = Nothing, place = Just "York" })
+                    |> Expect.equal (Died { date = Nothing, place = Just "York" })
         , Test.test "an empty death field leaves the living alive" <|
             \() ->
                 { rose | death = Living }
-                    |> PersonDetail.set DeathYear ""
+                    |> PersonDetail.set DeathDate ""
                     |> .death
                     |> Expect.equal Living
         , Test.test "unticking living keeps nothing about a death that never was, and ticking it forgets the death" <|
             \() ->
                 [ PersonDetail.setLiving False { rose | death = Living }, PersonDetail.setLiving True rose ]
                     |> List.map .death
-                    |> Expect.equal [ Died { year = Nothing, place = Nothing }, Living ]
+                    |> Expect.equal [ Died { date = Nothing, place = Nothing }, Living ]
         , Test.test "sources are a count, never below nothing" <|
             \() ->
                 [ PersonDetail.set Sources "3" rose, PersonDetail.set Sources "-2" rose, PersonDetail.set Sources "several" rose ]
@@ -72,7 +73,7 @@ suite =
 rose : Person
 rose =
     Dict.get "rose" Sample.tree.people
-        |> Maybe.withDefault { id = "", given = "", surname = "", birthSurname = "", born = Nothing, birthPlace = Nothing, death = Living, occupation = Nothing, photoUrl = Nothing, story = Nothing, sources = 0, featured = False }
+        |> Maybe.withDefault (Tree.unnamed "rose")
 
 
 someone : Fuzzer Person
@@ -82,7 +83,7 @@ someone =
 
 allDetails : List Detail
 allDetails =
-    [ Given, Surname, BirthSurname, Born, BirthPlace, DeathYear, DeathPlace, Occupation, Story, Sources ]
+    [ Given, CallName, Surname, BirthSurname, Born, BirthPlace, ChristeningDate, ChristeningPlace, DeathDate, DeathPlace, BurialDate, BurialPlace, Occupation, Story, Sources, SourceNotes ]
 
 
 detail : Fuzzer Detail

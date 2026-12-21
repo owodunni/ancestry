@@ -27,7 +27,7 @@ suite =
                     |> Expect.equal False
         , Test.test "a session from a newer version says so, whether the wrapper or the document is newer" <|
             \() ->
-                [ withVersions 2 2, withVersions 1 3 ]
+                [ withVersions 2 3, withVersions 1 4 ]
                     |> List.map Session.decode
                     |> Expect.equal (List.repeat 2 (Err Session.SavedByNewerVersion))
         , Test.test "a session that is not one, or has no version, is damaged" <|

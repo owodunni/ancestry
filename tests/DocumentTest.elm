@@ -210,7 +210,7 @@ addingAndRemoving =
             \() ->
                 Document.empty "Our family"
                     |> Document.toTree
-                    |> Expect.equal { name = "Our family", people = Dict.empty, families = [] }
+                    |> Expect.equal { name = "Our family", about = Tree.unknownAbout, people = Dict.empty, families = [] }
         , Test.test "a third parent cannot be added, nor a sibling to someone without parents" <|
             \() ->
                 [ Document.addRelative fixedIds 7 Parent "albert" Sample.document
@@ -237,8 +237,8 @@ addingAndRemoving =
                     halfSiblings =
                         { sampleTree
                             | families =
-                                [ { id = "alone", partners = [ "thomas" ], married = Nothing, children = [ "william", "rose" ] }
-                                , { id = "thomas-ellen", partners = [ "thomas", "ellen" ], married = Nothing, children = [ "albert" ] }
+                                [ Sample.family "alone" [ "thomas" ] [ "william", "rose" ]
+                                , Sample.family "thomas-ellen" [ "thomas", "ellen" ] [ "albert" ]
                                 ]
                         }
                 in
@@ -467,10 +467,11 @@ linking =
                     raisingAlone : Tree
                     raisingAlone =
                         { name = ""
+                        , about = Tree.unknownAbout
                         , people = Dict.filter (\id _ -> List.member id [ "thomas", "ellen", "rose" ]) Sample.tree.people
                         , families =
-                            [ { id = "alone", partners = [ "thomas" ], married = Nothing, children = [ "rose" ] }
-                            , { id = "rose-ellen", partners = [ "ellen", "rose" ], married = Nothing, children = [] }
+                            [ Sample.family "alone" [ "thomas" ] [ "rose" ]
+                            , Sample.family "rose-ellen" [ "ellen", "rose" ] []
                             ]
                         }
                 in
@@ -517,7 +518,7 @@ linking =
                     -- As some imported files are: Thomas is his own great-great-grandson.
                     looped : Document
                     looped =
-                        Document.fromTree { sampleTree | families = { id = "loop", partners = [ "lily" ], married = Nothing, children = [ "thomas" ] } :: sampleTree.families }
+                        Document.fromTree { sampleTree | families = Sample.family "loop" [ "lily" ] [ "thomas" ] :: sampleTree.families }
                 in
                 [ Document.addRelative fixedIds 7 Spouse "johan" looped |> Result.toMaybe |> Maybe.map (always ())
                 , Document.link 7 "linked" Parent "johan" "lily" looped |> Result.toMaybe |> Maybe.map (always ())

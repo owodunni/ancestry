@@ -1,16 +1,19 @@
 module Knowledge exposing
     ( Fact
     , Level(..)
+    , extraFacts
     , factsExceptPhotoAndStory
     , factsIncludingPhotoAndStory
     , featuredOrLevelFromFactsKnown
     , knownCount
+    , sexText
     )
 
 {-| How much we know about a person, and so how prominently to draw them.
 -}
 
-import Tree exposing (Death(..), Person, Tree)
+import Date exposing (Date)
+import Tree exposing (Death(..), Divorce(..), Event, Family, Person, Sex(..), Tree)
 
 
 type alias Fact =
@@ -54,43 +57,106 @@ factsExceptPhotoAndStory tree p =
                 Nothing ->
                     Fact label "Unknown" False
 
-        ( deathYear, deathPlace ) =
+        ( deathDate, deathPlace ) =
             case p.death of
                 Living ->
-                    ( Fact "Death year" "Living" True, Fact "Place of death" "Living" True )
+                    ( Fact "Death date" "Living" True, Fact "Place of death" "Living" True )
 
                 Died died ->
-                    ( fromMaybe "Death year" (Maybe.map String.fromInt died.year)
+                    ( fromMaybe "Death date" (Maybe.map Date.toText died.date)
                     , fromMaybe "Place of death" died.place
                     )
 
-        marriageYearIfMarried : List Fact
-        marriageYearIfMarried =
-            case Tree.familiesOf p.id tree |> List.filter (\family -> List.length family.partners > 1) of
+        marriageDateIfMarried : List Fact
+        marriageDateIfMarried =
+            case marriagesOf p tree of
                 [] ->
                     []
 
                 families ->
                     [ families
-                        |> List.filterMap .married
-                        |> List.map String.fromInt
-                        |> (\years ->
-                                if List.length years == List.length families then
-                                    Fact "Marriage year" (String.join ", " years) True
+                        |> List.filterMap (.marriage >> .date)
+                        |> List.map Date.toText
+                        |> (\dates ->
+                                if List.length dates == List.length families then
+                                    Fact "Marriage date" (String.join ", " dates) True
 
                                 else
-                                    Fact "Marriage year" "Unknown" False
+                                    Fact "Marriage date" "Unknown" False
                            )
                     ]
     in
-    [ fromMaybe "Birth year" (Maybe.map String.fromInt p.born)
+    [ fromMaybe "Birth date" (Maybe.map Date.toText p.born)
     , fromMaybe "Birthplace" p.birthPlace
-    , deathYear
+    , deathDate
     , deathPlace
     , fromMaybe "Occupation" p.occupation
     ]
-        ++ marriageYearIfMarried
+        ++ marriageDateIfMarried
         ++ [ Fact "Sources" (String.fromInt p.sources) (p.sources >= 2) ]
+
+
+marriagesOf : Person -> Tree -> List Family
+marriagesOf p tree =
+    Tree.familiesOf p.id tree |> List.filter (\family -> List.length family.partners > 1)
+
+
+{-| Facts worth telling when they are known, but not missed when they are
+not, so they do not count towards how much we know.
+-}
+extraFacts : Tree -> Person -> List Fact
+extraFacts tree p =
+    let
+        whenKnown : String -> Maybe String -> List Fact
+        whenKnown label value =
+            case value of
+                Just v ->
+                    [ Fact label v True ]
+
+                Nothing ->
+                    []
+
+        dateAndPlace : Event -> Maybe String
+        dateAndPlace event =
+            List.filterMap identity [ Maybe.map Date.toText event.date, event.place ]
+                |> String.join ", "
+                |> Tree.knownText
+
+        ofMarriage : Family -> List Fact
+        ofMarriage { marriage } =
+            whenKnown "Place of marriage" marriage.place
+                ++ whenKnown "Marriage note" marriage.note
+                ++ (case marriage.divorce of
+                        NotDivorced ->
+                            []
+
+                        Divorced date ->
+                            [ Fact "Divorced" (divorceText date) True ]
+                   )
+    in
+    whenKnown "Goes by" p.callName
+        ++ whenKnown "Sex" (Maybe.map sexText p.sex)
+        ++ whenKnown "Christened" (dateAndPlace p.christening)
+        ++ whenKnown "Buried" (dateAndPlace p.burial)
+        ++ List.concatMap ofMarriage (marriagesOf p tree)
+
+
+divorceText : Maybe Date -> String
+divorceText =
+    Maybe.map Date.toText >> Maybe.withDefault "Yes"
+
+
+sexText : Sex -> String
+sexText sex =
+    case sex of
+        Female ->
+            "Female"
+
+        Male ->
+            "Male"
+
+        OtherSex ->
+            "Other"
 
 
 knownCount : List Fact -> Int

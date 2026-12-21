@@ -1,22 +1,29 @@
-module PersonDetail exposing (Detail(..), label, parseYear, set, setLiving, shown)
+module PersonDetail exposing (Detail(..), label, set, setLiving, shown)
 
 {-| The details of a person that can be edited one at a time, as text.
 -}
 
-import Tree exposing (Death(..), DeathFacts, Person)
+import Date exposing (Date)
+import Tree exposing (Death(..), Event, Person)
 
 
 type Detail
     = Given
+    | CallName
     | Surname
     | BirthSurname
     | Born
     | BirthPlace
-    | DeathYear
+    | ChristeningDate
+    | ChristeningPlace
+    | DeathDate
     | DeathPlace
+    | BurialDate
+    | BurialPlace
     | Occupation
     | Story
     | Sources
+    | SourceNotes
 
 
 label : Detail -> String
@@ -25,6 +32,9 @@ label detail =
         Given ->
             "Given names"
 
+        CallName ->
+            "Goes by"
+
         Surname ->
             "Surname"
 
@@ -32,16 +42,28 @@ label detail =
             "Surname at birth"
 
         Born ->
-            "Birth year"
+            "Birth date"
 
         BirthPlace ->
             "Birthplace"
 
-        DeathYear ->
-            "Death year"
+        ChristeningDate ->
+            "Christening date"
+
+        ChristeningPlace ->
+            "Place of christening"
+
+        DeathDate ->
+            "Death date"
 
         DeathPlace ->
             "Place of death"
+
+        BurialDate ->
+            "Burial date"
+
+        BurialPlace ->
+            "Place of burial"
 
         Occupation ->
             "Occupation"
@@ -52,22 +74,28 @@ label detail =
         Sources ->
             "Sources"
 
+        SourceNotes ->
+            "Source notes"
+
 
 shown : Detail -> Person -> String
 shown detail p =
     let
-        died : DeathFacts
+        died : Event
         died =
             case p.death of
                 Died facts ->
                     facts
 
                 Living ->
-                    Tree.unknownDeath
+                    Tree.unknownEvent
     in
     case detail of
         Given ->
             p.given
+
+        CallName ->
+            text p.callName
 
         Surname ->
             p.surname
@@ -76,16 +104,28 @@ shown detail p =
             p.birthSurname
 
         Born ->
-            year p.born
+            date p.born
 
         BirthPlace ->
             text p.birthPlace
 
-        DeathYear ->
-            year died.year
+        ChristeningDate ->
+            date p.christening.date
+
+        ChristeningPlace ->
+            text p.christening.place
+
+        DeathDate ->
+            date died.date
 
         DeathPlace ->
             text died.place
+
+        BurialDate ->
+            date p.burial.date
+
+        BurialPlace ->
+            text p.burial.place
 
         Occupation ->
             text p.occupation
@@ -96,8 +136,11 @@ shown detail p =
         Sources ->
             String.fromInt p.sources
 
+        SourceNotes ->
+            text p.sourceNotes
 
-{-| A number that does not read as one leaves the detail as it was.
+
+{-| A count of sources that does not read as a number leaves it as it was.
 -}
 set : Detail -> String -> Person -> Person
 set detail typed p =
@@ -108,13 +151,17 @@ set detail typed p =
 
         known : Maybe String
         known =
-            if String.isEmpty trimmed then
-                Nothing
+            Tree.knownText typed
 
-            else
-                Just trimmed
+        christening : Event
+        christening =
+            p.christening
 
-        updateDeath : (DeathFacts -> DeathFacts) -> Death
+        burial : Event
+        burial =
+            p.burial
+
+        updateDeath : (Event -> Event) -> Death
         updateDeath change =
             case p.death of
                 Died facts ->
@@ -125,11 +172,14 @@ set detail typed p =
                         Living
 
                     else
-                        Died (change Tree.unknownDeath)
+                        Died (change Tree.unknownEvent)
     in
     case detail of
         Given ->
             { p | given = trimmed }
+
+        CallName ->
+            { p | callName = known }
 
         Surname ->
             { p | surname = trimmed }
@@ -138,16 +188,28 @@ set detail typed p =
             { p | birthSurname = trimmed }
 
         Born ->
-            { p | born = parseYear typed p.born }
+            { p | born = Date.fromText typed }
 
         BirthPlace ->
             { p | birthPlace = known }
 
-        DeathYear ->
-            { p | death = updateDeath (\facts -> { facts | year = parseYear typed facts.year }) }
+        ChristeningDate ->
+            { p | christening = { christening | date = Date.fromText typed } }
+
+        ChristeningPlace ->
+            { p | christening = { christening | place = known } }
+
+        DeathDate ->
+            { p | death = updateDeath (\facts -> { facts | date = Date.fromText typed }) }
 
         DeathPlace ->
             { p | death = updateDeath (\facts -> { facts | place = known }) }
+
+        BurialDate ->
+            { p | burial = { burial | date = Date.fromText typed } }
+
+        BurialPlace ->
+            { p | burial = { burial | place = known } }
 
         Occupation ->
             { p | occupation = known }
@@ -158,35 +220,29 @@ set detail typed p =
         Sources ->
             { p | sources = String.toInt trimmed |> Maybe.map (max 0) |> Maybe.withDefault p.sources }
 
+        SourceNotes ->
+            { p | sourceNotes = known }
+
 
 setLiving : Bool -> Person -> Person
 setLiving living p =
     if living then
-        { p | death = Living }
+        { p | death = Living, burial = Tree.unknownEvent }
 
     else
         case p.death of
             Living ->
-                { p | death = Died Tree.unknownDeath }
+                { p | death = Died Tree.unknownEvent }
 
             Died _ ->
                 p
 
 
-year : Maybe Int -> String
-year =
-    Maybe.map String.fromInt >> Maybe.withDefault ""
+date : Maybe Date -> String
+date =
+    Maybe.map Date.toText >> Maybe.withDefault ""
 
 
 text : Maybe String -> String
 text =
     Maybe.withDefault ""
-
-
-parseYear : String -> Maybe Int -> Maybe Int
-parseYear typed old =
-    if String.isEmpty (String.trim typed) then
-        Nothing
-
-    else
-        String.toInt (String.trim typed) |> Maybe.map Just |> Maybe.withDefault old
