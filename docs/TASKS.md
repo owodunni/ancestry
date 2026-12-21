@@ -78,6 +78,8 @@ than the current layout (62–69k px).
       marriage, photo, story, sources), plus a "feature" checkbox per person
       (`src/Knowledge.elm`).
 - [x] Theme in Tailwind (`@theme` in `src/style.css`), with dark mode.
+- [x] On a phone, a one-line header: a smaller title, with undo, redo,
+      import and export folded into a menu.
 - [x] Highlight the selected person's direct line; fade the rest.
 - [ ] Highlight a surname or people needing research; fade the rest.
 - [ ] Line style for children born outside marriage.
@@ -145,6 +147,8 @@ for merging copies of a file, and later for editing together.
 - [x] Link two people already in the tree as parent, spouse, sibling or
       child, refusing links that would make someone their own ancestor or
       marry them into their own line (`Tree.wellFormed`).
+- [x] Find the person to link by typing their name: suggestions as you
+      type, chosen by click or the arrow keys and Enter (`src/NameSearch.elm`).
 - [x] Delete people and relationships: a deleted person, or one unlinked
       from a family, takes with them any family left joining nobody.
 - [x] Undo and redo as a log of element changes: undo writes the earlier

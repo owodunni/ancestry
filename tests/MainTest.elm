@@ -12,7 +12,7 @@ import Main exposing (Model, Msg(..))
 import PersonDetail exposing (Detail(..))
 import Sample
 import Test exposing (Test)
-import Test.Html.Event as Event
+import Test.Html.Event as Event exposing (Event)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 import Tree exposing (Lineage(..))
@@ -88,6 +88,31 @@ suite =
                     |> button "Export"
                     |> Event.simulate Event.click
                     |> Event.expect Export
+        , Test.test "on a phone the header folds undo, redo, import and export into a menu, which choosing a file action closes" <|
+            \() ->
+                let
+                    menu : Model -> Query.Single Msg
+                    menu =
+                        Main.view >> Query.fromHtml >> Query.find [ Selector.id "header-menu" ]
+
+                    menuButton : Model -> Query.Single Msg
+                    menuButton =
+                        Main.view >> Query.fromHtml >> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Menu") ]
+
+                    menuOpen : Model
+                    menuOpen =
+                        step ToggleMenu opened
+                in
+                Expect.all
+                    [ \() -> menu opened |> Query.has [ Selector.class "max-md:hidden", Selector.containing [ Selector.text "Undo" ], Selector.containing [ Selector.text "Import…" ] ]
+                    , \() -> menuButton opened |> Query.has [ Selector.class "md:hidden", Selector.attribute (Attr.attribute "aria-expanded" "false") ]
+                    , \() -> menuButton opened |> Event.simulate Event.click |> Event.expect ToggleMenu
+                    , \() -> menu menuOpen |> Query.hasNot [ Selector.class "max-md:hidden" ]
+                    , \() -> menuButton menuOpen |> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "true") ]
+                    , \() -> [ Import, Export ] |> List.map (\msg -> (step msg menuOpen).menuOpen) |> Expect.equal [ False, False ]
+                    , \() -> (step Undo menuOpen).menuOpen |> Expect.equal True
+                    ]
+                    ()
         , Test.test "the page accepts files dragged onto it" <|
             \() ->
                 Main.view Main.init
@@ -630,15 +655,84 @@ editing =
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
                     |> Query.findAll [ Selector.tag "path" ]
                     |> Query.count (Expect.equal (5 + 8))
-        , Test.test "the editor links someone already in the tree" <|
+        , Test.test "typing a name in the editor suggests people with it, but not the person being edited" <|
             \() ->
-                Main.view (step (ChooseLinkPerson (Just "johan")) editingRose)
+                editingRose
+                    |> step (TypeLinkName "har")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find [ Selector.attribute (Attr.attribute "role" "combobox") ]
+                            >> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "true"), Selector.attribute (Attr.attribute "aria-activedescendant" "link-suggestion-albert") ]
+                        , Query.findAll [ Selector.attribute (Attr.attribute "role" "option") ]
+                            >> Expect.all
+                                [ Query.count (Expect.equal 7)
+                                , Query.first >> Query.has [ Selector.text "Albert Hartley (1894 – 1968)" ]
+                                ]
+                        , Query.hasNot [ Selector.text "Rose Hartley (1897 – ?)" ]
+                        ]
+        , Test.test "a suggestion is chosen by clicking it, or by the arrow keys and Enter" <|
+            \() ->
+                let
+                    typed : Model
+                    typed =
+                        step (TypeLinkName "lindqvist") editingRose
+
+                    keyDown : String -> Query.Single Msg -> Event Msg
+                    keyDown key =
+                        Event.simulate (Event.custom "keydown" (Encode.object [ ( "key", Encode.string key ) ]))
+                in
+                Expect.all
+                    [ \() ->
+                        Main.view typed
+                            |> Query.fromHtml
+                            |> Query.find [ Selector.id "link-suggestion-johan" ]
+                            |> Event.simulate Event.click
+                            |> Event.expect (ChooseLinkPerson "johan")
+                    , \() ->
+                        Main.view typed
+                            |> Query.fromHtml
+                            |> Query.find [ Selector.attribute (Attr.attribute "role" "combobox") ]
+                            |> keyDown "ArrowDown"
+                            |> Event.expect (HighlightLinkSuggestion 1)
+                    , \() ->
+                        Main.view (step (HighlightLinkSuggestion 1) typed)
+                            |> Query.fromHtml
+                            |> Query.find [ Selector.attribute (Attr.attribute "role" "combobox") ]
+                            |> keyDown "Enter"
+                            |> Event.expect (ChooseLinkPerson "johan")
+                    ]
+                    ()
+        , Test.test "choosing a suggestion fills in their name and readies the link" <|
+            \() ->
+                editingRose
+                    |> step (TypeLinkName "joh")
+                    |> step (ChooseLinkPerson "johan")
+                    |> Main.view
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "fieldset" ]
                     |> Expect.all
-                        [ Query.find [ Selector.tag "option", Selector.attribute (Attr.value "johan") ] >> Query.has [ Selector.text "Johan Lindqvist (1870 – 1944)" ]
+                        [ Query.find [ Selector.attribute (Attr.attribute "role" "combobox") ]
+                            >> Query.has [ Selector.attribute (Attr.value "Johan Lindqvist"), Selector.attribute (Attr.attribute "aria-expanded" "false") ]
+                        , Query.findAll [ Selector.attribute (Attr.attribute "role" "option") ] >> Query.count (Expect.equal 0)
                         , button "Link" >> Event.simulate Event.click >> Event.expect (Link "rose" Spouse "johan")
                         ]
+        , Test.test "typing again after choosing someone starts over" <|
+            \() ->
+                editingRose
+                    |> step (ChooseLinkPerson "johan")
+                    |> step (TypeLinkName "Johan Lindq")
+                    |> .file
+                    |> Maybe.map (.linkForm >> .other)
+                    |> Expect.equal (Just Nothing)
+        , Test.test "a name nobody has says so" <|
+            \() ->
+                editingRose
+                    |> step (TypeLinkName "Zebedee")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "role" "status") ]
+                    |> Query.has [ Selector.text "Nobody in the tree has that name." ]
         , Test.test "Link is off until someone is chosen" <|
             \() ->
                 Main.view editingRose

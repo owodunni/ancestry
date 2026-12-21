@@ -20,9 +20,12 @@ import Html.Lazy
 import Json.Decode as Decode
 import Knowledge
 import Layout exposing (Layout)
+import NameSearch
 import PersonDetail exposing (Detail(..))
 import Process
 import Random
+import Svg
+import Svg.Attributes as SvgAttr
 import Task
 import Tree exposing (Death(..), Family, FamilyId, Lineage(..), Person, PersonId, Tree)
 
@@ -44,6 +47,7 @@ main =
 type alias Model =
     { file : Maybe OpenFile
     , importError : Maybe String
+    , menuOpen : Bool
     , seed : Random.Seed
     }
 
@@ -111,8 +115,13 @@ type alias Draft =
     }
 
 
+{-| The person to link is found by typing their name and choosing among the
+suggestions; `highlighted` is the suggestion the arrow keys are on.
+-}
 type alias LinkForm =
     { relative : Relative
+    , typed : String
+    , highlighted : Int
     , other : Maybe PersonId
     , problem : Maybe LinkProblem
     }
@@ -120,7 +129,7 @@ type alias LinkForm =
 
 emptyLinkForm : LinkForm
 emptyLinkForm =
-    { relative = Spouse, other = Nothing, problem = Nothing }
+    { relative = Spouse, typed = "", highlighted = 0, other = Nothing, problem = Nothing }
 
 
 type alias Pointer =
@@ -133,6 +142,7 @@ init : Model
 init =
     { file = Nothing
     , importError = Nothing
+    , menuOpen = False
     , seed = Random.initialSeed 0
     }
 
@@ -142,7 +152,8 @@ init =
 
 
 type Msg
-    = Import
+    = ToggleMenu
+    | Import
     | Imported File
     | Read String String
     | Export
@@ -162,7 +173,9 @@ type Msg
     | AddPerson
     | StartNewTree
     | ChooseLinkRelative Relative
-    | ChooseLinkPerson (Maybe PersonId)
+    | TypeLinkName String
+    | HighlightLinkSuggestion Int
+    | ChooseLinkPerson PersonId
     | Link PersonId Relative PersonId
     | Unlink FamilyId PersonId
     | Undo
@@ -208,8 +221,11 @@ update msg model =
 updateModel : Msg -> Model -> ( Model, Cmd Msg )
 updateModel msg model =
     case msg of
+        ToggleMenu ->
+            ( { model | menuOpen = not model.menuOpen }, Cmd.none )
+
         Import ->
-            ( model, File.Select.file [ "application/json", ".json", ".ged" ] Imported )
+            ( { model | menuOpen = False }, File.Select.file [ "application/json", ".json", ".ged" ] Imported )
 
         Imported file ->
             ( model
@@ -237,7 +253,7 @@ updateModel msg model =
                     ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
 
         Export ->
-            ( mapFile (\file -> { file | savedTree = file.tree, unsaved = False }) model
+            ( mapFile (\file -> { file | savedTree = file.tree, unsaved = False }) { model | menuOpen = False }
             , model.file
                 |> Maybe.map (\file -> File.Download.string (jsonName file.name) "application/json" (Json.encode file.document))
                 |> Maybe.withDefault Cmd.none
@@ -368,8 +384,32 @@ updateModel msg model =
         ChooseLinkRelative relative ->
             ( mapLinkForm (\form -> { form | relative = relative, problem = Nothing }) model, Cmd.none )
 
+        TypeLinkName typed ->
+            ( mapLinkForm (\form -> { form | typed = typed, highlighted = 0, other = Nothing, problem = Nothing }) model, Cmd.none )
+
+        HighlightLinkSuggestion index ->
+            ( mapLinkForm (\form -> { form | highlighted = index }) model, Cmd.none )
+
         ChooseLinkPerson other ->
-            ( mapLinkForm (\form -> { form | other = other, problem = Nothing }) model, Cmd.none )
+            ( mapFile
+                (\file ->
+                    let
+                        form : LinkForm
+                        form =
+                            file.linkForm
+                    in
+                    { file
+                        | linkForm =
+                            { form
+                                | other = Just other
+                                , typed = Tree.person other file.tree |> Maybe.map fullName |> Maybe.withDefault form.typed
+                                , problem = Nothing
+                            }
+                    }
+                )
+                model
+            , Cmd.none
+            )
 
         Link id relative other ->
             let
@@ -388,7 +428,7 @@ updateModel msg model =
                     )
 
                 Just (Err problem) ->
-                    ( mapFile (\file -> { file | linkForm = { relative = relative, other = Just other, problem = Just problem } }) model, Cmd.none )
+                    ( mapLinkForm (\form -> { form | relative = relative, other = Just other, problem = Just problem }) model, Cmd.none )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1016,35 +1056,69 @@ placeholderCard action label =
         ]
 
 
-{-| The family's name and summary, with the file buttons on the right, above
-where the side panel opens.
+{-| The family's name and summary, with the buttons on the right, above where
+the side panel opens. On a phone the title is smaller and all but "Add person"
+fold away behind a menu button, to leave the chart room.
 -}
 viewHeader : Model -> Html Msg
 viewHeader model =
-    Html.header [ Attr.class "flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-rule px-8 pt-6 pb-4" ]
-        [ Html.div [ Attr.class "mr-auto" ]
-            [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ]
+    Html.header [ Attr.class "flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-2 md:items-start md:gap-x-6 md:gap-y-3 md:px-8 md:pt-6 md:pb-4" ]
+        [ Html.div [ Attr.class "mr-auto min-w-0 max-md:flex-1 max-md:basis-0" ]
+            [ Html.h1 [ Attr.class "truncate text-xl/tight font-semibold md:text-4xl/tight" ]
                 [ Html.text (model.file |> Maybe.map (.tree >> .name) |> Maybe.withDefault "Ancestry") ]
             , model.file
-                |> Maybe.map (\file -> Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text (generationsSurnamesAndSpan file) ])
+                |> Maybe.map (\file -> Html.p [ Attr.class "truncate text-xs text-ink-soft italic md:mt-1 md:text-lg" ] [ Html.text (generationsSurnamesAndSpan file) ])
                 |> Maybe.withDefault (Html.text "")
             , importErrorAlert model.importError
             ]
-        , case model.file of
-            Just file ->
-                Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
-                    [ fileButton [ Events.onClick AddPerson ] "Add person"
-                    , fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty file.history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
-                    , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty file.history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
-                    ]
+        , Html.div [ toolbarClass ]
+            [ case model.file of
+                Just _ ->
+                    fileButton [ Events.onClick AddPerson ] "Add person"
 
-            Nothing ->
-                Html.text ""
-        , Html.nav [ toolbarClass, Attr.attribute "aria-label" "File" ]
-            [ fileButton [ Events.onClick Import ] "Import…"
-            , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
+                Nothing ->
+                    Html.text ""
+            , Html.button
+                [ Attr.type_ "button"
+                , Attr.class "flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border border-rule bg-card md:hidden"
+                , Attr.attribute "aria-label" "Menu"
+                , Attr.attribute "aria-expanded" (boolAttribute model.menuOpen)
+                , Attr.attribute "aria-controls" headerMenuId
+                , Events.onClick ToggleMenu
+                ]
+                [ menuIcon ]
+            ]
+        , Html.div
+            [ Attr.id headerMenuId
+            , Attr.classList [ ( "max-md:hidden", not model.menuOpen ) ]
+            , Attr.class "flex flex-wrap gap-x-6 gap-y-2 max-md:basis-full max-md:justify-end"
+            ]
+            [ case model.file of
+                Just file ->
+                    Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
+                        [ fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty file.history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
+                        , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty file.history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
+                        ]
+
+                Nothing ->
+                    Html.text ""
+            , Html.nav [ toolbarClass, Attr.attribute "aria-label" "File" ]
+                [ fileButton [ Events.onClick Import ] "Import…"
+                , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
+                ]
             ]
         ]
+
+
+menuIcon : Html msg
+menuIcon =
+    Svg.svg [ SvgAttr.viewBox "0 0 20 20", SvgAttr.width "20", SvgAttr.height "20", Attr.attribute "aria-hidden" "true" ]
+        [ Svg.path [ SvgAttr.d "M3 5h14M3 10h14M3 15h14", SvgAttr.stroke "currentColor", SvgAttr.strokeWidth "2", SvgAttr.strokeLinecap "round" ] [] ]
+
+
+headerMenuId : String
+headerMenuId =
+    "header-menu"
 
 
 importErrorAlert : Maybe String -> Html Msg
@@ -1073,7 +1147,7 @@ fileButton : List (Html.Attribute Msg) -> String -> Html Msg
 fileButton attributes label =
     Html.button
         (Attr.type_ "button"
-            :: Attr.class "min-h-11 cursor-pointer rounded-lg border border-rule bg-card px-4 font-medium disabled:cursor-default disabled:opacity-50"
+            :: Attr.class "min-h-11 cursor-pointer rounded-lg border border-rule bg-card px-3 font-medium md:px-4 disabled:cursor-default disabled:opacity-50"
             :: attributes
         )
         [ Html.text label ]
@@ -1214,13 +1288,7 @@ viewPanel tree focus p =
                     [ ( "min-h-11 flex-1 cursor-pointer font-medium not-first:border-l not-first:border-rule", True )
                     , ( "bg-ink text-paper", pressed )
                     ]
-                , Attr.attribute "aria-pressed"
-                    (if pressed then
-                        "true"
-
-                     else
-                        "false"
-                    )
+                , Attr.attribute "aria-pressed" (boolAttribute pressed)
                 , Events.onClick
                     (if pressed then
                         ShowWholeTree
@@ -1487,12 +1555,6 @@ viewLinkForm tree linkForm p =
                                 )
                                 families
                    )
-
-        others : List Person
-        others =
-            Dict.values tree.people
-                |> List.filter (\other -> other.id /= p.id)
-                |> List.sortBy (\other -> ( other.surname, other.given, Maybe.withDefault 0 other.born ))
     in
     Html.fieldset [ boxClass ]
         [ Html.legend [ Attr.class "px-1 text-ink-soft" ] [ Html.text "Link someone already in the tree" ]
@@ -1520,33 +1582,7 @@ viewLinkForm tree linkForm p =
                     relatives
                 )
             ]
-        , Html.label [ Attr.class "flex flex-col gap-1 text-ink-soft" ]
-            [ Html.text "Person"
-            , Html.select
-                [ inputClass
-                , Events.on "change"
-                    (Decode.map
-                        (\value ->
-                            ChooseLinkPerson
-                                (if String.isEmpty value then
-                                    Nothing
-
-                                 else
-                                    Just value
-                                )
-                        )
-                        Events.targetValue
-                    )
-                ]
-                (Html.option [ Attr.value "", Attr.selected (linkForm.other == Nothing) ] [ Html.text "Choose someone…" ]
-                    :: List.map
-                        (\other ->
-                            Html.option [ Attr.value other.id, Attr.selected (linkForm.other == Just other.id) ]
-                                [ Html.text (fullName other ++ " (" ++ Chart.lifespan other ++ ")") ]
-                        )
-                        others
-                )
-            ]
+        , viewLinkPerson tree linkForm p
         , Html.div []
             [ fileButton
                 (case linkForm.other of
@@ -1565,6 +1601,114 @@ viewLinkForm tree linkForm p =
             Nothing ->
                 Html.text ""
         ]
+
+
+{-| A text field that suggests people as their name is typed, following the
+ARIA combobox pattern: the arrow keys move through the suggestions and Enter
+chooses one.
+-}
+viewLinkPerson : Tree -> LinkForm -> Person -> Html Msg
+viewLinkPerson tree linkForm p =
+    let
+        suggestions : List Person
+        suggestions =
+            if linkForm.other == Nothing then
+                Dict.values tree.people
+                    |> List.filter (\other -> other.id /= p.id)
+                    |> NameSearch.matching linkForm.typed
+                    |> List.take 8
+
+            else
+                []
+
+        highlighted : Maybe Person
+        highlighted =
+            List.drop linkForm.highlighted suggestions |> List.head
+
+        suggestionId : Person -> String
+        suggestionId other =
+            "link-suggestion-" ++ other.id
+
+        keys : String -> Maybe Msg
+        keys key =
+            case key of
+                "ArrowDown" ->
+                    Just (HighlightLinkSuggestion (min (List.length suggestions - 1) (linkForm.highlighted + 1)))
+
+                "ArrowUp" ->
+                    Just (HighlightLinkSuggestion (max 0 (linkForm.highlighted - 1)))
+
+                "Enter" ->
+                    Maybe.map (.id >> ChooseLinkPerson) highlighted
+
+                _ ->
+                    Nothing
+    in
+    Html.div [ Attr.class "flex flex-col gap-1" ]
+        [ Html.label [ Attr.class "flex flex-col gap-1 text-ink-soft" ]
+            [ Html.text "Person"
+            , Html.input
+                [ inputClass
+                , Attr.type_ "text"
+                , Attr.placeholder "Type a name…"
+                , Attr.autocomplete False
+                , Attr.attribute "role" "combobox"
+                , Attr.attribute "aria-autocomplete" "list"
+                , Attr.attribute "aria-controls" "link-suggestions"
+                , Attr.attribute "aria-expanded" (boolAttribute (not (List.isEmpty suggestions)))
+                , Attr.attribute "aria-activedescendant" (highlighted |> Maybe.map suggestionId |> Maybe.withDefault "")
+                , Attr.value linkForm.typed
+                , Events.onInput TypeLinkName
+                , Events.preventDefaultOn "keydown"
+                    (Decode.field "key" Decode.string
+                        |> Decode.andThen
+                            (\key ->
+                                case keys key of
+                                    Just msg ->
+                                        Decode.succeed ( msg, True )
+
+                                    Nothing ->
+                                        Decode.fail "not a key the suggestions use"
+                            )
+                    )
+                ]
+                []
+            ]
+        , Html.ul
+            [ Attr.id "link-suggestions"
+            , Attr.attribute "role" "listbox"
+            , Attr.attribute "aria-label" "People with that name"
+            , Attr.class "flex flex-col overflow-hidden rounded-lg border border-rule bg-card empty:hidden"
+            ]
+            (List.indexedMap
+                (\index other ->
+                    Html.li
+                        [ Attr.id (suggestionId other)
+                        , Attr.attribute "role" "option"
+                        , Attr.attribute "aria-selected" (boolAttribute (index == linkForm.highlighted))
+                        , Attr.class "flex min-h-11 cursor-pointer items-center px-3 text-ink aria-selected:bg-band"
+                        , Events.onMouseEnter (HighlightLinkSuggestion index)
+                        , Events.onClick (ChooseLinkPerson other.id)
+                        ]
+                        [ Html.text (fullName other ++ " (" ++ Chart.lifespan other ++ ")") ]
+                )
+                suggestions
+            )
+        , if linkForm.other == Nothing && not (String.isEmpty (String.trim linkForm.typed)) && List.isEmpty suggestions then
+            Html.p [ Attr.class "text-ink-soft", Attr.attribute "role" "status" ] [ Html.text "Nobody in the tree has that name." ]
+
+          else
+            Html.text ""
+        ]
+
+
+boolAttribute : Bool -> String
+boolAttribute bool =
+    if bool then
+        "true"
+
+    else
+        "false"
 
 
 linkProblemText : LinkProblem -> String
