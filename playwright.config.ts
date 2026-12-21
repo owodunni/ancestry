@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Set BASE_URL to test a deployed site; otherwise `vite preview` serves dist/.
+// Set BASE_URL to test a deployed site; otherwise `vite preview` serves the
+// build, the relay for shared trees included.
 const deployedUrl = process.env["BASE_URL"];
 const port = 4173;
 const localUrl = `http://127.0.0.1:${String(port)}/`;

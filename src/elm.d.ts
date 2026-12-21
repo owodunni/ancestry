@@ -1,5 +1,9 @@
 // Types for what vite-plugin-elm exports from an .elm import.
 declare module "*.elm" {
+  interface Subscription<T> {
+    subscribe: (callback: (value: T) => void) => void;
+  }
+
   export const Elm: {
     readonly Main: {
       init: (options: {
@@ -7,37 +11,28 @@ declare module "*.elm" {
         readonly flags: {
           readonly randomSeed: number;
           readonly storedSession: string | null;
+          readonly room: string | null;
         };
       }) => {
         readonly ports: {
-          readonly warnBeforeLeaving: {
-            subscribe: (callback: (unsaved: boolean) => void) => void;
-          };
-          readonly storeSession: {
-            subscribe: (callback: (session: string) => void) => void;
-          };
-          readonly storeMedia: {
-            subscribe: (
-              callback: (files: Record<string, string>) => void,
-            ) => void;
-          };
-          readonly loadMedia: {
-            subscribe: (callback: (paths: string[]) => void) => void;
-          };
-          readonly mediaLoaded: {
-            send: (files: Record<string, string>) => void;
-          };
-          readonly resizePhoto: {
-            subscribe: (
-              callback: (request: { person: string; dataUrl: string }) => void,
-            ) => void;
-          };
+          readonly warnBeforeLeaving: Subscription<boolean>;
+          readonly storeSession: Subscription<string>;
+          readonly storeMedia: Subscription<Record<string, string>>;
+          readonly loadMedia: Subscription<string[]>;
+          readonly mediaLoaded: { send: (files: Record<string, string>) => void };
+          readonly resizePhoto: Subscription<{ person: string; dataUrl: string }>;
           readonly photoResized: {
             send: (answer: {
               person: string;
               photo: { path: string; dataUrl: string } | null;
             }) => void;
           };
+          readonly shareTree: Subscription<null>;
+          readonly copyToClipboard: Subscription<string>;
+          readonly stopSharing: Subscription<null>;
+          readonly sendToRoom: Subscription<string>;
+          readonly joinedRoom: { send: (link: string) => void };
+          readonly receivedFromRoom: { send: (text: string) => void };
         };
       };
     };

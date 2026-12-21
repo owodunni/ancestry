@@ -9,8 +9,22 @@ import "./style.css";
 import { Elm } from "./Main.elm";
 import { forgetUnusedMedia, loadMedia, storeMedia } from "./mediaStore.ts";
 import { resizePhoto } from "./photos.ts";
+import {
+  connect,
+  joinRoom,
+  newRoom,
+  roomIn,
+  type Connection,
+  type Room,
+} from "./room.ts";
 
-const sessionKey = "ancestry-session";
+// A shared tree is kept apart from the tab's own, so that opening a link
+// to one does not replace the tree the tab had open.
+const ownSessionKey = "ancestry-session";
+const sessionKeyFor = (room: { id: string } | null): string =>
+  room === null ? ownSessionKey : `${ownSessionKey}:${room.id}`;
+const linkedRoom = roomIn(location.hash);
+let sessionKey = sessionKeyFor(linkedRoom);
 
 // Session storage, not local storage: each tab keeps its own tree, so tabs
 // never overwrite each other's. It is gone once the tab is closed.
@@ -29,6 +43,7 @@ const app = Elm.Main.init({
   flags: {
     randomSeed: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
     storedSession: unlessStorageFails(() => sessionStorage.getItem(sessionKey)),
+    room: linkedRoom === null ? null : location.href,
   },
 });
 
@@ -76,4 +91,62 @@ addEventListener("pointerdown", (event) => {
   if (event.target instanceof Element) {
     event.target.closest(".sheet-handle")?.setPointerCapture(event.pointerId);
   }
+});
+
+let connection: Connection | null = null;
+
+function enter(room: Room): void {
+  connection = connect(
+    room,
+    () => {
+      app.ports.joinedRoom.send(room.link);
+    },
+    (text) => {
+      app.ports.receivedFromRoom.send(text);
+    },
+  );
+}
+
+function moveSessionTo(key: string): void {
+  const session = unlessStorageFails(() => sessionStorage.getItem(sessionKey));
+  sessionKey = key;
+  if (session !== null) {
+    unlessStorageFails(() => {
+      sessionStorage.setItem(key, session);
+    });
+  }
+}
+
+if (linkedRoom !== null) {
+  void joinRoom(linkedRoom.id, linkedRoom.keyText).then(enter);
+}
+
+app.ports.shareTree.subscribe(() => {
+  void newRoom().then((room) => {
+    history.replaceState(null, "", room.link);
+    moveSessionTo(sessionKeyFor(room));
+    enter(room);
+  });
+});
+
+app.ports.stopSharing.subscribe(() => {
+  connection?.close();
+  connection = null;
+  history.replaceState(null, "", location.pathname + location.search);
+  moveSessionTo(ownSessionKey);
+});
+
+app.ports.sendToRoom.subscribe((text) => {
+  connection?.send(text);
+});
+
+app.ports.copyToClipboard.subscribe((text) => {
+  navigator.clipboard.writeText(text).catch(() => {
+    // The link is still there to select and copy by hand.
+  });
+});
+
+// Following a link to another room in this tab opens that room.
+addEventListener("hashchange", () => {
+  location.reload();
 });

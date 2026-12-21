@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 import elm from "vite-plugin-elm";
@@ -30,5 +31,6 @@ export default defineConfig({
       pathToElm: fileURLToPath(import.meta.resolve("elm/bin/elm")),
     }),
     commitMetaTag(),
+    cloudflare(),
   ],
 });

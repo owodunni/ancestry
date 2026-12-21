@@ -29,6 +29,7 @@ import NameSearch
 import PersonDetail exposing (Detail(..))
 import Process
 import Random
+import Room
 import Session exposing (Session)
 import Svg
 import Svg.Attributes as SvgAttr
@@ -58,6 +59,10 @@ type alias Model =
     , menuOpen : Bool
     , unopenedSession : Maybe UnopenedSession
     , seed : Random.Seed
+
+    -- The link to the shared tree this tab is editing with others.
+    , room : Maybe String
+    , sharePanelOpen : Bool
     }
 
 
@@ -180,12 +185,15 @@ init =
     , menuOpen = False
     , unopenedSession = Nothing
     , seed = Random.initialSeed 0
+    , room = Nothing
+    , sharePanelOpen = False
     }
 
 
 type alias Flags =
     { randomSeed : Int
     , storedSession : Maybe String
+    , room : Maybe String
     }
 
 
@@ -194,7 +202,7 @@ start flags =
     let
         seeded : Model
         seeded =
-            { init | seed = Random.initialSeed flags.randomSeed }
+            { init | seed = Random.initialSeed flags.randomSeed, room = flags.room }
     in
     case flags.storedSession of
         Nothing ->
@@ -273,6 +281,11 @@ type Msg
     | Unlink FamilyId PersonId
     | Undo
     | Redo
+    | Share
+    | CopyLink String
+    | StopSharing
+    | JoinedRoom String
+    | ReceivedFromRoom String
     | FocusOn PersonId Lineage
     | ShowWholeTree
     | Relayout
@@ -318,6 +331,24 @@ port loadMedia : List String -> Cmd msg
 port mediaLoaded : (Decode.Value -> msg) -> Sub msg
 
 
+port shareTree : () -> Cmd msg
+
+
+port copyToClipboard : String -> Cmd msg
+
+
+port stopSharing : () -> Cmd msg
+
+
+port sendToRoom : String -> Cmd msg
+
+
+port joinedRoom : (String -> msg) -> Sub msg
+
+
+port receivedFromRoom : (String -> msg) -> Sub msg
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     let
@@ -348,6 +379,20 @@ update msg model =
         , case ( sessionChanged, sessionOf next ) of
             ( True, Just session ) ->
                 storeSession (Session.encode session)
+
+            _ ->
+                Cmd.none
+        , case ( next.room, next.file, msg ) of
+            -- What came from the room is there already.
+            ( _, _, ReceivedFromRoom _ ) ->
+                Cmd.none
+
+            ( Just _, Just file, _ ) ->
+                if Maybe.map .document model.file /= Just file.document then
+                    sendToRoom (Room.encode (Room.Copy file.document))
+
+                else
+                    Cmd.none
 
             _ ->
                 Cmd.none
@@ -595,9 +640,8 @@ updateModel msg model =
             ( addPerson model, Cmd.batch [ focusField (PersonDetail.label Given), zoomToFit ] )
 
         StartNewTree ->
-            ( addPerson { model | file = Just (openFile "family-tree.json" ( Document.empty "Our family", Media.empty )), importError = Nothing }
-            , Cmd.batch [ focusField (PersonDetail.label Given), zoomToFit ]
-            )
+            leaveRoom (addPerson { model | file = Just (openFile "family-tree.json" ( Document.empty "Our family", Media.empty )), importError = Nothing })
+                |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, focusField (PersonDetail.label Given), zoomToFit ])
 
         ChooseLinkRelative relative ->
             ( mapLinkForm (\form -> { form | relative = relative, problem = Nothing }) model, Cmd.none )
@@ -655,6 +699,47 @@ updateModel msg model =
 
         Redo ->
             ( updateDocumentAndHistory History.redo model, relayoutAfterRepaint )
+
+        Share ->
+            ( { model | sharePanelOpen = not model.sharePanelOpen, menuOpen = False }
+            , if model.room == Nothing && not model.sharePanelOpen then
+                shareTree ()
+
+              else
+                Cmd.none
+            )
+
+        CopyLink link ->
+            ( model, copyToClipboard link )
+
+        StopSharing ->
+            leaveRoom model
+
+        JoinedRoom link ->
+            ( { model | room = Just link }
+            , sendToRoom (Room.encode (Room.Greeting (Maybe.map .document model.file)))
+            )
+
+        ReceivedFromRoom text ->
+            case Room.decode text of
+                Just (Room.Greeting theirs) ->
+                    ( Maybe.map (\document -> reconcileWith document model) theirs |> Maybe.withDefault model
+                    , model.file
+                        |> Maybe.map (\file -> sendToRoom (Room.encode (Room.Copy file.document)))
+                        |> Maybe.withDefault Cmd.none
+                    )
+
+                Just (Room.Copy theirs) ->
+                    ( reconcileWith theirs model
+                    , if model.file == Nothing then
+                        zoomToFit
+
+                      else
+                        relayoutAfterRepaint
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         FocusOn id lineage ->
             refocus (Just (Focus id lineage)) model
@@ -811,9 +896,8 @@ opened : String -> Result String ( Document, Media ) -> Model -> ( Model, Cmd Ms
 opened name read model =
     case read of
         Ok ( document, media ) ->
-            ( { model | file = Just (openFile name ( document, media )), importError = Nothing }
-            , Cmd.batch [ zoomToFit, storeMedia (encodeMedia media) ]
-            )
+            leaveRoom { model | file = Just (openFile name ( document, media )), importError = Nothing }
+                |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, zoomToFit, storeMedia (encodeMedia media) ])
 
         Err error ->
             ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
@@ -1143,18 +1227,49 @@ updateDocumentAndHistory change model =
         (\file ->
             case change tieBreaker file.document file.history of
                 Just ( document, history ) ->
-                    let
-                        tree : Tree
-                        tree =
-                            Document.toTree document
-                    in
-                    forgetWhoIsGone
-                        { file | document = document, history = history, tree = tree, treeWithPhotos = Media.withPhotos file.media tree, unsaved = tree /= file.savedTree, draft = Nothing }
+                    withDocument document { file | history = history, draft = Nothing }
 
                 Nothing ->
                     file
         )
         { model | seed = seed }
+
+
+withDocument : Document -> OpenFile -> OpenFile
+withDocument document file =
+    let
+        tree : Tree
+        tree =
+            Document.toTree document
+    in
+    forgetWhoIsGone { file | document = document, tree = tree, treeWithPhotos = Media.withPhotos file.media tree, unsaved = tree /= file.savedTree }
+
+
+{-| Their changes join ours without being undoable here: undo only reverts
+what was done in this tab.
+-}
+reconcileWith : Document -> Model -> Model
+reconcileWith theirs model =
+    case model.file of
+        Just file ->
+            { model | file = Just (withDocument (Document.reconcile file.document theirs) file) }
+
+        Nothing ->
+            { model | file = Just (openFile ((Document.toTree theirs).name ++ ".ancestry") ( theirs, Media.empty )) }
+
+
+{-| Another tree opened in this tab is not the shared one, so it is not sent
+to the others.
+-}
+leaveRoom : Model -> ( Model, Cmd Msg )
+leaveRoom model =
+    ( { model | room = Nothing, sharePanelOpen = False }
+    , if model.room == Nothing then
+        Cmd.none
+
+      else
+        stopSharing ()
+    )
 
 
 forgetWhoIsGone : OpenFile -> OpenFile
@@ -1233,11 +1348,15 @@ mapFile f model =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    if model.file == Nothing then
-        Sub.none
+    Sub.batch
+        [ joinedRoom JoinedRoom
+        , receivedFromRoom ReceivedFromRoom
+        , if model.file == Nothing then
+            Sub.none
 
-    else
-        Sub.batch [ Browser.Events.onKeyDown undoShortcut, photoResized PhotoResized, mediaLoaded MediaLoaded ]
+          else
+            Sub.batch [ Browser.Events.onKeyDown undoShortcut, photoResized PhotoResized, mediaLoaded MediaLoaded ]
+        ]
 
 
 undoShortcut : Decode.Decoder Msg
@@ -1298,7 +1417,13 @@ view model =
 
             Nothing ->
                 Html.main_ [ Attr.class "flex flex-1 items-center justify-center" ]
-                    [ placeholderCard StartNewTree "Start a new tree" ]
+                    [ if model.room == Nothing then
+                        placeholderCard StartNewTree "Start a new tree"
+
+                      else
+                        Html.p [ Attr.class "text-lg text-ink-soft italic", Attr.attribute "role" "status" ]
+                            [ Html.text "Waiting for the shared tree from someone who has it open…" ]
+                    ]
         ]
 
 
@@ -1324,11 +1449,14 @@ drops down over the chart.
 viewHeader : Model -> Html Msg
 viewHeader model =
     Html.header
-        [ Attr.classList [ ( "z-20", model.menuOpen ) ]
+        [ Attr.classList [ ( "z-20", model.menuOpen || model.sharePanelOpen ) ]
         , Attr.class "relative flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-2 md:items-start md:gap-x-6 md:gap-y-3 md:px-8 md:pt-6 md:pb-4"
         ]
         [ if model.menuOpen then
             Html.div [ Attr.class "fixed inset-0 md:hidden", Attr.attribute "aria-hidden" "true", Events.onClick ToggleMenu ] []
+
+          else if model.sharePanelOpen then
+            Html.div [ Attr.class "fixed inset-0", Attr.attribute "aria-hidden" "true", Events.onClick Share ] []
 
           else
             Html.text ""
@@ -1353,11 +1481,23 @@ viewHeader model =
             [ Attr.id headerMenuId
             , Attr.attribute "aria-label" "File"
             , Attr.classList [ ( "max-md:hidden", not model.menuOpen ) ]
-            , Attr.class "flex gap-2 font-sans text-[15px] print:hidden max-md:absolute max-md:top-full max-md:right-4 max-md:mt-1 max-md:min-w-44 max-md:flex-col max-md:gap-0 max-md:overflow-hidden max-md:rounded-lg max-md:border max-md:border-rule max-md:bg-card max-md:shadow-lg"
+            , Attr.class "flex gap-2 font-sans text-[15px] print:hidden md:relative max-md:absolute max-md:top-full max-md:right-4 max-md:mt-1 max-md:min-w-44 max-md:flex-col max-md:gap-0 max-md:overflow-hidden max-md:rounded-lg max-md:border max-md:border-rule max-md:bg-card max-md:shadow-lg"
             ]
             [ menuButton "M10 3v9M6 8l4 4 4-4M4 14v3h12v-3" "Import…" [ Events.onClick Import ]
             , menuButton "M10 12V3M6 7l4-4 4 4M4 14v3h12v-3" "Export" [ Events.onClick Export, Attr.disabled (model.file == Nothing) ]
+            , menuButton "M7 10h6M8 6.5H6a3.5 3.5 0 0 0 0 7h2M12 6.5h2a3.5 3.5 0 0 1 0 7h-2"
+                "Share"
+                [ Events.onClick Share
+                , Attr.disabled (model.file == Nothing && model.room == Nothing)
+                , Attr.attribute "aria-expanded" (boolAttribute model.sharePanelOpen)
+                , Attr.attribute "aria-controls" sharePanelId
+                ]
             ]
+        , if model.sharePanelOpen then
+            sharePanel model.room
+
+          else
+            Html.text ""
         ]
 
 
@@ -1371,6 +1511,33 @@ viewTitle file =
         , Events.onClick ToggleTreePanel
         ]
         [ Html.text file.tree.name ]
+
+
+sharePanel : Maybe String -> Html Msg
+sharePanel room =
+    Html.section
+        [ Attr.id sharePanelId
+        , Attr.attribute "aria-label" "Share"
+        , Attr.class "absolute top-full right-4 mt-1 w-96 max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-card p-4 font-sans text-[15px] shadow-lg print:hidden"
+        ]
+        (case room of
+            Just link ->
+                [ Html.p [] [ Html.text "Anyone with this link can see and change this tree with you, while it is open here." ]
+                , Html.input [ Attr.readonly True, Attr.value link, Attr.attribute "aria-label" "Link to this tree", Attr.class "mt-2 w-full rounded border border-rule bg-paper px-2 py-1 text-ink-soft" ] []
+                , Html.div [ Attr.class "mt-3 flex gap-2" ]
+                    [ fileButton [ Events.onClick (CopyLink link) ] "Copy link"
+                    , fileButton [ Events.onClick StopSharing ] "Stop sharing"
+                    ]
+                ]
+
+            Nothing ->
+                [ Html.p [ Attr.attribute "role" "status" ] [ Html.text "Making a link…" ] ]
+        )
+
+
+sharePanelId : String
+sharePanelId =
+    "share-panel"
 
 
 icon : String -> Html msg
