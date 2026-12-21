@@ -78,8 +78,35 @@ suite =
         , Test.test "with nothing stored, or nothing readable, the welcome card shows" <|
             \() ->
                 [ Nothing, Just "not a session" ]
-                    |> List.map (\session -> Main.start { randomSeed = 0, session = session } |> Tuple.first |> .file)
+                    |> List.map (\session -> startWith session |> .file)
                     |> Expect.equal [ Nothing, Nothing ]
+        , Test.test "a stored tree that cannot be opened is offered to download, until the next tree opened replaces it" <|
+            \() ->
+                let
+                    unopened : Model
+                    unopened =
+                        startWith (Just "not a session")
+
+                    alert : Model -> Query.Single Msg
+                    alert =
+                        Main.view >> Query.fromHtml >> Query.find [ Selector.attribute (Attr.attribute "role" "alert") ]
+                in
+                Expect.all
+                    [ \_ -> alert unopened |> Query.has [ Selector.text "could not be opened", Selector.text "replaces it" ]
+                    , \_ -> alert unopened |> button "Download" |> Event.simulate Event.click |> Event.expect DownloadUnopenedSession
+                    , \_ -> alert unopened |> button "Dismiss" |> Event.simulate Event.click |> Event.expect DismissUnopenedSession
+                    , \_ -> step DismissUnopenedSession unopened |> .unopenedSession |> Expect.equal Nothing
+                    , \_ -> step StartNewTree unopened |> .unopenedSession |> Expect.equal Nothing
+                    , \_ -> step (Read "notes.txt" "hello") unopened |> .unopenedSession |> Maybe.map .text |> Expect.equal (Just "not a session")
+                    ]
+                    ()
+        , Test.test "a stored tree from a newer version says to reload for it" <|
+            \() ->
+                startWith (Just "{ \"version\": 99 }")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "role" "alert") ]
+                    |> Query.has [ Selector.text "newer version of Ancestry. Reload the page" ]
         , Test.test "undoing the first person leaves an empty tree whose outlined card adds one" <|
             \() ->
                 step StartNewTree Main.init
@@ -876,9 +903,13 @@ opened =
 
 
 reload : Model -> Model
-reload model =
-    Main.start { randomSeed = 0, session = Main.sessionOf model |> Maybe.map Session.encode }
-        |> Tuple.first
+reload =
+    Main.sessionOf >> Maybe.map Session.encode >> startWith
+
+
+startWith : Maybe String -> Model
+startWith session =
+    Main.start { randomSeed = 0, session = session } |> Tuple.first
 
 
 step : Msg -> Model -> Model

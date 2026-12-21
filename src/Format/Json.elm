@@ -1,4 +1,4 @@
-module Format.Json exposing (decode, documentDecoder, encode, toValue)
+module Format.Json exposing (decode, documentDecoder, encode, toValue, version)
 
 {-| Our own JSON file format for a family tree.
 
@@ -33,6 +33,8 @@ import Set exposing (Set)
 import Tree exposing (Death(..), FamilyId, Person, PersonId)
 
 
+{-| The newest version of the format, the one written.
+-}
 version : Int
 version =
     2

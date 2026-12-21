@@ -497,6 +497,38 @@ test("reloading the page keeps the tree and its unsaved changes", async ({
   expect(errors).toEqual([]);
 });
 
+test("a stored tree that cannot be opened is kept to download until a new tree replaces it", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  const damaged = '{"version":1,"name":"hartley.json"';
+  await page.goto("./");
+  await page.evaluate((text) => {
+    localStorage.setItem("ancestry-session", text);
+  }, damaged);
+  await page.reload();
+  await page.reload();
+
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText(
+    "The tree from your last visit could not be opened.",
+  );
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+  const download = page.waitForEvent("download");
+  await alert.getByRole("button", { name: "Download" }).click();
+  expect(await readFile(await (await download).path(), "utf8")).toBe(damaged);
+
+  await page
+    .getByRole("button", { name: "John Doe: start a new tree" })
+    .click();
+  await expect(alert).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("warns before leaving with unsaved changes", async ({ page }) => {
   await page.goto("./");
   await importFile(page, hartley);

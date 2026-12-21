@@ -1,4 +1,4 @@
-port module Main exposing (Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, SheetPull, init, main, sessionOf, start, update, view)
+port module Main exposing (Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, SheetPull, UnopenedSession, init, main, sessionOf, start, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -49,6 +49,7 @@ type alias Model =
     { file : Maybe OpenFile
     , importError : Maybe String
     , menuOpen : Bool
+    , unopenedSession : Maybe UnopenedSession
     , seed : Random.Seed
     }
 
@@ -82,6 +83,15 @@ type alias OpenFile =
     , pressedPointers : Dict Int Point
     , dragDistance : Float
     , sheetPull : Maybe SheetPull
+    }
+
+
+{-| A session stored on an earlier visit that did not open. It stays stored,
+to download, until the next tree opened replaces it.
+-}
+type alias UnopenedSession =
+    { text : String
+    , problem : Session.Unreadable
     }
 
 
@@ -141,6 +151,7 @@ init =
     { file = Nothing
     , importError = Nothing
     , menuOpen = False
+    , unopenedSession = Nothing
     , seed = Random.initialSeed 0
     }
 
@@ -160,8 +171,8 @@ start flags =
         seeded =
             { init | seed = Random.initialSeed flags.randomSeed }
     in
-    case Maybe.andThen Session.decode flags.session of
-        Just session ->
+    case Maybe.map (\text -> ( text, Session.decode text )) flags.session of
+        Just ( _, Ok session ) ->
             let
                 file : OpenFile
                 file =
@@ -170,6 +181,9 @@ start flags =
             ( { seeded | file = Just { file | savedTree = session.savedTree, unsaved = file.tree /= session.savedTree } }
             , Cmd.batch [ zoomToFit, warnBeforeLeaving (file.tree /= session.savedTree) ]
             )
+
+        Just ( text, Err problem ) ->
+            ( { seeded | unopenedSession = Just { text = text, problem = problem } }, Cmd.none )
 
         Nothing ->
             ( seeded, Cmd.none )
@@ -190,6 +204,8 @@ type Msg
     | Imported File
     | Read String String
     | Export
+    | DownloadUnopenedSession
+    | DismissUnopenedSession
     | Select PersonId
     | SetFeatured PersonId Bool
     | Edit Bool
@@ -246,8 +262,17 @@ update msg model =
         unsaved : Model -> Bool
         unsaved =
             .file >> Maybe.map .unsaved >> Maybe.withDefault False
+
+        -- Unchanged parts are the same objects, so comparing them is cheap.
+        sessionChanged : Bool
+        sessionChanged =
+            sessionOf next /= sessionOf model
     in
-    ( next
+    ( if sessionChanged then
+        { next | unopenedSession = Nothing }
+
+      else
+        next
     , Cmd.batch
         [ cmd
         , if unsaved next /= unsaved model then
@@ -255,13 +280,12 @@ update msg model =
 
           else
             Cmd.none
+        , case ( sessionChanged, sessionOf next ) of
+            ( True, Just session ) ->
+                storeSession (Session.encode session)
 
-        -- Unchanged parts are the same objects, so comparing them is cheap.
-        , if sessionOf next /= sessionOf model then
-            sessionOf next |> Maybe.map (Session.encode >> storeSession) |> Maybe.withDefault Cmd.none
-
-          else
-            Cmd.none
+            _ ->
+                Cmd.none
         ]
     )
 
@@ -306,6 +330,16 @@ updateModel msg model =
                 |> Maybe.map (\file -> File.Download.string (jsonName file.name) "application/json" (Json.encode file.document))
                 |> Maybe.withDefault Cmd.none
             )
+
+        DownloadUnopenedSession ->
+            ( model
+            , model.unopenedSession
+                |> Maybe.map (\unopened -> File.Download.string "unopened-tree.json" "application/json" unopened.text)
+                |> Maybe.withDefault Cmd.none
+            )
+
+        DismissUnopenedSession ->
+            ( { model | unopenedSession = Nothing }, Cmd.none )
 
         Select id ->
             ( mapFile
@@ -1113,6 +1147,7 @@ viewHeader model =
                 |> Maybe.map (\file -> Html.p [ Attr.class "truncate text-xs text-ink-soft italic md:mt-1 md:text-lg" ] [ Html.text (generationsSurnamesAndSpan file) ])
                 |> Maybe.withDefault (Html.text "")
             , importErrorAlert model.importError
+            , Maybe.map unopenedSessionAlert model.unopenedSession |> Maybe.withDefault (Html.text "")
             ]
         , iconButton
             [ Attr.class "relative rounded-lg border border-rule bg-card md:hidden print:hidden"
@@ -1163,6 +1198,27 @@ importErrorAlert importError =
 
         Nothing ->
             Html.text ""
+
+
+unopenedSessionAlert : UnopenedSession -> Html Msg
+unopenedSessionAlert unopened =
+    Html.div [ Attr.class "mt-2 max-w-prose font-sans text-[15px]", Attr.attribute "role" "alert" ]
+        [ Html.p [ Attr.class "text-unknown" ]
+            [ Html.text
+                (case unopened.problem of
+                    Session.SavedByNewerVersion ->
+                        "The tree from your last visit was kept by a newer version of Ancestry. Reload the page to get it, or download the tree to keep it."
+
+                    Session.Damaged ->
+                        "The tree from your last visit could not be opened. Download it to keep it."
+                )
+            ]
+        , Html.p [ Attr.class "mt-1 text-ink-soft" ] [ Html.text "The next tree you open or start replaces it." ]
+        , Html.div [ Attr.class "mt-2 flex gap-2" ]
+            [ fileButton [ Events.onClick DownloadUnopenedSession ] "Download"
+            , fileButton [ Events.onClick DismissUnopenedSession ] "Dismiss"
+            ]
+        ]
 
 
 {-| The first file dropped on the page; a drop with no file is ignored.
