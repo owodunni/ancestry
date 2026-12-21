@@ -1,9 +1,9 @@
-module PersonDetail exposing (Detail(..), label, set, setLiving, shown)
+module PersonDetail exposing (Detail(..), label, parseYear, set, setLiving, shown)
 
 {-| The details of a person that can be edited one at a time, as text.
 -}
 
-import Tree exposing (Death(..), Person)
+import Tree exposing (Death(..), DeathFacts, Person)
 
 
 type Detail
@@ -57,19 +57,17 @@ label detail =
             "Sources"
 
 
-{-| The detail as it is shown in its field: empty when unknown.
--}
 shown : Detail -> Person -> String
 shown detail p =
     let
-        died : { year : Maybe Int, place : Maybe String }
+        died : DeathFacts
         died =
             case p.death of
                 Died facts ->
                     facts
 
                 Living ->
-                    { year = Nothing, place = Nothing }
+                    Tree.unknownDeath
     in
     case detail of
         Given ->
@@ -106,9 +104,7 @@ shown detail p =
             String.fromInt p.sources
 
 
-{-| Sets the detail from what was typed in its field. Surrounding spaces are
-dropped, an empty field means unknown, and a number that does not read as
-one leaves the detail as it was.
+{-| A number that does not read as one leaves the detail as it was.
 -}
 set : Detail -> String -> Person -> Person
 set detail typed p =
@@ -125,15 +121,7 @@ set detail typed p =
             else
                 Just trimmed
 
-        number : Maybe Int -> Maybe Int
-        number old =
-            if String.isEmpty trimmed then
-                Nothing
-
-            else
-                String.toInt trimmed |> Maybe.map Just |> Maybe.withDefault old
-
-        updateDeath : ({ year : Maybe Int, place : Maybe String } -> { year : Maybe Int, place : Maybe String }) -> Death
+        updateDeath : (DeathFacts -> DeathFacts) -> Death
         updateDeath change =
             case p.death of
                 Died facts ->
@@ -144,7 +132,7 @@ set detail typed p =
                         Living
 
                     else
-                        Died (change { year = Nothing, place = Nothing })
+                        Died (change Tree.unknownDeath)
     in
     case detail of
         Given ->
@@ -157,13 +145,13 @@ set detail typed p =
             { p | birthSurname = trimmed }
 
         Born ->
-            { p | born = number p.born }
+            { p | born = parseYear typed p.born }
 
         BirthPlace ->
             { p | birthPlace = known }
 
         DeathYear ->
-            { p | death = updateDeath (\facts -> { facts | year = number facts.year }) }
+            { p | death = updateDeath (\facts -> { facts | year = parseYear typed facts.year }) }
 
         DeathPlace ->
             { p | death = updateDeath (\facts -> { facts | place = known }) }
@@ -189,7 +177,7 @@ setLiving living p =
     else
         case p.death of
             Living ->
-                { p | death = Died { year = Nothing, place = Nothing } }
+                { p | death = Died Tree.unknownDeath }
 
             Died _ ->
                 p
@@ -203,3 +191,12 @@ year =
 text : Maybe String -> String
 text =
     Maybe.withDefault ""
+
+
+parseYear : String -> Maybe Int -> Maybe Int
+parseYear typed old =
+    if String.isEmpty (String.trim typed) then
+        Nothing
+
+    else
+        String.toInt (String.trim typed) |> Maybe.map Just |> Maybe.withDefault old

@@ -1,5 +1,6 @@
 module Tree exposing
     ( Death(..)
+    , DeathFacts
     , Family
     , FamilyId
     , Lineage(..)
@@ -11,9 +12,11 @@ module Tree exposing
     , directLine
     , familiesOf
     , focus
+    , joinsSomeone
     , person
     , surnames
     , tangles
+    , unknownDeath
     , wellFormed
     )
 
@@ -53,7 +56,18 @@ type alias Person =
 
 type Death
     = Living
-    | Died { year : Maybe Int, place : Maybe String }
+    | Died DeathFacts
+
+
+type alias DeathFacts =
+    { year : Maybe Int
+    , place : Maybe String
+    }
+
+
+unknownDeath : DeathFacts
+unknownDeath =
+    { year = Nothing, place = Nothing }
 
 
 type alias FamilyId =
@@ -87,12 +101,17 @@ familiesOf id tree =
     List.filter (\family -> List.member id family.partners) tree.families
 
 
-{-| The family this person was born into, if their parents are known.
--}
 birthFamily : PersonId -> Tree -> Maybe Family
 birthFamily id tree =
     List.filter (\family -> List.member id family.children) tree.families
         |> List.head
+
+
+{-| A family needs a partner, and someone to join them to.
+-}
+joinsSomeone : Family -> Bool
+joinsSomeone family =
+    not (List.isEmpty family.partners) && List.length family.partners + List.length family.children >= 2
 
 
 {-| Every surname in the tree, birth names included, in alphabetical order.
@@ -219,16 +238,14 @@ wellFormed tree =
     List.all (\id -> Dict.member id tree.people) members
         && (Set.size (Set.fromList children) == List.length children)
         && List.all distinctPartners tree.families
-        && (tangles tree == { families = Set.empty, inLoops = Set.empty })
+        && (tangles tree == { marriedInOwnLine = Set.empty, inLoops = Set.empty })
 
 
-{-| What keeps a tree from being as a real family is: families whose
-partners are in each other's direct line, and people who are their own
-ancestor or descend from someone who is. Families of the latter are not
-judged, since their line has no end.
+{-| `inLoops`: people who are their own ancestor or descend from someone who
+is. Their families are not judged, since their line has no end.
 -}
 type alias Tangles =
-    { families : Set FamilyId
+    { marriedInOwnLine : Set FamilyId
     , inLoops : Set PersonId
     }
 
@@ -236,7 +253,7 @@ type alias Tangles =
 tangles : Tree -> Tangles
 tangles tree =
     let
-        ( ancestors, inLoops ) =
+        { ancestors, inLoops } =
             ancestry tree
 
         isAncestorOf : PersonId -> PersonId -> Bool
@@ -251,7 +268,7 @@ tangles tree =
                 )
                 family.partners
     in
-    { families =
+    { marriedInOwnLine =
         tree.families
             |> List.filter tangled
             |> List.map .id
@@ -260,11 +277,10 @@ tangles tree =
     }
 
 
-{-| Everyone's ancestors, worked out a generation at a time from those whose
-parents are already done, and the people never done: those who are their
-own ancestor, and their descendants.
+{-| Worked out a generation at a time from those whose parents are already
+done; those never done are in loops.
 -}
-ancestry : Tree -> ( Dict PersonId (Set PersonId), Set PersonId )
+ancestry : Tree -> { ancestors : Dict PersonId (Set PersonId), inLoops : Set PersonId }
 ancestry tree =
     let
         parents : Dict PersonId (List PersonId)
@@ -276,14 +292,14 @@ ancestry tree =
                 (Dict.map (\_ _ -> []) tree.people)
                 tree.families
 
-        go : Dict PersonId (List PersonId) -> Dict PersonId (Set PersonId) -> ( Dict PersonId (Set PersonId), Set PersonId )
+        go : Dict PersonId (List PersonId) -> Dict PersonId (Set PersonId) -> { ancestors : Dict PersonId (Set PersonId), inLoops : Set PersonId }
         go waiting done =
             let
                 ( ready, stillWaiting ) =
                     Dict.partition (\_ ofChild -> List.all (\parent -> Dict.member parent done) ofChild) waiting
             in
             if Dict.isEmpty ready then
-                ( done, Set.fromList (Dict.keys waiting) )
+                { ancestors = done, inLoops = Set.fromList (Dict.keys waiting) }
 
             else
                 go stillWaiting

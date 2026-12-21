@@ -43,13 +43,6 @@ suite =
                 [ Main.init, opened ]
                     |> List.map (Main.view >> Query.fromHtml >> button "Import…" >> Event.simulate Event.click >> Event.toResult)
                     |> Expect.equal [ Ok Import, Ok Import ]
-        , Test.test "the header imports a file" <|
-            \() ->
-                Main.view opened
-                    |> Query.fromHtml
-                    |> button "Import…"
-                    |> Event.simulate Event.click
-                    |> Event.expect Import
         , Test.test "a new tree starts with one person, open for editing, and unsaved" <|
             \() ->
                 let
@@ -530,7 +523,7 @@ editing =
                     |> Query.find [ Selector.id "detail-given-names" ]
                     |> Expect.all
                         [ Query.has [ Selector.attribute (Attr.value "Rose") ]
-                        , Event.simulate (Event.custom "change" (Encode.object [ ( "target", Encode.object [ ( "value", Encode.string "Rosie" ) ] ) ]))
+                        , Event.simulate (changeTo "Rosie")
                             >> Event.expect (SetDetail "rose" Given "Rosie")
                         ]
         , Test.test "what is typed in a field survives a redraw until the field is left" <|
@@ -584,7 +577,7 @@ editing =
                 Main.view (step (Edit True) (step (Select "albert") opened))
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "input", Selector.attribute (Attr.value "1922") ]
-                    |> Event.simulate (Event.custom "change" (Encode.object [ ( "target", Encode.object [ ( "value", Encode.string "1923" ) ] ) ]))
+                    |> Event.simulate (changeTo "1923")
                     |> Event.expect (SetMarried "albert-ingrid" "1923")
         , Test.test "the panel adds relatives" <|
             \() ->
@@ -760,3 +753,8 @@ button label =
 card : String -> Query.Single msg -> Query.Single msg
 card given =
     Query.find [ Selector.class "card", Selector.containing [ Selector.text (given ++ " ") ] ]
+
+
+changeTo : String -> ( String, Encode.Value )
+changeTo value =
+    Event.custom "change" (Encode.object [ ( "target", Encode.object [ ( "value", Encode.string value ) ] ) ])

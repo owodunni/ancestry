@@ -1,7 +1,7 @@
 module DocumentTest exposing (suite)
 
 import Dict exposing (Dict)
-import Document exposing (Document, LinkProblem(..), NewIds, Relative(..))
+import Document exposing (Document, LinkProblem(..), RandomIds, Relative(..))
 import Expect
 import Fuzz exposing (Fuzzer)
 import Fuzzers
@@ -176,26 +176,25 @@ addingAndRemoving =
     Test.describe "adding and removing"
         [ Test.fuzz someoneAndNewRelative "a new relative is related as asked, and the tree stays well formed" <|
             \( ( tree, id ), asked ) ->
-                case Document.addRelative newIds 7 asked id (Document.fromTree tree) |> Maybe.map Document.toTree of
-                    Just added ->
+                case Document.addRelative fixedIds 7 asked id (Document.fromTree tree) |> Result.map Document.toTree of
+                    Ok added ->
                         Expect.all
-                            [ \_ -> Tree.person newIds.person added |> Maybe.map .given |> Expect.equal (Just "")
-                            , \_ -> Document.isRelated asked id newIds.person added |> Expect.equal True
+                            [ \_ -> Tree.person fixedIds.person added |> Maybe.map .given |> Expect.equal (Just "")
+                            , \_ -> Document.isRelated asked id fixedIds.person added |> Expect.equal True
                             , \_ -> Tree.wellFormed added |> Expect.equal True
-                            , \_ -> Dict.remove newIds.person added.people |> Expect.equal tree.people
+                            , \_ -> Dict.remove fixedIds.person added.people |> Expect.equal tree.people
                             ]
                             ()
 
-                    Nothing ->
-                        Tree.birthFamily id tree
-                            |> Maybe.map (.partners >> List.length)
+                    Err problem ->
+                        ( problem, Tree.birthFamily id tree |> Maybe.map (.partners >> List.length) )
                             |> Expect.equal
                                 (case asked of
                                     Parent ->
-                                        Just 2
+                                        ( HasTwoParents, Just 2 )
 
                                     _ ->
-                                        Nothing
+                                        ( NoParentsKnown, Nothing )
                                 )
         , Test.fuzz Fuzzers.tree "someone added on their own joins no family, and changes nothing else" <|
             \tree ->
@@ -210,28 +209,28 @@ addingAndRemoving =
                         ]
         , Test.test "an empty tree has nobody in it" <|
             \() ->
-                Document.emptyTree "Our family"
+                Document.empty "Our family"
                     |> Document.toTree
                     |> Expect.equal { name = "Our family", people = Dict.empty, families = [] }
         , Test.test "a third parent cannot be added, nor a sibling to someone without parents" <|
             \() ->
-                [ Document.addRelative newIds 7 Parent "albert" Sample.document
-                , Document.addRelative newIds 7 Sibling "thomas" Sample.document
-                , Document.addRelative newIds 7 (Child (Just "thomas-ellen")) "albert" Sample.document
+                [ Document.addRelative fixedIds 7 Parent "albert" Sample.document
+                , Document.addRelative fixedIds 7 Sibling "thomas" Sample.document
+                , Document.addRelative fixedIds 7 (Child (Just "thomas-ellen")) "albert" Sample.document
                 ]
-                    |> Expect.equal [ Nothing, Nothing, Nothing ]
+                    |> Expect.equal [ Err HasTwoParents, Err NoParentsKnown, Err NotTheirFamily ]
         , Test.test "a child goes after the family's other children" <|
             \() ->
-                Document.addRelative newIds 7 (Child (Just "thomas-ellen")) "thomas" Sample.document
-                    |> Maybe.map (Document.toTree >> .families >> List.filter (\family -> family.id == "thomas-ellen") >> List.map .children)
-                    |> Expect.equal (Just [ [ "william", "albert", "rose", newIds.person ] ])
+                Document.addRelative fixedIds 7 (Child (Just "thomas-ellen")) "thomas" Sample.document
+                    |> Result.map (Document.toTree >> .families >> List.filter (\family -> family.id == "thomas-ellen") >> List.map .children)
+                    |> Expect.equal (Ok [ [ "william", "albert", "rose", fixedIds.person ] ])
         , Test.test "a spouse for someone raising children alone joins that family" <|
             \() ->
                 Sample.document
-                    |> Document.addRelative newIds 7 (Child Nothing) "rose"
-                    |> Maybe.andThen (Document.addRelative { person = "rose-spouse", family = "unused" } 8 Spouse "rose")
-                    |> Maybe.map (Document.toTree >> Tree.familiesOf "rose" >> List.map (\family -> ( family.partners, family.children )))
-                    |> Expect.equal (Just [ ( [ "rose", "rose-spouse" ], [ newIds.person ] ) ])
+                    |> Document.addRelative fixedIds 7 (Child Nothing) "rose"
+                    |> Result.andThen (Document.addRelative { person = "rose-spouse", family = "unused" } 8 Spouse "rose")
+                    |> Result.map (Document.toTree >> Tree.familiesOf "rose" >> List.map (\family -> ( family.partners, family.children )))
+                    |> Expect.equal (Ok [ ( [ "rose", "rose-spouse" ], [ fixedIds.person ] ) ])
         , Test.fuzz Fuzzers.treeWithSomeone "deleting someone leaves no trace of them, and every family still joins someone to a partner" <|
             \( tree, id ) ->
                 Document.fromTree tree
@@ -257,8 +256,8 @@ addingAndRemoving =
                         ]
         , Test.fuzz (Fuzz.triple Fuzzers.tree (Fuzz.intRange 0 20) (Fuzz.intRange 0 4)) "unlinking unties only that link, and keeps everyone in the tree" <|
             \( tree, familyIndex, memberIndex ) ->
-                case List.drop (modBy (max 1 (List.length tree.families)) familyIndex) tree.families of
-                    family :: _ ->
+                case Fuzzers.nthWrappingAround familyIndex tree.families of
+                    Just family ->
                         let
                             members : List PersonId
                             members =
@@ -266,7 +265,7 @@ addingAndRemoving =
 
                             member : PersonId
                             member =
-                                List.drop (modBy (max 1 (List.length members)) memberIndex) members |> List.head |> Maybe.withDefault ""
+                                Fuzzers.nthWrappingAround memberIndex members |> Maybe.withDefault ""
 
                             withoutMember : List PersonId -> List PersonId
                             withoutMember =
@@ -291,7 +290,7 @@ addingAndRemoving =
                                 , .families >> List.filter (\f -> f.id /= family.id) >> Expect.equal (List.filter (\f -> f.id /= family.id) (sortedFamilies tree).families)
                                 ]
 
-                    [] ->
+                    Nothing ->
                         Expect.pass
         , Test.test "deleting the only parent of an only child dissolves their family" <|
             \() ->
@@ -319,37 +318,34 @@ addingAndRemoving =
         , Test.test "unlinking a spouse from a childless marriage ends it" <|
             \() ->
                 Sample.document
-                    |> Document.addRelative newIds 7 Spouse "rose"
-                    |> Maybe.map (Document.unlink 8 newIds.family newIds.person >> Document.toTree >> Tree.familiesOf "rose")
-                    |> Expect.equal (Just [])
+                    |> Document.addRelative fixedIds 7 Spouse "rose"
+                    |> Result.map (Document.unlink 8 fixedIds.family fixedIds.person >> Document.toTree >> Tree.familiesOf "rose")
+                    |> Expect.equal (Ok [])
         , Test.test "new ids differ each time" <|
             \() ->
                 let
                     ( first, seed ) =
-                        Random.step Document.newIds (Random.initialSeed 1)
+                        Random.step Document.randomIds (Random.initialSeed 1)
 
                     ( second, _ ) =
-                        Random.step Document.newIds seed
+                        Random.step Document.randomIds seed
                 in
                 Set.size (Set.fromList [ first.person, first.family, second.person, second.family ])
                     |> Expect.equal 4
         ]
 
 
-newIds : NewIds
-newIds =
+fixedIds : RandomIds
+fixedIds =
     { person = "new-person", family = "new-family" }
 
 
-{-| Someone in a tree, and a relative to add: a child often in a family
-they already have.
--}
 someoneAndNewRelative : Fuzzer ( ( Tree, PersonId ), Relative )
 someoneAndNewRelative =
     Fuzzers.treeWithSomeone
         |> Fuzz.andThen
             (\( tree, id ) ->
-                Fuzz.oneOfValues (Parent :: Spouse :: Sibling :: Child Nothing :: List.map (.id >> Just >> Child) (Tree.familiesOf id tree))
+                Fuzz.oneOfValues (Fuzzers.waysToRelate (Tree.familiesOf id tree))
                     |> Fuzz.map (Tuple.pair ( tree, id ))
             )
 
@@ -439,7 +435,7 @@ linking =
         , Test.test "marrying someone who raises children alone, one of them your spouse, starts a family of its own" <|
             \() ->
                 let
-                    -- Found by the marriage property: p2 must not become p4's parent.
+                    -- Found by the marriage property.
                     raisingAlone : Tree
                     raisingAlone =
                         { name = ""
@@ -495,7 +491,7 @@ linking =
                     looped =
                         Document.fromTree { sampleTree | families = { id = "loop", partners = [ "lily" ], married = Nothing, children = [ "thomas" ] } :: sampleTree.families }
                 in
-                [ Document.addRelative newIds 7 Spouse "johan" looped |> Maybe.map (always ())
+                [ Document.addRelative fixedIds 7 Spouse "johan" looped |> Result.toMaybe |> Maybe.map (always ())
                 , Document.link 7 "linked" Parent "johan" "lily" looped |> Result.toMaybe |> Maybe.map (always ())
                 ]
                     |> Expect.equal [ Just (), Nothing ]
@@ -536,22 +532,17 @@ type alias TwoAndHow =
     }
 
 
-{-| Two people and a way to relate them, a child often in a family the
-first person already has.
--}
 twoAndHow : Fuzzer TwoAndHow
 twoAndHow =
     Fuzzers.treeWithTwo
         |> Fuzz.andThen
             (\( tree, id, other ) ->
                 Fuzz.oneOfValues
-                    (Parent :: Spouse :: Sibling :: Child Nothing :: List.map (.id >> Just >> Child) (Tree.familiesOf id tree))
+                    (Fuzzers.waysToRelate (Tree.familiesOf id tree))
                     |> Fuzz.map (TwoAndHow tree id other)
             )
 
 
-{-| The document after each edit in turn, starting with the tree as imported.
--}
 editedSteps : Tree -> List Fuzzers.FamilyEdit -> List Document
 editedSteps tree edits =
     List.indexedMap Tuple.pair edits
