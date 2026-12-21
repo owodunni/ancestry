@@ -86,8 +86,7 @@ type alias OpenFile =
     }
 
 
-{-| A session stored on an earlier visit that did not open. It stays stored,
-to download, until the next tree opened replaces it.
+{-| Stays stored, to download, until the next tree opened replaces it.
 -}
 type alias UnopenedSession =
     { text : String
@@ -156,11 +155,9 @@ init =
     }
 
 
-{-| `session` is what `storeSession` last stored, to carry on from.
--}
 type alias Flags =
     { randomSeed : Int
-    , session : Maybe String
+    , storedSession : Maybe String
     }
 
 
@@ -171,22 +168,33 @@ start flags =
         seeded =
             { init | seed = Random.initialSeed flags.randomSeed }
     in
-    case Maybe.map (\text -> ( text, Session.decode text )) flags.session of
-        Just ( _, Ok session ) ->
-            let
-                file : OpenFile
-                file =
-                    openFile session.name session.document
-            in
-            ( { seeded | file = Just { file | savedTree = session.savedTree, unsaved = file.tree /= session.savedTree } }
-            , Cmd.batch [ zoomToFit, warnBeforeLeaving (file.tree /= session.savedTree) ]
-            )
-
-        Just ( text, Err problem ) ->
-            ( { seeded | unopenedSession = Just { text = text, problem = problem } }, Cmd.none )
-
+    case flags.storedSession of
         Nothing ->
             ( seeded, Cmd.none )
+
+        Just text ->
+            case Session.decode text of
+                Ok session ->
+                    let
+                        file : OpenFile
+                        file =
+                            openFile session.name session.document
+
+                        unsaved : Bool
+                        unsaved =
+                            file.tree /= session.savedTree
+                    in
+                    ( { seeded | file = Just { file | savedTree = session.savedTree, unsaved = unsaved } }
+                    , Cmd.batch [ zoomToFit, warnBeforeLeaving unsaved ]
+                    )
+
+                Err problem ->
+                    ( { seeded | unopenedSession = Just { text = text, problem = problem } }, Cmd.none )
+
+
+downloadJson : String -> String -> Cmd msg
+downloadJson name =
+    File.Download.string name "application/json"
 
 
 sessionOf : Model -> Maybe Session
@@ -327,14 +335,14 @@ updateModel msg model =
         Export ->
             ( mapFile (\file -> { file | savedTree = file.tree, unsaved = False }) { model | menuOpen = False }
             , model.file
-                |> Maybe.map (\file -> File.Download.string (jsonName file.name) "application/json" (Json.encode file.document))
+                |> Maybe.map (\file -> downloadJson (jsonName file.name) (Json.encode file.document))
                 |> Maybe.withDefault Cmd.none
             )
 
         DownloadUnopenedSession ->
             ( model
             , model.unopenedSession
-                |> Maybe.map (\unopened -> File.Download.string "unopened-tree.json" "application/json" unopened.text)
+                |> Maybe.map (.text >> downloadJson "unopened-tree.json")
                 |> Maybe.withDefault Cmd.none
             )
 
@@ -1147,7 +1155,7 @@ viewHeader model =
                 |> Maybe.map (\file -> Html.p [ Attr.class "truncate text-xs text-ink-soft italic md:mt-1 md:text-lg" ] [ Html.text (generationsSurnamesAndSpan file) ])
                 |> Maybe.withDefault (Html.text "")
             , importErrorAlert model.importError
-            , Maybe.map unopenedSessionAlert model.unopenedSession |> Maybe.withDefault (Html.text "")
+            , unopenedSessionAlert model.unopenedSession
             ]
         , iconButton
             [ Attr.class "relative rounded-lg border border-rule bg-card md:hidden print:hidden"
@@ -1200,8 +1208,18 @@ importErrorAlert importError =
             Html.text ""
 
 
-unopenedSessionAlert : UnopenedSession -> Html Msg
-unopenedSessionAlert unopened =
+unopenedSessionAlert : Maybe UnopenedSession -> Html Msg
+unopenedSessionAlert unopenedSession =
+    case unopenedSession of
+        Just unopened ->
+            unopenedSessionNotice unopened
+
+        Nothing ->
+            Html.text ""
+
+
+unopenedSessionNotice : UnopenedSession -> Html Msg
+unopenedSessionNotice unopened =
     Html.div [ Attr.class "mt-2 max-w-prose font-sans text-[15px]", Attr.attribute "role" "alert" ]
         [ Html.p [ Attr.class "text-unknown" ]
             [ Html.text

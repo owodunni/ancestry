@@ -98,14 +98,7 @@ decoderFor storedVersion =
 
 version1 : Decoder Session
 version1 =
-    Decode.map2 Tuple.pair
+    Decode.map3 (\name document saved -> Session name document (Maybe.withDefault (Document.toTree document) saved))
         (Decode.field "name" Decode.string)
         (Decode.field "document" Json.documentDecoder)
-        |> Decode.andThen
-            (\( name, document ) ->
-                Decode.oneOf
-                    [ Decode.field "saved" (Decode.map Document.toTree Json.documentDecoder)
-                    , Decode.succeed (Document.toTree document)
-                    ]
-                    |> Decode.map (Session name document)
-            )
+        (Decode.maybe (Decode.field "saved" (Decode.map Document.toTree Json.documentDecoder)))

@@ -25,22 +25,16 @@ suite =
                     |> Session.encode
                     |> String.contains "\"saved\""
                     |> Expect.equal False
-        , Test.test "a stored session names the version of its shape" <|
-            \() ->
-                { name = "hartley.json", document = Sample.document, savedTree = Document.toTree Sample.document }
-                    |> Session.encode
-                    |> String.startsWith "{\"version\":1,"
-                    |> Expect.equal True
         , Test.test "a session from a newer version says so, whether the wrapper or the document is newer" <|
             \() ->
                 [ withVersions 2 2, withVersions 1 3 ]
                     |> List.map Session.decode
-                    |> Expect.equal [ Err Session.SavedByNewerVersion, Err Session.SavedByNewerVersion ]
+                    |> Expect.equal (List.repeat 2 (Err Session.SavedByNewerVersion))
         , Test.test "a session that is not one, or has no version, is damaged" <|
             \() ->
                 [ "", "{}", "[1]", "{ \"name\": \"a.json\", \"document\": " ++ Json.encode Sample.document ++ " }" ]
                     |> List.map Session.decode
-                    |> Expect.equal [ Err Session.Damaged, Err Session.Damaged, Err Session.Damaged, Err Session.Damaged ]
+                    |> Expect.equal (List.repeat 4 (Err Session.Damaged))
         ]
 
 

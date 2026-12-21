@@ -14,9 +14,9 @@ const sessionKey = "ancestry-session";
 // never overwrite each other's. It is gone once the tab is closed.
 // Storage can be turned off or full; the page still works without it, only
 // forgetting the tree on reload.
-function storedSession(): string | null {
+function unlessStorageFails<T>(use: () => T): T | null {
   try {
-    return sessionStorage.getItem(sessionKey);
+    return use();
   } catch {
     return null;
   }
@@ -26,16 +26,14 @@ const app = Elm.Main.init({
   node: document.getElementById("app"),
   flags: {
     randomSeed: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
-    session: storedSession(),
+    storedSession: unlessStorageFails(() => sessionStorage.getItem(sessionKey)),
   },
 });
 
 app.ports.storeSession.subscribe((session) => {
-  try {
+  unlessStorageFails(() => {
     sessionStorage.setItem(sessionKey, session);
-  } catch {
-    // Full or turned off: see storedSession.
-  }
+  });
 });
 
 let unsavedChanges = false;

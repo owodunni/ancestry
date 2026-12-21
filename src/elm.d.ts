@@ -6,7 +6,7 @@ declare module "*.elm" {
         readonly node: HTMLElement | null;
         readonly flags: {
           readonly randomSeed: number;
-          readonly session: string | null;
+          readonly storedSession: string | null;
         };
       }) => {
         readonly ports: {

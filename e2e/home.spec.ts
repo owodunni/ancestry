@@ -507,9 +507,6 @@ test("each tab keeps its own tree across reloads", async ({
 
   const other = await context.newPage();
   await other.goto("./");
-  await expect(
-    other.getByRole("button", { name: "John Doe: start a new tree" }),
-  ).toBeVisible();
   await other
     .getByRole("button", { name: "John Doe: start a new tree" })
     .click();
@@ -536,6 +533,7 @@ test("a stored tree that cannot be opened is kept to download until a new tree r
     sessionStorage.setItem("ancestry-session", text);
   }, damaged);
   await page.reload();
+  // Opening it must not overwrite it, so it is still there to offer.
   await page.reload();
 
   const alert = page.getByRole("alert");
