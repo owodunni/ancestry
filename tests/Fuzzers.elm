@@ -1,4 +1,4 @@
-module Fuzzers exposing (Edit, FamilyEdit, applyEdits, applyFamilyEdit, editedDocument, edits, familyEdits, tree, treeWithOneMarriageEach, treeWithSomeone, treeWithTwo)
+module Fuzzers exposing (Edit, FamilyEdit, applyEdits, applyFamilyEdit, editedDocument, edits, familyEdits, nthWrappingAround, tree, treeWithOneMarriageEach, treeWithSomeone, treeWithTwo, waysToRelate)
 
 {-| Random family trees and documents for property tests.
 
@@ -242,6 +242,16 @@ revise tieBreaker deleted change element =
     { version = element.version + 1, tieBreaker = tieBreaker, deleted = deleted, value = change element.value }
 
 
+nthWrappingAround : Int -> List a -> Maybe a
+nthWrappingAround n items =
+    List.drop (modBy (max 1 (List.length items)) n) items |> List.head
+
+
+waysToRelate : List Family -> List Relative
+waysToRelate families =
+    Parent :: Spouse :: Sibling :: Child Nothing :: List.map (.id >> Just >> Child) families
+
+
 updateNthKeyWrappingAround : Int -> (v -> v) -> Dict comparable v -> Dict comparable v
 updateNthKeyWrappingAround n change elements =
     case List.drop (modBy (max 1 (Dict.size elements)) n) (Dict.keys elements) of
@@ -285,8 +295,7 @@ familyEdits =
         )
 
 
-{-| One edit, with the step number as its tie-breaker and for new ids. An
-edit the tree has no room for changes nothing.
+{-| An edit the tree has no room for changes nothing.
 -}
 applyFamilyEdit : Int -> FamilyEdit -> Document -> Document
 applyFamilyEdit step edit document =
@@ -295,21 +304,17 @@ applyFamilyEdit step edit document =
         current =
             Document.toTree document
 
-        nth : Int -> List a -> Maybe a
-        nth n items =
-            List.drop (modBy (max 1 (List.length items)) n) items |> List.head
-
         personAt : Int -> Maybe PersonId
         personAt n =
-            nth n (Dict.keys current.people)
+            nthWrappingAround n (Dict.keys current.people)
 
         relativeAt : Int -> Relative
         relativeAt n =
-            nth n ([ Parent, Spouse, Sibling, Child Nothing ] ++ List.map (.id >> Just >> Child) current.families)
+            nthWrappingAround n (waysToRelate current.families)
                 |> Maybe.withDefault Spouse
 
-        newIds : Document.NewIds
-        newIds =
+        ids : Document.RandomIds
+        ids =
             { person = "new-p" ++ String.fromInt step, family = "new-f" ++ String.fromInt step }
 
         orUnchanged : Maybe Document -> Document
@@ -319,17 +324,17 @@ applyFamilyEdit step edit document =
     case edit of
         AddRelative kind who ->
             personAt who
-                |> Maybe.andThen (\id -> Document.addRelative newIds step (relativeAt kind) id document)
+                |> Maybe.andThen (\id -> Document.addRelative ids step (relativeAt kind) id document |> Result.toMaybe)
                 |> orUnchanged
 
         Link kind who whom ->
-            Maybe.map2 (\id other -> Document.link step newIds.family (relativeAt kind) id other document |> Result.toMaybe) (personAt who) (personAt whom)
+            Maybe.map2 (\id other -> Document.link step ids.family (relativeAt kind) id other document |> Result.toMaybe) (personAt who) (personAt whom)
                 |> Maybe.andThen identity
                 |> orUnchanged
 
         Unlink family member ->
-            nth family current.families
-                |> Maybe.andThen (\f -> nth member (f.partners ++ f.children) |> Maybe.map (\id -> Document.unlink step f.id id document))
+            nthWrappingAround family current.families
+                |> Maybe.andThen (\f -> nthWrappingAround member (f.partners ++ f.children) |> Maybe.map (\id -> Document.unlink step f.id id document))
                 |> orUnchanged
 
         Delete who ->

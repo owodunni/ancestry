@@ -1,7 +1,7 @@
 module HistoryTest exposing (suite)
 
 import Dict
-import Document exposing (Document, Relative(..))
+import Document exposing (Document)
 import Expect
 import Fuzz
 import Fuzzers
@@ -91,7 +91,7 @@ suite =
                     |> stepWith (History.undo 5)
                     |> Maybe.map (Tuple.first >> Document.toTree >> .families >> List.filter (\family -> family.id == "grace-david") >> List.map .children)
                     |> Expect.equal (Just [ [ "lily" ] ])
-        , Test.fuzz (Fuzz.pair Fuzzers.treeWithSomeone (Fuzz.oneOfValues [ Parent, Spouse, Sibling, Child Nothing ])) "undoing an added relative or a deletion gives back the tree as it was" <|
+        , Test.fuzz (Fuzz.pair Fuzzers.treeWithSomeone (Fuzz.oneOfValues (Fuzzers.waysToRelate []))) "undoing an added relative or a deletion gives back the tree as it was" <|
             \( ( tree, id ), relative ) ->
                 let
                     original : Document
@@ -100,7 +100,7 @@ suite =
 
                     changes : List (Document -> Document)
                     changes =
-                        [ \document -> Document.addRelative { person = "new", family = "new" } 7 relative id document |> Maybe.withDefault document
+                        [ \document -> Document.addRelative { person = "new", family = "new" } 7 relative id document |> Result.withDefault document
                         , Document.deletePerson 7 id
                         ]
                 in
@@ -108,7 +108,7 @@ suite =
                     |> List.filterMap (\change -> recordChange change ( original, History.empty ) |> stepWith (History.undo 8) |> Maybe.map (Tuple.first >> Document.toTree))
                     |> List.all ((==) (Document.toTree original))
                     |> Expect.equal True
-        , Test.fuzz (Fuzz.pair Fuzzers.treeWithTwo (Fuzz.oneOfValues [ Parent, Spouse, Sibling, Child Nothing ])) "undoing a link unties them again" <|
+        , Test.fuzz (Fuzz.pair Fuzzers.treeWithTwo (Fuzz.oneOfValues (Fuzzers.waysToRelate []))) "undoing a link unties them again" <|
             \( ( tree, id, other ), relative ) ->
                 let
                     original : Document
@@ -132,17 +132,7 @@ suite =
                         Document.fromTree tree
 
                     ( edited, history ) =
-                        List.indexedMap Tuple.pair edits
-                            |> List.foldl (\( step, edit ) -> recordChange (Fuzzers.applyFamilyEdit (step + 10) edit)) ( original, History.empty )
-
-                    repeatedly : (Int -> Document -> History -> Maybe ( Document, History )) -> Int -> ( Document, History ) -> ( Document, History )
-                    repeatedly move tieBreaker ( document, steps ) =
-                        case move tieBreaker document steps of
-                            Just next ->
-                                repeatedly move (tieBreaker + 1) next
-
-                            Nothing ->
-                                ( document, steps )
+                        recordedEdits original edits
 
                     undone : ( Document, History )
                     undone =
@@ -159,23 +149,14 @@ suite =
                         Document.fromTree tree
 
                     ( ours, history ) =
-                        List.indexedMap Tuple.pair edits
-                            |> List.foldl (\( step, edit ) -> recordChange (Fuzzers.applyFamilyEdit (step + 10) edit)) ( original, History.empty )
+                        recordedEdits original edits
 
                     renamedByThem : Document
                     renamedByThem =
                         { original | name = { version = 2, tieBreaker = 99, deleted = False, value = "Their name" } }
-
-                    undoAll : Int -> ( Document, History ) -> Document
-                    undoAll tieBreaker ( document, steps ) =
-                        case History.undo tieBreaker document steps of
-                            Just next ->
-                                undoAll (tieBreaker + 1) next
-
-                            Nothing ->
-                                document
                 in
-                undoAll 1000 ( Document.reconcile ours renamedByThem, history )
+                repeatedly History.undo 1000 ( Document.reconcile ours renamedByThem, history )
+                    |> Tuple.first
                     |> .name
                     |> .value
                     |> Expect.equal "Their name"
@@ -242,3 +223,19 @@ stepWith move ( document, history ) =
 roseVersionAndFeatured : Document -> Maybe ( Int, Bool )
 roseVersionAndFeatured document =
     Dict.get "rose" document.people |> Maybe.map (\p -> ( p.version, p.value.featured ))
+
+
+recordedEdits : Document -> List Fuzzers.FamilyEdit -> ( Document, History )
+recordedEdits original edits =
+    List.indexedMap Tuple.pair edits
+        |> List.foldl (\( step, edit ) -> recordChange (Fuzzers.applyFamilyEdit (step + 10) edit)) ( original, History.empty )
+
+
+repeatedly : (Int -> Document -> History -> Maybe ( Document, History )) -> Int -> ( Document, History ) -> ( Document, History )
+repeatedly move tieBreaker ( document, steps ) =
+    case move tieBreaker document steps of
+        Just next ->
+            repeatedly move (tieBreaker + 1) next
+
+        Nothing ->
+            ( document, steps )
