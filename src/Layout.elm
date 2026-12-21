@@ -4,9 +4,11 @@ module Layout exposing
     , GenerationBand
     , Layout
     , Segment
+    , SiblingBar
     , Size
     , generations
     , layout
+    , stackSiblingBars
     )
 
 {-| Places everyone in rows by generation: partners side by side, children
@@ -19,7 +21,7 @@ browser and used for both screen and print.
 
 import Dict exposing (Dict)
 import Set exposing (Set)
-import Tree exposing (Family, Person, PersonId, Tree)
+import Tree exposing (Family, FamilyId, Person, PersonId, Tree)
 
 
 type alias Size =
@@ -214,6 +216,14 @@ separateFamiliesLargestFirst tree =
             )
 
 
+type alias PlacedRow =
+    { index : Int
+    , people : List PersonId
+    , top : Float
+    , height : Float
+    }
+
+
 layoutFamily : (Person -> Size) -> Tree -> Layout
 layoutFamily sizeOf tree =
     let
@@ -248,37 +258,41 @@ layoutFamily sizeOf tree =
                 |> List.concat
                 |> Dict.fromList
 
-        tracks : Dict ( List PersonId, Int ) Int
+        tracks : Dict ( FamilyId, Int ) Int
         tracks =
-            barTracks widthOf xs rowOf tree.families
+            tree.families
+                |> List.concatMap (siblingBars widthOf xs rowOf)
+                |> stackSiblingBars barClearance
 
         gapAbove : Int -> Float
-        gapAbove index =
+        gapAbove row =
             tracks
-                |> Dict.filter (\( _, row ) _ -> row == index)
+                |> Dict.filter (\( _, barRow ) _ -> barRow == row)
                 |> Dict.values
                 |> List.maximum
                 |> Maybe.withDefault 0
-                |> (\highest -> rowGap + toFloat highest * barSpacing)
+                |> raisedBy
+                |> (+) rowGap
 
-        trackOf : Family -> PersonId -> Int
-        trackOf family child =
+        barRaise : Family -> PersonId -> Float
+        barRaise family child =
             Dict.get child rowOf
-                |> Maybe.andThen (\row -> Dict.get ( family.partners, row ) tracks)
+                |> Maybe.andThen (\row -> Dict.get ( family.id, row ) tracks)
                 |> Maybe.withDefault 0
+                |> raisedBy
 
-        rowsWithTopAndHeight : List ( Int, ( List PersonId, Float, Float ) )
-        rowsWithTopAndHeight =
+        placedRows : List PlacedRow
+        placedRows =
             rows
                 |> List.indexedMap Tuple.pair
                 |> List.foldl
-                    (\( index, row ) ( top, acc ) ->
+                    (\( index, people ) ( top, placed ) ->
                         let
                             height : Float
                             height =
-                                row |> List.filterMap (\id -> Dict.get id sizes) |> List.map .height |> List.maximum |> Maybe.withDefault 0
+                                people |> List.filterMap (\id -> Dict.get id sizes) |> List.map .height |> List.maximum |> Maybe.withDefault 0
                         in
-                        ( top + height + gapAbove (index + 1), ( index, ( row, top, height ) ) :: acc )
+                        ( top + height + gapAbove (index + 1), { index = index, people = people, top = top, height = height } :: placed )
                     )
                     ( margin, [] )
                 |> Tuple.second
@@ -286,30 +300,30 @@ layoutFamily sizeOf tree =
 
         boxes : Dict PersonId Box
         boxes =
-            rowsWithTopAndHeight
+            placedRows
                 |> List.concatMap
-                    (\( _, ( row, top, _ ) ) ->
-                        List.filterMap (\id -> Maybe.map2 (\x size -> ( id, Box x top size.width size.height )) (Dict.get id xs) (Dict.get id sizes)) row
+                    (\row ->
+                        List.filterMap (\id -> Maybe.map2 (\x size -> ( id, Box x row.top size.width size.height )) (Dict.get id xs) (Dict.get id sizes)) row.people
                     )
                 |> Dict.fromList
 
         bands : List GenerationBand
         bands =
             List.map
-                (\( index, ( row, top, height ) ) ->
-                    { top = top - gapAbove index / 2
-                    , height = height + gapAbove index / 2 + gapAbove (index + 1) / 2
-                    , typicalBirthYear = row |> List.filterMap (\id -> Tree.person id tree |> Maybe.andThen .born) |> median
+                (\row ->
+                    { top = row.top - gapAbove row.index / 2
+                    , height = row.height + (gapAbove row.index + gapAbove (row.index + 1)) / 2
+                    , typicalBirthYear = row.people |> List.filterMap (\id -> Tree.person id tree |> Maybe.andThen .born) |> median
                     }
                 )
-                rowsWithTopAndHeight
+                placedRows
 
         all : List Box
         all =
             Dict.values boxes
     in
     { boxes = boxes
-    , connectors = List.concatMap (\family -> connectorsFor boxes (trackOf family) family) tree.families
+    , connectors = List.concatMap (\family -> connectorsFor boxes (barRaise family) family) tree.families
     , bands = bands
     , width = (all |> List.map (\b -> b.x + b.width) |> List.maximum |> Maybe.withDefault 0) + margin
     , height = (all |> List.map (\b -> b.y + b.height) |> List.maximum |> Maybe.withDefault 0) + margin
@@ -823,36 +837,48 @@ normalise xs =
 -- LINES
 
 
-{-| In each row, families whose sibling bars would overlap get their own
-track, counted up from the children; the rest share track 0.
+{-| The line joining a family's children in one row to the line down from
+their parents.
 -}
-barTracks : (PersonId -> Float) -> Dict PersonId Float -> Dict PersonId Int -> List Family -> Dict ( List PersonId, Int ) Int
-barTracks widthOf xs rowOf families =
+type alias SiblingBar =
+    { family : FamilyId
+    , row : Int
+    , left : Float
+    , right : Float
+    }
+
+
+siblingBars : (PersonId -> Float) -> Dict PersonId Float -> Dict PersonId Int -> Family -> List SiblingBar
+siblingBars widthOf xs rowOf family =
+    case descentLineStartX widthOf xs family of
+        Just stem ->
+            family.children
+                |> List.filterMap (\c -> Maybe.map2 (\row x -> ( row, x + widthOf c / 2 )) (Dict.get c rowOf) (Dict.get c xs))
+                |> List.foldl (\( row, centre ) -> Dict.update row (Maybe.withDefault ( stem, stem ) >> stretchTo centre >> Just)) Dict.empty
+                |> Dict.foldr (\row ( left, right ) bars -> SiblingBar family.id row left right :: bars) []
+
+        Nothing ->
+            []
+
+
+stretchTo : Float -> ( Float, Float ) -> ( Float, Float )
+stretchTo x ( left, right ) =
+    ( min left x, max right x )
+
+
+{-| The track of each family's bar in each row: the lowest where it keeps
+`clearance` from the bars already there. Track 0 sits just above the
+children, each next track one `barSpacing` higher.
+-}
+stackSiblingBars : Float -> List SiblingBar -> Dict ( FamilyId, Int ) Int
+stackSiblingBars clearance bars =
     let
-        barsOf : Family -> List ( ( Int, Float ), ( Float, List PersonId ) )
-        barsOf family =
-            case descentLineStartX widthOf xs family of
-                Just stem ->
-                    family.children
-                        |> List.filterMap (\c -> Maybe.map2 (\row x -> ( row, x + widthOf c / 2 )) (Dict.get c rowOf) (Dict.get c xs))
-                        |> List.foldl (\( row, centre ) -> Dict.update row (Maybe.withDefault [ stem ] >> (::) centre >> Just)) Dict.empty
-                        |> Dict.toList
-                        |> List.filterMap
-                            (\( row, ends ) ->
-                                Maybe.map2 (\left right -> ( ( row, left ), ( right, family.partners ) ))
-                                    (List.minimum ends)
-                                    (List.maximum ends)
-                            )
-
-                Nothing ->
-                    []
-
-        lowestFree : Dict ( Int, Int ) Float -> Int -> Float -> Int -> Int
-        lowestFree rightEnds row left track =
-            case Dict.get ( row, track ) rightEnds of
+        lowestClearTrack : Dict ( Int, Int ) Float -> SiblingBar -> Int -> Int
+        lowestClearTrack rightEnds bar track =
+            case Dict.get ( bar.row, track ) rightEnds of
                 Just right ->
-                    if right + barClearance > left then
-                        lowestFree rightEnds row left (track + 1)
+                    if right + clearance > bar.left then
+                        lowestClearTrack rightEnds bar (track + 1)
 
                     else
                         track
@@ -860,26 +886,30 @@ barTracks widthOf xs rowOf families =
                 Nothing ->
                     track
     in
-    families
-        |> List.concatMap barsOf
-        |> List.sortBy Tuple.first
+    bars
+        |> List.sortBy (\bar -> ( bar.row, bar.left ))
         |> List.foldl
-            (\( ( row, left ), ( right, partners ) ) ( assigned, rightEnds ) ->
+            (\bar ( tracks, rightEnds ) ->
                 let
                     track : Int
                     track =
-                        lowestFree rightEnds row left 0
+                        lowestClearTrack rightEnds bar 0
                 in
-                ( Dict.insert ( partners, row ) track assigned
-                , Dict.insert ( row, track ) right rightEnds
+                ( Dict.insert ( bar.family, bar.row ) track tracks
+                , Dict.insert ( bar.row, track ) bar.right rightEnds
                 )
             )
             ( Dict.empty, Dict.empty )
         |> Tuple.first
 
 
-connectorsFor : Dict PersonId Box -> (PersonId -> Int) -> Family -> List Connector
-connectorsFor boxes trackOf family =
+raisedBy : Int -> Float
+raisedBy track =
+    toFloat track * barSpacing
+
+
+connectorsFor : Dict PersonId Box -> (PersonId -> Float) -> Family -> List Connector
+connectorsFor boxes barRaise family =
     let
         partners : List Box
         partners =
@@ -924,7 +954,7 @@ connectorsFor boxes trackOf family =
                                             let
                                                 busY : Float
                                                 busY =
-                                                    child.y - childLineAboveCard - toFloat (trackOf c) * barSpacing
+                                                    child.y - childLineAboveCard - barRaise c
 
                                                 childX : Float
                                                 childX =
