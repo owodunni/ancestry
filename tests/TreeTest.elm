@@ -7,7 +7,7 @@ import Fuzzers
 import Sample
 import Set exposing (Set)
 import Test exposing (Test)
-import Tree exposing (Lineage(..), Tree)
+import Tree exposing (Lineage(..), PersonId, Tree)
 
 
 suite : Test
@@ -48,17 +48,17 @@ suite =
                     |> Dict.keys
                     |> Expect.equal [ "albert", "david", "ellen", "grace", "ingrid", "johan", "lily", "margaret", "maria", "raymond", "thomas" ]
         , Test.describe "focusing on anyone in any tree"
-            [ Test.fuzz (Fuzz.pair lineage Fuzzers.treeWithSomeone) "keeps them" <|
+            [ Test.fuzz anyFocus "keeps them" <|
                 \( chosen, ( tree, id ) ) ->
                     Tree.focus chosen id tree
                         |> Tree.person id
                         |> Expect.equal (Tree.person id tree)
-            , Test.fuzz (Fuzz.pair lineage Fuzzers.treeWithSomeone) "leaves only families of people still in the tree" <|
+            , Test.fuzz anyFocus "leaves only families of people still in the tree" <|
                 \( chosen, ( tree, id ) ) ->
                     Tree.focus chosen id tree
-                        |> (\focused -> List.concatMap (\family -> family.partners ++ family.children) focused.families |> List.filter (\member -> not (Dict.member member focused.people)))
+                        |> strangersInFamilies
                         |> Expect.equal []
-            , Test.fuzz (Fuzz.pair lineage Fuzzers.treeWithSomeone) "twice is the same as once" <|
+            , Test.fuzz anyFocus "twice is the same as once" <|
                 \( chosen, ( tree, id ) ) ->
                     let
                         once : Tree
@@ -80,9 +80,15 @@ suite =
         ]
 
 
-lineage : Fuzzer Lineage
-lineage =
-    Fuzz.oneOfValues [ Ancestors, Descendants, Both ]
+anyFocus : Fuzzer ( Lineage, ( Tree, PersonId ) )
+anyFocus =
+    Fuzz.pair (Fuzz.oneOfValues [ Ancestors, Descendants, Both ]) Fuzzers.treeWithSomeone
+
+
+strangersInFamilies : Tree -> List PersonId
+strangersInFamilies tree =
+    List.concatMap (\family -> family.partners ++ family.children) tree.families
+        |> List.filter (\member -> not (Dict.member member tree.people))
 
 
 people : Tree -> Set Tree.PersonId

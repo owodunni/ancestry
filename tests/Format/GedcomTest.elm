@@ -102,7 +102,7 @@ suite =
                     |> Bytes.Encode.encode
                     |> Gedcom.latin1
                     |> Expect.equal "Strèom"
-        , Test.fuzz (Fuzz.triple name name date) "any name and birth date is read, however the date is written" <|
+        , Test.fuzz (Fuzz.triple gedcomName gedcomName writtenDateAndYear) "any name and birth date is read, however the date is written" <|
             \( given, surname, ( written, year ) ) ->
                 String.join "\n"
                     [ "0 HEAD"
@@ -117,18 +117,22 @@ suite =
         ]
 
 
-{-| Words of letters, as a name is written in a file (ANSEL accents aside).
--}
-name : Fuzzer String
-name =
-    Fuzz.listOfLengthBetween 1 3 (Fuzz.listOfLengthBetween 1 8 (Fuzz.oneOfValues (String.toList "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-'")) |> Fuzz.map String.fromList)
-        |> Fuzz.map (String.join " ")
+gedcomName : Fuzzer String
+gedcomName =
+    let
+        letter : Fuzzer Char
+        letter =
+            Fuzz.oneOfValues (String.toList "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-'")
+
+        word : Fuzzer String
+        word =
+            Fuzz.listOfLengthBetween 1 8 letter |> Fuzz.map String.fromList
+    in
+    Fuzz.listOfLengthBetween 1 3 word |> Fuzz.map (String.join " ")
 
 
-{-| A date as GEDCOM writes it, and the year in it.
--}
-date : Fuzzer ( String, Int )
-date =
+writtenDateAndYear : Fuzzer ( String, Int )
+writtenDateAndYear =
     Fuzz.map4
         (\qualifier day month year ->
             ( [ qualifier, Maybe.map String.fromInt day, month, Just (String.fromInt year) ]

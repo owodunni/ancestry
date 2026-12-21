@@ -8,9 +8,14 @@
   only what the code cannot say: a why, a constraint, a workaround.
 - Every new behaviour gets a test: `tests/` (elm-test) for logic and views,
   `e2e/` (Playwright) for what a visitor sees.
-- Where a rule should hold for any input (merging, saving and opening,
-  layout), write it as a property with `Test.fuzz`; random trees and
-  documents are in `tests/Fuzzers.elm`.
+- Write a property (`Test.fuzz`) when a rule needs no particular input:
+  round trips, order not mattering, nothing lost, nothing overlapping. Use
+  an example test for a specific expected output. Shared fuzzers (trees,
+  documents, edits) live in `tests/Fuzzers.elm`; one module's fuzzers stay
+  in its test. A counterexample that is a bug: fix it and keep the shrunk
+  case as an example test. One outside current work: note it under its task
+  in `docs/TASKS.md` and run the property on a narrower, named fuzzer (like
+  `Fuzzers.treeWithOneMarriageEach`) until that task is done.
 - Add Elm packages with `pnpm exec elm install <package>`; never edit `elm.json` by
   hand.
 - Work comes from `docs/TASKS.md`; tick a task off in the same commit that

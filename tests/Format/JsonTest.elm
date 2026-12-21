@@ -18,7 +18,7 @@ suite =
                 [ Sample.document, changed ]
                     |> List.map (Json.encode >> Json.decode)
                     |> Expect.equal [ Ok Sample.document, Ok changed ]
-        , Test.fuzz Fuzzers.document "any saved document opens as it was" <|
+        , Test.fuzz Fuzzers.editedDocument "any saved document opens as it was" <|
             \document ->
                 Json.encode document
                     |> Json.decode

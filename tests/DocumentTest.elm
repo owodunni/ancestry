@@ -1,6 +1,6 @@
 module DocumentTest exposing (suite)
 
-import Dict
+import Dict exposing (Dict)
 import Document exposing (Document)
 import Expect
 import Fuzz exposing (Fuzzer)
@@ -86,33 +86,27 @@ suite =
                             >> List.member "albert"
                             >> Expect.equal False
                         ]
-        , Test.test "reconciling a copy with itself changes nothing" <|
-            \() ->
-                Document.reconcile Sample.document Sample.document
-                    |> Expect.equal Sample.document
         , Test.describe "any copies of one document, however edited"
-            [ Test.fuzz copies "reconcile to the same document in either order" <|
+            [ Test.fuzz threeCopiesEditedApart "reconcile to the same document in either order" <|
                 \{ ours, theirs } ->
                     Document.reconcile ours theirs
                         |> Expect.equal (Document.reconcile theirs ours)
-            , Test.fuzz copies "reconcile to the same document however they are grouped" <|
+            , Test.fuzz threeCopiesEditedApart "reconcile to the same document however they are grouped" <|
                 \{ ours, theirs, third } ->
                     Document.reconcile (Document.reconcile ours theirs) third
                         |> Expect.equal (Document.reconcile ours (Document.reconcile theirs third))
-            , Test.fuzz copies "reconciled with themselves change nothing" <|
+            , Test.fuzz threeCopiesEditedApart "reconciled with themselves change nothing" <|
                 \{ ours } ->
                     Document.reconcile ours ours
                         |> Expect.equal ours
-            , Test.fuzz copies "lose none of their changes when reconciled with the copy they started from" <|
+            , Test.fuzz threeCopiesEditedApart "lose none of their changes when reconciled with the copy they started from" <|
                 \{ original, ours } ->
                     [ Document.reconcile ours original, Document.reconcile original ours ]
                         |> Expect.equal [ ours, ours ]
-            , Test.fuzz copies "keep the newest version of every person" <|
+            , Test.fuzz threeCopiesEditedApart "keep the newest version of every person" <|
                 \{ ours, theirs } ->
-                    Document.reconcile ours theirs
-                        |> .people
-                        |> Dict.map (\_ p -> p.version)
-                        |> Expect.equal (Dict.map (\id p -> max p.version (Dict.get id theirs.people |> Maybe.map .version |> Maybe.withDefault 0)) ours.people)
+                    versions (Document.reconcile ours theirs)
+                        |> Expect.equal (Dict.map (\id v -> max v (Dict.get id (versions theirs) |> Maybe.withDefault 0)) (versions ours))
             ]
         , Test.fuzz Fuzzers.tree "any tree comes back out as it went in" <|
             \tree ->
@@ -141,6 +135,11 @@ withChild child document =
     }
 
 
+versions : Document -> Dict PersonId Int
+versions document =
+    Dict.map (\_ p -> p.version) document.people
+
+
 type alias Copies =
     { original : Document
     , ours : Document
@@ -149,12 +148,10 @@ type alias Copies =
     }
 
 
-{-| A document and three copies of it, each edited on its own.
--}
-copies : Fuzzer Copies
-copies =
-    Fuzz.map4
-        (\tree ourEdits theirEdits thirdEdits ->
+threeCopiesEditedApart : Fuzzer Copies
+threeCopiesEditedApart =
+    Fuzz.map2
+        (\tree ( ourEdits, theirEdits, thirdEdits ) ->
             let
                 original : Document
                 original =
@@ -167,6 +164,4 @@ copies =
             }
         )
         Fuzzers.tree
-        Fuzzers.edits
-        Fuzzers.edits
-        Fuzzers.edits
+        (Fuzz.triple Fuzzers.edits Fuzzers.edits Fuzzers.edits)

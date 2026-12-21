@@ -7,7 +7,7 @@ import Fuzzers
 import Layout exposing (Box, Layout)
 import Sample
 import Test exposing (Test)
-import Tree exposing (Death(..), Person, Tree)
+import Tree exposing (Death(..), Person, PersonId, Tree)
 
 
 suite : Test
@@ -20,13 +20,7 @@ suite =
                     |> Expect.equal [ Just 0, Just 0, Just 1, Just 2, Just 3, Just 4 ]
         , Test.test "nobody overlaps anybody" <|
             \() ->
-                let
-                    all : List ( String, Box )
-                    all =
-                        Dict.toList (sampleBoxes ())
-                in
-                all
-                    |> List.concatMap (\( a, boxA ) -> List.filterMap (\( b, boxB ) -> pairIfOverlapping ( a, boxA ) ( b, boxB )) all)
+                overlappingBoxes (sampleBoxes ())
                     |> Expect.equal []
         , Test.test "partners share a row and children sit below their parents" <|
             \() ->
@@ -62,16 +56,10 @@ suite =
                     |> Expect.equal (List.repeat 4 (Just 40))
         , Test.test "everyone in the tree gets a place, inside the chart" <|
             \() ->
-                let
-                    result : Layout
-                    result =
-                        Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
-                in
-                Dict.values result.boxes
-                    |> List.filter (\b -> b.x < 0 || b.y < 0 || b.x + b.width > result.width || b.y + b.height > result.height)
+                layoutOf Sample.tree
                     |> Expect.all
-                        [ Expect.equal []
-                        , \_ -> Dict.size result.boxes |> Expect.equal (Dict.size Sample.tree.people)
+                        [ outsideChart >> Expect.equal []
+                        , .boxes >> Dict.keys >> Expect.equal (Dict.keys Sample.tree.people)
                         ]
         , Test.test "people born later sit lower, even in lines that are not joined" <|
             \() ->
@@ -101,7 +89,7 @@ suite =
 
                     result : Layout
                     result =
-                        Layout.layout (Chart.sizeOf tree) tree
+                        layoutOf tree
                 in
                 Maybe.map2 (\stranger lowestHartley -> stranger.y > lowestHartley)
                     (Dict.get "stranger" result.boxes)
@@ -176,7 +164,7 @@ suite =
                     |> Expect.equal []
         , Test.test "the sample's sibling bars never overlap" <|
             \() ->
-                Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
+                layoutOf Sample.tree
                     |> overlappingBars
                     |> Expect.equal []
         , Test.test "parents that list each other as children still finish" <|
@@ -192,47 +180,32 @@ suite =
         , Test.describe "in any tree"
             [ Test.fuzz Fuzzers.tree "everyone gets a place, inside the chart" <|
                 \tree ->
-                    let
-                        result : Layout
-                        result =
-                            Layout.layout (Chart.sizeOf tree) tree
-                    in
-                    Expect.all
-                        [ \_ -> Dict.keys result.boxes |> Expect.equal (Dict.keys tree.people)
-                        , \_ ->
-                            Dict.filter (\_ b -> b.x < 0 || b.y < 0 || b.x + b.width > result.width || b.y + b.height > result.height) result.boxes
-                                |> Dict.keys
-                                |> Expect.equal []
-                        ]
-                        ()
+                    layoutOf tree
+                        |> Expect.all
+                            [ outsideChart >> Expect.equal []
+                            , .boxes >> Dict.keys >> Expect.equal (Dict.keys tree.people)
+                            ]
             , Test.fuzz Fuzzers.tree "nobody overlaps anybody" <|
                 \tree ->
-                    let
-                        all : List ( String, Box )
-                        all =
-                            Dict.toList (Layout.layout (Chart.sizeOf tree) tree).boxes
-                    in
-                    all
-                        |> List.concatMap (\( a, boxA ) -> List.filterMap (\( b, boxB ) -> pairIfOverlapping ( a, boxA ) ( b, boxB )) all)
+                    overlappingBoxes (layoutOf tree).boxes
                         |> Expect.equal []
             , Test.fuzz Fuzzers.treeWithOneMarriageEach "children sit below their parents" <|
                 \tree ->
                     let
                         boxes : Dict String Box
                         boxes =
-                            (Layout.layout (Chart.sizeOf tree) tree).boxes
+                            (layoutOf tree).boxes
 
                         top : String -> Float
                         top id =
                             Dict.get id boxes |> Maybe.map .y |> Maybe.withDefault -1
                     in
-                    tree.families
-                        |> List.concatMap (\family -> List.concatMap (\child -> List.map (\parent -> ( parent, child )) family.partners) family.children)
+                    parentChildPairs tree
                         |> List.filter (\( parent, child ) -> top child <= top parent)
                         |> Expect.equal []
             , Test.fuzz Fuzzers.treeWithOneMarriageEach "sibling bars never overlap" <|
                 \tree ->
-                    Layout.layout (Chart.sizeOf tree) tree
+                    layoutOf tree
                         |> overlappingBars
                         |> Expect.equal []
             ]
@@ -241,7 +214,23 @@ suite =
 
 sampleBoxes : () -> Dict String Box
 sampleBoxes () =
-    (Layout.layout (Chart.sizeOf Sample.tree) Sample.tree).boxes
+    (layoutOf Sample.tree).boxes
+
+
+layoutOf : Tree -> Layout
+layoutOf tree =
+    Layout.layout (Chart.sizeOf tree) tree
+
+
+outsideChart : Layout -> List PersonId
+outsideChart result =
+    Dict.filter (\_ b -> b.x < 0 || b.y < 0 || b.x + b.width > result.width || b.y + b.height > result.height) result.boxes
+        |> Dict.keys
+
+
+parentChildPairs : Tree -> List ( PersonId, PersonId )
+parentChildPairs tree =
+    List.concatMap (\family -> List.concatMap (\child -> List.map (\parent -> ( parent, child )) family.partners) family.children) tree.families
 
 
 {-| Pairs of families whose sibling bars share a height and some width.
@@ -288,13 +277,15 @@ overlappingBars result =
             )
 
 
-pairIfOverlapping : ( String, Box ) -> ( String, Box ) -> Maybe ( String, String )
-pairIfOverlapping ( a, boxA ) ( b, boxB ) =
-    if a < b && boxA.x < boxB.x + boxB.width && boxB.x < boxA.x + boxA.width && boxA.y < boxB.y + boxB.height && boxB.y < boxA.y + boxA.height then
-        Just ( a, b )
-
-    else
-        Nothing
+overlappingBoxes : Dict PersonId Box -> List ( PersonId, PersonId )
+overlappingBoxes boxes =
+    let
+        overlap : ( PersonId, Box ) -> ( PersonId, Box ) -> Bool
+        overlap ( idA, a ) ( idB, b ) =
+            idA < idB && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    in
+    Dict.toList boxes
+        |> (\all -> List.concatMap (\a -> List.filter (overlap a) all |> List.map (\b -> ( Tuple.first a, Tuple.first b ))) all)
 
 
 bornIn : Int -> String -> Person
