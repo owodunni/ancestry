@@ -84,9 +84,9 @@ toValue document =
 
 stampFields : Versioned a -> List ( String, Encode.Value )
 stampFields element =
-    optional "version" Encode.int (unless fresh.version element.version)
-        ++ optional "tieBreaker" Encode.int (unless fresh.tieBreaker element.tieBreaker)
-        ++ optional "deleted" Encode.bool (unless fresh.deleted element.deleted)
+    optional "version" Encode.int (unlessDefault fresh.version element.version)
+        ++ optional "tieBreaker" Encode.int (unlessDefault fresh.tieBreaker element.tieBreaker)
+        ++ optional "deleted" Encode.bool (unlessDefault fresh.deleted element.deleted)
 
 
 fresh : Versioned ()
@@ -94,8 +94,8 @@ fresh =
     Document.imported ()
 
 
-unless : a -> a -> Maybe a
-unless default value =
+unlessDefault : a -> a -> Maybe a
+unlessDefault default value =
     if value == default then
         Nothing
 
@@ -114,7 +114,7 @@ aboutFields about =
         , optional "madeWith" Encode.string about.madeWith
         , optional "exportedOn" Encode.string about.exportedOn
         , optional "originalFile" Encode.string about.originalFile
-        , optional "otherRecords" Encode.string about.otherRecords
+        , optional "otherRecords" Encode.string about.unreadGedcom
         ]
 
 
@@ -130,14 +130,14 @@ personFields p =
         , optional "sex" encodeSex p.sex
         , optional "born" encodeDate p.born
         , optional "birthPlace" Encode.string p.birthPlace
-        , optional "christening" encodeEvent (unless Tree.unknownEvent p.christening)
+        , optional "christening" encodeEvent (unlessDefault Tree.unknownEvent p.christening)
         , case p.death of
             Living ->
                 [ ( "living", Encode.bool True ) ]
 
-            Died death ->
-                [ ( "death", encodeEvent death ) ]
-        , optional "burial" encodeEvent (unless Tree.unknownEvent p.burial)
+            Died { death, burial } ->
+                ( "death", encodeEvent death )
+                    :: optional "burial" encodeEvent (unlessDefault Tree.unknownEvent burial)
         , optional "occupation" Encode.string p.occupation
         , optional "photoUrl" Encode.string p.photoUrl
         , optional "story" Encode.string p.story
@@ -145,7 +145,7 @@ personFields p =
           , ( "featured", Encode.bool p.featured )
           ]
         , optional "sourceNotes" Encode.string p.sourceNotes
-        , optional "otherRecords" Encode.string p.otherRecords
+        , optional "otherRecords" Encode.string p.unreadGedcom
         ]
 
 
@@ -191,7 +191,7 @@ encodeFamily children ( id, family ) =
               , ( "partners", Encode.list Encode.string family.value.partners )
               ]
             , marriageFields family.value.marriage
-            , optional "otherRecords" Encode.string family.value.otherRecords
+            , optional "otherRecords" Encode.string family.value.unreadGedcom
             , [ ( "children", Encode.list identity (List.indexedMap encodeChild (Dict.get id children |> Maybe.withDefault [])) ) ]
             , stampFields family
             ]
@@ -372,7 +372,6 @@ personDecoder =
         |> andMap (maybeField "birthPlace" Decode.string)
         |> andMap (fieldOr "christening" eventDecoder Tree.unknownEvent)
         |> andMap deathDecoder
-        |> andMap (fieldOr "burial" eventDecoder Tree.unknownEvent)
         |> andMap (maybeField "occupation" Decode.string)
         |> andMap (maybeField "photoUrl" Decode.string)
         |> andMap (maybeField "story" Decode.string)
@@ -411,24 +410,17 @@ deathDecoder =
                     Decode.succeed Living
 
                 else
-                    fieldOr "death" eventDecoder Tree.unknownEvent |> Decode.map Died
+                    Decode.map2 (\death burial -> Died { death = death, burial = burial })
+                        (fieldOr "death" eventDecoder Tree.unknownEvent)
+                        (fieldOr "burial" eventDecoder Tree.unknownEvent)
             )
 
 
 eventDecoder : Decoder Event
 eventDecoder =
     Decode.map2 Event
-        (Decode.map2 firstKnown (maybeField "date" dateDecoder) (maybeField "year" dateDecoder))
+        (Decode.map2 (\date onlyYear -> Tree.firstKnown [ date, onlyYear ]) (maybeField "date" dateDecoder) (maybeField "year" dateDecoder))
         (maybeField "place" Decode.string)
-
-
-firstKnown : Maybe a -> Maybe a -> Maybe a
-firstKnown first second =
-    if first == Nothing then
-        second
-
-    else
-        first
 
 
 dateDecoder : Decoder Date
@@ -509,7 +501,7 @@ fieldOr key valueDecoder default =
 
 
 {-| A field that may be missing or null, but is decoded strictly when it is
-there: a birth year written as text is an error, not an unknown year.
+there: a count of sources written as text is an error, not no sources.
 -}
 maybeField : String -> Decoder a -> Decoder (Maybe a)
 maybeField key valueDecoder =

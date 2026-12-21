@@ -15,8 +15,6 @@ fromYear =
     String.fromInt >> Date
 
 
-{-| Nothing when there are no words.
--}
 fromText : String -> Maybe Date
 fromText text =
     if String.isEmpty (String.trim text) then
@@ -36,21 +34,16 @@ toText (Date text) =
 -}
 year : Date -> Maybe Int
 year (Date text) =
-    case String.toInt text of
-        Just wholeText ->
-            Just wholeText
+    text
+        |> String.map
+            (\char ->
+                if String.contains (String.fromChar char) "-–/.,;:()?" then
+                    ' '
 
-        Nothing ->
-            text
-                |> String.map
-                    (\char ->
-                        if String.contains (String.fromChar char) "-–/.,;:()?" then
-                            ' '
-
-                        else
-                            char
-                    )
-                |> String.words
-                |> List.filter (\word -> String.all Char.isDigit word && List.member (String.length word) [ 3, 4 ])
-                |> List.head
-                |> Maybe.andThen String.toInt
+                else
+                    char
+            )
+        |> String.words
+        |> List.filter (\word -> String.all Char.isDigit word && List.member (String.length word) [ 3, 4 ])
+        |> List.head
+        |> Maybe.andThen String.toInt

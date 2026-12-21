@@ -1,4 +1,4 @@
-port module Main exposing (Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, ResizedPhoto, SheetPull, Subject, UnopenedSession, exportName, init, main, selectedPerson, sessionOf, start, update, view)
+port module Main exposing (Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, Panel, Pointer, ResizedPhoto, SheetPull, UnopenedSession, exportName, init, main, selectedPerson, sessionOf, start, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -75,7 +75,7 @@ type alias OpenFile =
     , treeWithPhotos : Tree
     , layout : Layout
     , focus : Maybe Focus
-    , panelShows : Maybe Subject
+    , openPanel : Maybe Panel
     , editing : Bool
 
     -- What is typed in a field until it is left, so that a redraw meanwhile keeps it.
@@ -96,18 +96,21 @@ type alias OpenFile =
     }
 
 
-type Subject
-    = OnPerson PersonId
-    | OnTree
+type Panel
+    = PersonPanel PersonId
+    | TreePanel
 
 
 selectedPerson : OpenFile -> Maybe PersonId
 selectedPerson file =
-    case file.panelShows of
-        Just (OnPerson id) ->
+    case file.openPanel of
+        Just (PersonPanel id) ->
             Just id
 
-        _ ->
+        Just TreePanel ->
+            Nothing
+
+        Nothing ->
             Nothing
 
 
@@ -244,7 +247,7 @@ type Msg
     | LetGoOfSheet
     | TapSheetHandle
     | TypeInto String String
-    | SetDetail PersonId Detail String
+    | SetPersonDetail PersonId Detail String
     | SetLiving PersonId Bool
     | ChoosePhoto PersonId
     | PhotoChosen PersonId File
@@ -253,7 +256,7 @@ type Msg
     | RemovePhoto PersonId
     | MediaLoaded Decode.Value
     | SetSex PersonId (Maybe Sex)
-    | SetMarriage FamilyId MarriageDetail.Detail String
+    | SetMarriageDetail FamilyId MarriageDetail.Detail String
     | SetDivorced FamilyId Bool
     | ToggleTreePanel
     | RenameTree String
@@ -419,7 +422,7 @@ updateModel msg model =
                         closePanel file
 
                     else
-                        showPanelFor (Just (OnPerson id)) (file.editing && selectedPerson file /= Nothing) file
+                        showPanel (Just (PersonPanel id)) (file.editing && selectedPerson file /= Nothing) file
                 )
                 model
             , Cmd.none
@@ -432,8 +435,8 @@ updateModel msg model =
 
         Edit editing ->
             ( mapFile (\file -> { file | editing = editing, draft = Nothing }) model
-            , case ( editing, model.file |> Maybe.andThen .panelShows ) of
-                ( True, Just OnTree ) ->
+            , case ( editing, model.file |> Maybe.andThen .openPanel ) of
+                ( True, Just TreePanel ) ->
                     focusField treeNameLabel
 
                 ( True, _ ) ->
@@ -495,8 +498,8 @@ updateModel msg model =
         TypeInto field text ->
             ( mapFile (\file -> { file | draft = Just (Draft field text) }) model, Cmd.none )
 
-        SetDetail id detail typed ->
-            ( editPerson id (PersonDetail.set detail typed) model |> mapFile (\file -> { file | draft = Nothing })
+        SetPersonDetail id detail typed ->
+            ( editPerson id (PersonDetail.set detail typed) model |> forgetDraft
             , relayoutAfterRepaint
             )
 
@@ -538,42 +541,35 @@ updateModel msg model =
         SetSex id sex ->
             ( editPerson id (\p -> { p | sex = sex }) model, Cmd.none )
 
-        SetMarriage family detail typed ->
-            ( editMarriage family (MarriageDetail.set detail typed) model |> mapFile (\file -> { file | draft = Nothing })
+        SetMarriageDetail familyId detail typed ->
+            ( editMarriage familyId (MarriageDetail.set detail typed) model |> forgetDraft
             , relayoutAfterRepaint
             )
 
-        SetDivorced family divorced ->
-            ( editMarriage family (MarriageDetail.setDivorced divorced) model, Cmd.none )
+        SetDivorced familyId divorced ->
+            ( editMarriage familyId (MarriageDetail.setDivorced divorced) model, Cmd.none )
 
         ToggleTreePanel ->
             ( mapFile
                 (\file ->
-                    if file.panelShows == Just OnTree then
+                    if file.openPanel == Just TreePanel then
                         closePanel file
 
                     else
-                        showPanelFor (Just OnTree) False file
+                        showPanel (Just TreePanel) False file
                 )
                 model
             , Cmd.none
             )
 
         RenameTree typed ->
-            ( (case Tree.knownText typed of
-                Just name ->
-                    editAndRecord (\tieBreaker -> Document.rename tieBreaker name) model
-
-                Nothing ->
-                    model
-              )
-                |> mapFile (\file -> { file | draft = Nothing })
+            ( editAndRecord (\tieBreaker -> Document.rename tieBreaker typed) model |> forgetDraft
             , Cmd.none
             )
 
         SetTreeDetail detail typed ->
             ( editAndRecord (\tieBreaker -> Document.updateAbout tieBreaker (TreeDetail.set detail typed)) model
-                |> mapFile (\file -> { file | draft = Nothing })
+                |> forgetDraft
             , Cmd.none
             )
 
@@ -843,7 +839,7 @@ openFile name ( document, media ) =
     , treeWithPhotos = Media.withPhotos media tree
     , layout = layoutOf tree Nothing
     , focus = Nothing
-    , panelShows = Nothing
+    , openPanel = Nothing
     , editing = False
     , draft = Nothing
     , linkForm = emptyLinkForm
@@ -875,7 +871,7 @@ addPerson model =
 selectForEditing : PersonId -> OpenFile -> OpenFile
 selectForEditing id file =
     if Dict.member id file.tree.people then
-        relayout (showPanelFor (Just (OnPerson id)) True file)
+        relayout (showPanel (Just (PersonPanel id)) True file)
 
     else
         file
@@ -905,6 +901,11 @@ forgetDragAfterItsClick =
     Process.sleep 0 |> Task.perform (\_ -> ForgetDrag)
 
 
+forgetDraft : Model -> Model
+forgetDraft =
+    mapFile (\file -> { file | draft = Nothing })
+
+
 mapLinkForm : (LinkForm -> LinkForm) -> Model -> Model
 mapLinkForm change =
     mapFile (\file -> { file | linkForm = change file.linkForm })
@@ -912,12 +913,12 @@ mapLinkForm change =
 
 closePanel : OpenFile -> OpenFile
 closePanel =
-    showPanelFor Nothing False
+    showPanel Nothing False
 
 
-showPanelFor : Maybe Subject -> Bool -> OpenFile -> OpenFile
-showPanelFor subject editing file =
-    { file | panelShows = subject, editing = editing, draft = Nothing, linkForm = emptyLinkForm, sheetPull = Nothing }
+showPanel : Maybe Panel -> Bool -> OpenFile -> OpenFile
+showPanel shown editing file =
+    { file | openPanel = shown, editing = editing, draft = Nothing, linkForm = emptyLinkForm, sheetPull = Nothing }
 
 
 relayout : OpenFile -> OpenFile
@@ -1111,8 +1112,8 @@ editPerson id change =
 
 
 editMarriage : FamilyId -> (Marriage -> Marriage) -> Model -> Model
-editMarriage family change =
-    editAndRecord (\tieBreaker -> Document.updateFamily tieBreaker family (\p -> { p | marriage = change p.marriage }))
+editMarriage familyId change =
+    editAndRecord (\tieBreaker -> Document.updateFamily tieBreaker familyId (\partnership -> { partnership | marriage = change partnership.marriage }))
 
 
 editAndRecord : (Document.TieBreaker -> Document -> Document) -> Model -> Model
@@ -1163,18 +1164,18 @@ forgetWhoIsGone file =
         stillThere id =
             Dict.member id file.tree.people
 
-        panelShows : Maybe Subject
-        panelShows =
+        openPanel : Maybe Panel
+        openPanel =
             keepIf
-                (\subject ->
-                    case subject of
-                        OnPerson id ->
+                (\shown ->
+                    case shown of
+                        PersonPanel id ->
                             stillThere id
 
-                        OnTree ->
+                        TreePanel ->
                             True
                 )
-                file.panelShows
+                file.openPanel
 
         linkFormGone : Bool
         linkFormGone =
@@ -1192,8 +1193,8 @@ forgetWhoIsGone file =
                    )
     in
     { file
-        | panelShows = panelShows
-        , editing = file.editing && panelShows /= Nothing
+        | openPanel = openPanel
+        , editing = file.editing && openPanel /= Nothing
         , focus = keepIf (.on >> stillThere) file.focus
         , linkForm =
             if linkFormGone then
@@ -1360,15 +1361,13 @@ viewHeader model =
         ]
 
 
-{-| Opens the details of the tree as a whole.
--}
 viewTitle : OpenFile -> Html Msg
 viewTitle file =
     Html.button
         [ Attr.type_ "button"
         , Attr.class "block max-w-full cursor-pointer truncate text-left decoration-rule underline-offset-4 hover:underline"
         , Attr.title "About this tree"
-        , Attr.attribute "aria-expanded" (boolAttribute (file.panelShows == Just OnTree))
+        , Attr.attribute "aria-expanded" (boolAttribute (file.openPanel == Just TreePanel))
         , Events.onClick ToggleTreePanel
         ]
         [ Html.text file.tree.name ]
@@ -1487,13 +1486,13 @@ viewTree ({ treeWithPhotos, photoProblem, history, layout, focus, editing, draft
 
               else
                 Html.text ""
-            , viewToolbar { coveredOnPhone = file.panelShows /= Nothing } history camera.zoom
+            , viewToolbar { coveredOnPhone = file.openPanel /= Nothing } history camera.zoom
             , focus
                 |> Maybe.andThen (\{ on, lineage } -> Tree.person on treeWithPhotos |> Maybe.map (viewFocus lineage))
                 |> Maybe.withDefault (Html.text "")
             ]
-        , case file.panelShows of
-            Just OnTree ->
+        , case file.openPanel of
+            Just TreePanel ->
                 panel "About this tree"
                     editing
                     sheetPull
@@ -1504,14 +1503,14 @@ viewTree ({ treeWithPhotos, photoProblem, history, layout, focus, editing, draft
                         viewTreePanel file
                     )
 
-            Just (OnPerson id) ->
+            Just (PersonPanel id) ->
                 Tree.person id treeWithPhotos
                     |> Maybe.map
                         (if editing then
-                            viewEditor treeWithPhotos photoProblem draft linkForm
+                            viewPersonEditor treeWithPhotos photoProblem draft linkForm
 
                          else
-                            viewPanel treeWithPhotos focus
+                            viewPersonPanel treeWithPhotos focus
                         )
                     |> Maybe.map (panel "Selected person" editing sheetPull)
                     |> Maybe.withDefault (Html.text "")
@@ -1600,8 +1599,8 @@ generationsSurnamesAndSpan { tree, layout } =
         String.fromInt generations ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
 
 
-viewPanel : Tree -> Maybe Focus -> Person -> List (Html Msg)
-viewPanel tree focus p =
+viewPersonPanel : Tree -> Maybe Focus -> Person -> List (Html Msg)
+viewPersonPanel tree focus p =
     let
         focusButton : Lineage -> String -> Html Msg
         focusButton lineage label =
@@ -1661,11 +1660,11 @@ viewPanel tree focus p =
         , focusButton Both "Both"
         ]
     , fileButton [ Events.onClick (Edit True) ] "Edit details"
-    , factList (Knowledge.factsExceptPhotoAndStory tree p ++ Knowledge.extraFacts tree p)
+    , factList (Knowledge.factsExceptPhotoAndStory tree p ++ Knowledge.factsNotCountedAsKnowledge tree p)
     , textSection "Story" p.story
     , textSection "Source notes" p.sourceNotes
-    , otherRecordsSection
-        (p.otherRecords :: List.map .otherRecords (Tree.familiesOf p.id tree))
+    , unreadGedcomSection
+        (p.unreadGedcom :: List.map .unreadGedcom (Tree.familiesOf p.id tree))
     ]
 
 
@@ -1701,10 +1700,8 @@ textSection heading content =
             Html.text ""
 
 
-{-| What the imported file said that has no field here, as it was written.
--}
-otherRecordsSection : List (Maybe String) -> Html msg
-otherRecordsSection records =
+unreadGedcomSection : List (Maybe String) -> Html msg
+unreadGedcomSection records =
     case List.filterMap identity records of
         [] ->
             Html.text ""
@@ -1719,9 +1716,9 @@ otherRecordsSection records =
 viewTreePanel : OpenFile -> List (Html Msg)
 viewTreePanel { name, tree } =
     let
-        whenKnown : ( String, Maybe String ) -> Maybe Knowledge.Fact
-        whenKnown ( label, value ) =
-            Maybe.map (\known -> { label = label, value = known, known = True }) value
+        editable : TreeDetail.Detail -> List Knowledge.Fact
+        editable detail =
+            Knowledge.whenKnown (TreeDetail.label detail) (Tree.trimmedUnlessBlank (TreeDetail.shown detail about))
 
         about : About
         about =
@@ -1729,22 +1726,19 @@ viewTreePanel { name, tree } =
     in
     [ Html.h2 [ Attr.class "font-serif text-[28px]/tight font-bold" ] [ Html.text tree.name ]
     , fileButton [ Events.onClick (Edit True) ] "Edit details"
-    , textSection "Description" about.description
+    , textSection (TreeDetail.label TreeDetail.Description) about.description
     , factList
-        (List.filterMap whenKnown
-            [ ( "People", Just (String.fromInt (Dict.size tree.people)) )
-            , ( "Families", Just (String.fromInt (List.length tree.families)) )
-            , ( "Author", about.author )
-            , ( "Address", about.address )
-            , ( "Phone", about.phone )
-            , ( "Email", about.email )
-            , ( "File", Just name )
-            , ( "Made with", about.madeWith )
-            , ( "Exported on", about.exportedOn )
-            , ( "Original file", about.originalFile )
+        (List.concat
+            [ Knowledge.whenKnown "People" (Just (String.fromInt (Dict.size tree.people)))
+            , Knowledge.whenKnown "Families" (Just (String.fromInt (List.length tree.families)))
+            , List.concatMap editable [ TreeDetail.Author, TreeDetail.Address, TreeDetail.Phone, TreeDetail.Email ]
+            , Knowledge.whenKnown "File" (Just name)
+            , Knowledge.whenKnown "Made with" about.madeWith
+            , Knowledge.whenKnown "Exported on" about.exportedOn
+            , Knowledge.whenKnown "Original file" about.originalFile
             ]
         )
-    , otherRecordsSection [ about.otherRecords ]
+    , unreadGedcomSection [ about.unreadGedcom ]
     ]
 
 
@@ -1762,12 +1756,16 @@ viewTreeEditor draft tree =
                 { label = TreeDetail.label detail
                 , stored = TreeDetail.shown detail tree.about
                 , onLeave = SetTreeDetail detail
-                , multiline = List.member detail [ TreeDetail.Description, TreeDetail.Address ]
-                , numeric = False
+                , kind =
+                    if List.member detail [ TreeDetail.Description, TreeDetail.Address ] then
+                        Paragraph
+
+                    else
+                        OneLine
                 }
     in
     [ editorHeading tree.name
-    , editorField draft { label = treeNameLabel, stored = tree.name, onLeave = RenameTree, multiline = False, numeric = False }
+    , editorField draft { label = treeNameLabel, stored = tree.name, onLeave = RenameTree, kind = OneLine }
     , field TreeDetail.Description
     , field TreeDetail.Author
     , field TreeDetail.Address
@@ -1783,30 +1781,54 @@ editorHeading title =
         ]
 
 
-{-| Each field changes the tree when it is left, so that one field is one
-step to undo.
--}
-editorField : Maybe Draft -> { label : String, stored : String, onLeave : String -> Msg, multiline : Bool, numeric : Bool } -> Html Msg
-editorField draft { label, stored, onLeave, multiline, numeric } =
+type FieldKind
+    = OneLine
+    | Number
+    | Paragraph
+
+
+editorField : Maybe Draft -> { label : String, stored : String, onLeave : String -> Msg, kind : FieldKind } -> Html Msg
+editorField draft { label, stored, onLeave, kind } =
     let
         attributes : List (Html.Attribute Msg)
         attributes =
-            draftable draft (fieldId label) stored
-                ++ [ Attr.id (fieldId label)
-                   , inputClass
-                   , Attr.class "py-2"
-                   , Events.on "change" (Decode.map onLeave Events.targetValue)
-                   ]
+            Attr.class "py-2" :: fieldAttributes draft { id = fieldId label, stored = stored, onLeave = onLeave }
     in
-    Html.label [ Attr.class "flex min-w-0 flex-col gap-1 text-ink-soft" ]
-        [ Html.text label
-        , if multiline then
-            Html.textarea (Attr.rows 4 :: attributes) []
+    labelled label
+        (case kind of
+            Paragraph ->
+                Html.textarea (Attr.rows 4 :: attributes) []
 
-          else
-            -- Not type=number: browsers report a half-typed number as empty, which would forget it.
-            Html.input (Attr.type_ "text" :: numericKeyboardIf numeric ++ attributes) []
-        ]
+            Number ->
+                -- Not type=number: browsers report a half-typed number as empty, which would forget it.
+                Html.input (Attr.type_ "text" :: Attr.attribute "inputmode" "numeric" :: attributes) []
+
+            OneLine ->
+                Html.input (Attr.type_ "text" :: attributes) []
+        )
+
+
+labelled : String -> Html Msg -> Html Msg
+labelled label control =
+    Html.label [ Attr.class "flex min-w-0 flex-col gap-1 text-ink-soft" ] [ Html.text label, control ]
+
+
+{-| Each field changes the tree when it is left, so that one field is one
+step to undo.
+-}
+fieldAttributes : Maybe Draft -> { id : String, stored : String, onLeave : String -> Msg } -> List (Html.Attribute Msg)
+fieldAttributes draft { id, stored, onLeave } =
+    let
+        shown : String
+        shown =
+            keepIf (.field >> (==) id) draft |> Maybe.map .text |> Maybe.withDefault stored
+    in
+    [ Attr.id id
+    , inputClass
+    , Attr.value shown
+    , Events.onInput (TypeInto id)
+    , Events.on "change" (Decode.map onLeave Events.targetValue)
+    ]
 
 
 {-| Beside the chart on a wide screen; on a phone, a sheet over the chart,
@@ -1865,17 +1887,28 @@ fullName p =
             name
 
 
-viewEditor : Tree -> Maybe String -> Maybe Draft -> LinkForm -> Person -> List (Html Msg)
-viewEditor tree photoProblem draft linkForm p =
+viewPersonEditor : Tree -> Maybe String -> Maybe Draft -> LinkForm -> Person -> List (Html Msg)
+viewPersonEditor tree photoProblem draft linkForm p =
     let
         field : Detail -> Html Msg
         field detail =
             editorField draft
                 { label = PersonDetail.label detail
                 , stored = PersonDetail.shown detail p
-                , onLeave = SetDetail p.id detail
-                , multiline = List.member detail [ Story, SourceNotes ]
-                , numeric = detail == Sources
+                , onLeave = SetPersonDetail p.id detail
+                , kind =
+                    case detail of
+                        Story ->
+                            Paragraph
+
+                        SourceNotes ->
+                            Paragraph
+
+                        Sources ->
+                            Number
+
+                        _ ->
+                            OneLine
                 }
 
         living : Bool
@@ -1901,7 +1934,7 @@ viewEditor tree photoProblem draft linkForm p =
         , field CallName
         , field BirthSurname
         , viewSexField p
-        , field Born
+        , field BirthDate
         ]
     , field BirthPlace
     , twoColumns [ field ChristeningDate, field ChristeningPlace ]
@@ -1977,35 +2010,16 @@ viewSexField p =
     let
         options : List ( String, Maybe Sex )
         options =
-            ( "Unknown", Nothing ) :: List.map (\sex -> ( Knowledge.sexText sex, Just sex )) [ Female, Male, OtherSex ]
+            ( "Unknown", Nothing ) :: List.map (\sex -> ( PersonDetail.sexLabel sex, Just sex )) [ Female, Male, OtherSex ]
     in
-    Html.label [ Attr.class "flex min-w-0 flex-col gap-1 text-ink-soft" ]
-        [ Html.text "Sex"
-        , Html.select
+    labelled "Sex"
+        (Html.select
             [ inputClass
             , Events.on "change"
                 (Decode.map (\chosen -> SetSex p.id (Dict.fromList options |> Dict.get chosen |> Maybe.andThen identity)) Events.targetValue)
             ]
             (List.map (\( label, sex ) -> Html.option [ Attr.value label, Attr.selected (sex == p.sex) ] [ Html.text label ]) options)
-        ]
-
-
-draftable : Maybe Draft -> String -> String -> List (Html.Attribute Msg)
-draftable draft field stored =
-    [ Attr.value
-        (case draft of
-            Just typing ->
-                if typing.field == field then
-                    typing.text
-
-                else
-                    stored
-
-            Nothing ->
-                stored
         )
-    , Events.onInput (TypeInto field)
-    ]
 
 
 viewLinkForm : Tree -> LinkForm -> Person -> Html Msg
@@ -2278,12 +2292,13 @@ viewFamily tree draft p family =
             Html.label [ Attr.class "flex items-center justify-between gap-3 text-ink-soft" ]
                 [ Html.text (MarriageDetail.label detail)
                 , Html.input
-                    (draftable draft (fieldId (MarriageDetail.label detail) ++ "-" ++ family.id) (MarriageDetail.shown detail family.marriage)
-                        ++ [ Attr.type_ "text"
-                           , inputClass
-                           , Attr.class "w-44"
-                           , Events.on "change" (Decode.map (SetMarriage family.id detail) Events.targetValue)
-                           ]
+                    (Attr.type_ "text"
+                        :: Attr.class "w-44"
+                        :: fieldAttributes draft
+                            { id = fieldId (MarriageDetail.label detail) ++ "-" ++ family.id
+                            , stored = MarriageDetail.shown detail family.marriage
+                            , onLeave = SetMarriageDetail family.id detail
+                            }
                     )
                     []
                 ]
@@ -2367,15 +2382,6 @@ checkboxRow label checked onCheck =
 twoColumns : List (Html Msg) -> Html Msg
 twoColumns =
     Html.div [ Attr.class "grid grid-cols-2 gap-3" ]
-
-
-numericKeyboardIf : Bool -> List (Html.Attribute msg)
-numericKeyboardIf numeric =
-    if numeric then
-        [ Attr.attribute "inputmode" "numeric" ]
-
-    else
-        []
 
 
 inputClass : Html.Attribute msg

@@ -34,8 +34,8 @@ suite =
         , Test.test "extra facts are told only when known, and do not change how much is known" <|
             \() ->
                 let
-                    christened : Tree
-                    christened =
+                    withExtraFacts : Tree
+                    withExtraFacts =
                         Sample.document
                             |> Document.updatePerson 1 "thomas" (\p -> { p | callName = Just "Tom", christening = { date = Date.fromText "3 May 1862", place = Just "Leeds" } })
                             |> Document.updateFamily 1 "thomas-ellen" (\f -> { f | marriage = { date = f.marriage.date, place = Just "York", note = Nothing, divorce = Divorced Nothing } })
@@ -43,14 +43,14 @@ suite =
 
                     extras : Tree -> Maybe (List ( String, String ))
                     extras tree =
-                        Tree.person "thomas" tree |> Maybe.map (Knowledge.extraFacts tree >> List.map (\fact -> ( fact.label, fact.value )))
+                        Tree.person "thomas" tree |> Maybe.map (Knowledge.factsNotCountedAsKnowledge tree >> List.map (\fact -> ( fact.label, fact.value )))
                 in
                 Expect.all
                     [ \_ -> extras Sample.tree |> Expect.equal (Just [])
-                    , \_ -> extras christened |> Expect.equal (Just [ ( "Goes by", "Tom" ), ( "Christened", "3 May 1862, Leeds" ), ( "Place of marriage", "York" ), ( "Divorced", "Yes" ) ])
+                    , \_ -> extras withExtraFacts |> Expect.equal (Just [ ( "Goes by", "Tom" ), ( "Christened", "3 May 1862, Leeds" ), ( "Place of marriage", "York" ), ( "Divorced", "Yes" ) ])
                     , \_ ->
-                        Tree.person "thomas" christened
-                            |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown christened)
+                        Tree.person "thomas" withExtraFacts
+                            |> Maybe.map (Knowledge.featuredOrLevelFromFactsKnown withExtraFacts)
                             |> Expect.equal (levelOf "thomas")
                     ]
                     ()

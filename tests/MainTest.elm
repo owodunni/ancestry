@@ -681,7 +681,7 @@ editing =
                     |> Expect.all
                         [ Query.has [ Selector.attribute (Attr.value "Rose") ]
                         , Event.simulate (changeTo "Rosie")
-                            >> Event.expect (SetDetail "rose" Given "Rosie")
+                            >> Event.expect (SetPersonDetail "rose" Given "Rosie")
                         ]
         , Test.test "what is typed in a field survives a redraw until the field is left" <|
             \() ->
@@ -698,7 +698,7 @@ editing =
                 in
                 Expect.all
                     [ givenField >> Query.has [ Selector.attribute (Attr.value "Ros") ]
-                    , step (SetDetail "rose" Given "Rosa") >> givenField >> Query.has [ Selector.attribute (Attr.value "Rosa") ]
+                    , step (SetPersonDetail "rose" Given "Rosa") >> givenField >> Query.has [ Selector.attribute (Attr.value "Rosa") ]
                     , step (Select "albert") >> givenField >> Query.has [ Selector.attribute (Attr.value "Albert") ]
                     ]
                     typing
@@ -707,7 +707,7 @@ editing =
                 let
                     renamed : Model
                     renamed =
-                        step (SetDetail "rose" Given "Rosie") editingRose
+                        step (SetPersonDetail "rose" Given "Rosie") editingRose
                 in
                 Expect.all
                     [ \_ -> Main.view renamed |> Query.fromHtml |> card "Rosie" |> Query.has [ Selector.text "Hartley" ]
@@ -717,7 +717,7 @@ editing =
         , Test.test "leaving a field unchanged records nothing to undo" <|
             \() ->
                 editingRose
-                    |> step (SetDetail "rose" Given "Rose")
+                    |> step (SetPersonDetail "rose" Given "Rose")
                     |> .file
                     |> Maybe.map (.history >> .past >> List.length)
                     |> Expect.equal (Just 0)
@@ -735,7 +735,7 @@ editing =
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "input", Selector.attribute (Attr.value "1922") ]
                     |> Event.simulate (changeTo "1923")
-                    |> Event.expect (SetMarriage "albert-ingrid" MarriageDate "1923")
+                    |> Event.expect (SetMarriageDetail "albert-ingrid" MarriageDate "1923")
         , Test.test "the panel adds relatives" <|
             \() ->
                 addRelativeGroup editingRose
@@ -967,7 +967,7 @@ editing =
                 let
                     changed : Model
                     changed =
-                        step (SetDetail "rose" Given "Rosie") editingRose
+                        step (SetPersonDetail "rose" Given "Rosie") editingRose
 
                     unsaved : Model -> Maybe Bool
                     unsaved =

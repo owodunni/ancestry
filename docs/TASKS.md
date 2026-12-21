@@ -11,11 +11,11 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
       (`src/Date.elm`), sex, the name someone goes by, christening, burial,
       place and note of a marriage, divorce, source notes, and details of the
       tree itself. Imported GEDCOM lines with no field of their own are kept
-      on the person, family or tree as `otherRecords`, for the GEDCOM writer
+      on the person, family or tree as `unreadGedcom`, for the GEDCOM writer
       to write back.
 - [ ] Data model, full: any number of events, places and sources as records
       (a second occupation or divorce, and sources that point to a record,
-      are only in `otherRecords` so far).
+      are only in `unreadGedcom` so far).
 - [x] Sample tree (five generations) for tests
       (`tests/Sample.elm`, and `e2e/fixtures/hartley.json` as a file).
 - [x] Layout: generations in rows, couples side by side, children centred
@@ -130,7 +130,10 @@ than the current layout (62–69k px).
       and to edit: name, description, author and contact details, and the file
       it was imported from (`src/TreeDetail.elm`).
 - [ ] Save in place with the File System Access API.
-- [ ] GEDCOM 5.5.1 read and write.
+- [ ] GEDCOM 5.5.1 read and write. Still lost when reading: lines without a
+      level, lines nested too deep, and a second person with the same id. A
+      family with someone missing from the file imports, but its export does
+      not open again.
 - [ ] GEDCOM 7 and GEDZIP read and write.
 - [ ] GEDCOM X (JSON, XML) read and write.
 - [ ] Gramps XML read and write.

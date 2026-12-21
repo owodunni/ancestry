@@ -41,8 +41,8 @@ suite =
                     |> Result.map (\tree -> ( Dict.values tree.people, tree.families ))
                     |> Expect.equal
                         (Ok
-                            ( [ { ann | given = "Ann", surname = "Moss", birthSurname = "Moss", death = Died Tree.unknownEvent } ]
-                            , [ Sample.family "f1" [ "a" ] [] ]
+                            ( [ { ann | given = "Ann", surname = "Moss", birthSurname = "Moss", death = Died Tree.unknownDeathAndBurial } ]
+                            , [ Sample.familyWithUnknownMarriage "f1" [ "a" ] [] ]
                             )
                         )
         , Test.test "a file from before dates had more than a year still opens" <|
@@ -52,7 +52,7 @@ suite =
                     |> Result.map (\tree -> ( List.map (\p -> ( p.born, p.death )) (Dict.values tree.people), List.map (.marriage >> .date) tree.families ))
                     |> Expect.equal
                         (Ok
-                            ( [ ( Just (Date.fromYear 1850), Died { date = Just (Date.fromYear 1901), place = Just "York" } ) ]
+                            ( [ ( Just (Date.fromYear 1850), Died { death = { date = Just (Date.fromYear 1901), place = Just "York" }, burial = Tree.unknownEvent } ) ]
                             , [ Just (Date.fromYear 1870) ]
                             )
                         )

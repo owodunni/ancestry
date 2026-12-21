@@ -72,8 +72,8 @@ suite =
                         , about = Tree.unknownAbout
                         , people = Dict.fromList (List.map (\( id, born ) -> ( id, bornIn born id )) [ ( "old", 1700 ), ( "oldChild", 1730 ), ( "new", 1900 ), ( "newChild", 1930 ) ])
                         , families =
-                            [ Sample.family "f1" [ "old" ] [ "oldChild" ]
-                            , Sample.family "f2" [ "new" ] [ "newChild" ]
+                            [ Sample.familyWithUnknownMarriage "f1" [ "old" ] [ "oldChild" ]
+                            , Sample.familyWithUnknownMarriage "f2" [ "new" ] [ "newChild" ]
                             ]
                         }
                 in
@@ -374,8 +374,8 @@ loop =
     , about = Tree.unknownAbout
     , people = Dict.fromList [ ( "a", birthUnknown "a" ), ( "b", birthUnknown "b" ) ]
     , families =
-        [ Sample.family "f3" [ "a" ] [ "b" ]
-        , Sample.family "f4" [ "b" ] [ "a" ]
+        [ Sample.familyWithUnknownMarriage "f3" [ "a" ] [ "b" ]
+        , Sample.familyWithUnknownMarriage "f4" [ "b" ] [ "a" ]
         ]
     }
 
@@ -409,8 +409,8 @@ intermarriedVillage =
             |> List.map (\( id, born ) -> ( id, bornIn born id ))
             |> Dict.fromList
     , families =
-        List.map (\name -> Sample.family name [ name ++ "Father", name ++ "Mother" ] [ name ++ "Eldest", name ++ "Late" ]) villageHouses
-            ++ List.map (\( left, right ) -> Sample.family (left ++ right) [ left ++ "Eldest", right ++ "Eldest" ] [ left ++ right ++ "Child" ]) pairs
+        List.map (\name -> Sample.familyWithUnknownMarriage name [ name ++ "Father", name ++ "Mother" ] [ name ++ "Eldest", name ++ "Late" ]) villageHouses
+            ++ List.map (\( left, right ) -> Sample.familyWithUnknownMarriage (left ++ right) [ left ++ "Eldest", right ++ "Eldest" ] [ left ++ right ++ "Child" ]) pairs
     }
 
 
@@ -421,8 +421,8 @@ parentOfThreeFamilies =
     , people =
         Dict.fromList (( "partner", bornIn 1500 "partner" ) :: List.map (\id -> ( id, birthUnknown id )) [ "parent", "a1", "a2", "b1", "c1" ])
     , families =
-        [ Sample.family "alone" [ "parent" ] [ "a1", "a2" ]
-        , Sample.family "together" [ "parent", "partner" ] [ "c1" ]
-        , Sample.family "aloneAgain" [ "parent" ] [ "b1" ]
+        [ Sample.familyWithUnknownMarriage "alone" [ "parent" ] [ "a1", "a2" ]
+        , Sample.familyWithUnknownMarriage "together" [ "parent", "partner" ] [ "c1" ]
+        , Sample.familyWithUnknownMarriage "aloneAgain" [ "parent" ] [ "b1" ]
         ]
     }

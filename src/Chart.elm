@@ -509,8 +509,6 @@ lifespan p =
 
 {-| Where someone was born and died, as one line for their card:
 
-A christening place stands in for a birthplace that is not known.
-
   - "Leeds" when born and died in the same place, or only the birthplace is known
   - "Leeds → York" when born in one place and died in another
   - "† York" when only the place of death is known
@@ -520,24 +518,20 @@ A christening place stands in for a birthplace that is not known.
 birthAndDeathPlaces : Person -> Maybe String
 birthAndDeathPlaces p =
     let
-        birthPlace : Maybe String
-        birthPlace =
-            if p.birthPlace == Nothing then
-                p.christening.place
-
-            else
-                p.birthPlace
+        birthOrChristeningPlace : Maybe String
+        birthOrChristeningPlace =
+            Tree.firstKnown [ p.birthPlace, p.christening.place ]
 
         deathPlace : Maybe String
         deathPlace =
             case p.death of
-                Died died ->
-                    died.place
+                Died { death } ->
+                    death.place
 
                 Living ->
                     Nothing
     in
-    case ( birthPlace, deathPlace ) of
+    case ( birthOrChristeningPlace, deathPlace ) of
         ( Just birth, Just death ) ->
             if birth == death then
                 Just birth

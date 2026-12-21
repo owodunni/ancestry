@@ -3,8 +3,8 @@ module Format.Gedcom exposing (latin1, parse)
 {-| Reads a GEDCOM 5.5 file into a `Tree`.
 
 What the tree has a field for is read into it. Everything else is kept as
-lines of GEDCOM under `otherRecords`, on the person or family it belongs to or
-on the tree, so that nothing in the file is lost.
+lines of GEDCOM under `unreadGedcom`, on the person or family it belongs to or
+on the tree. Lines that are not valid GEDCOM are skipped.
 
 -}
 
@@ -12,8 +12,8 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Date exposing (Date)
 import Dict exposing (Dict)
-import Set
-import Tree exposing (About, Death(..), Divorce(..), Event, Family, Person, Sex(..), Tree)
+import Set exposing (Set)
+import Tree exposing (About, Death(..), Divorce(..), Event, Family, Person, PersonId, Sex(..), Tree)
 
 
 {-| One line of the file and the lines nested under it.
@@ -64,18 +64,22 @@ parse file =
     case records of
         ((Node { tag }) as head) :: rest ->
             if tag == "HEAD" then
+                let
+                    families : List Family
+                    families =
+                        rest
+                            |> List.filter (hasTag "FAM")
+                            |> List.map toFamily
+                in
                 Ok
                     { name = treeName (value "FILE" head)
                     , about = toAbout head rest
                     , people =
                         rest
                             |> List.filter (hasTag "INDI")
-                            |> List.map (toPerson >> (\p -> ( p.id, p )))
+                            |> List.map (toPerson families >> (\p -> ( p.id, p )))
                             |> Dict.fromList
-                    , families =
-                        rest
-                            |> List.filter (hasTag "FAM")
-                            |> List.map toFamily
+                    , families = families
                     }
 
             else
@@ -229,61 +233,60 @@ text (Node node) =
 
 textOf : String -> Node -> Maybe String
 textOf tag =
-    child tag >> Maybe.andThen (text >> Tree.knownText)
+    child tag >> Maybe.andThen (text >> Tree.trimmedUnlessBlank)
+
+
+wordsUnder : String -> Node -> List String
+wordsUnder tag =
+    children tag >> List.map text >> List.filter (not << isPointer) >> List.filterMap Tree.trimmedUnlessBlank
+
+
+paragraphsUnder : String -> Node -> Maybe String
+paragraphsUnder tag =
+    wordsUnder tag >> String.join "\n\n" >> Tree.trimmedUnlessBlank
 
 
 toAbout : Node -> List Node -> About
 toAbout head records =
     let
-        submitter : Node
-        submitter =
-            List.filter (hasTag "SUBM") records
-                |> List.head
-                |> Maybe.withDefault (Node { xref = "", tag = "SUBM", value = "", children = [] })
+        ( submitters, otherRecords ) =
+            records
+                |> List.filter (\record -> not (List.any (\tag -> hasTag tag record) [ "INDI", "FAM", "TRLR" ]))
+                |> List.partition (\(Node record) -> record.tag == "SUBM" && record.xref == value "SUBM" head)
 
-        joined : String -> List (Maybe String) -> Maybe String
-        joined separator =
-            List.filterMap identity >> String.join separator >> Tree.knownText
-
-        program : Maybe Node
-        program =
-            child "SOUR" head
+        ofSubmitter : (Node -> Maybe a) -> Maybe a
+        ofSubmitter read =
+            List.head submitters |> Maybe.andThen read
 
         ofProgram : String -> Maybe String
         ofProgram tag =
-            Maybe.andThen (textOf tag) program
-
-        date : Maybe Node
-        date =
-            child "DATE" head
+            child "SOUR" head |> Maybe.andThen (textOf tag)
     in
-    { description = joined "\n\n" (List.map (text >> Tree.knownText) (children "NOTE" head))
-    , author = textOf "NAME" submitter
+    { description = paragraphsUnder "NOTE" head
+    , author = ofSubmitter (textOf "NAME")
     , address =
-        child "ADDR" submitter
+        ofSubmitter (child "ADDR")
             |> Maybe.andThen
                 (\address ->
-                    joined "\n" (Tree.knownText (text address) :: List.map (\tag -> textOf tag address) addressParts)
+                    Tree.joinKnown "\n" (Tree.trimmedUnlessBlank (text address) :: List.map (\tag -> textOf tag address) addressParts)
                 )
-    , phone = textOf "PHON" submitter
-    , email = textOf "EMAIL" submitter
+    , phone = ofSubmitter (textOf "PHON")
+    , email = ofSubmitter (textOf "EMAIL")
     , madeWith =
-        joined ", "
-            [ joined " " [ firstKnown [ ofProgram "NAME", textOf "SOUR" head ], ofProgram "VERS" ]
+        Tree.joinKnown ", "
+            [ Tree.joinKnown " " [ Tree.firstKnown [ ofProgram "NAME", textOf "SOUR" head ], ofProgram "VERS" ]
             , ofProgram "CORP"
             ]
-    , exportedOn = joined " " [ textOf "DATE" head |> Maybe.andThen toDate |> Maybe.map Date.toText, Maybe.andThen (textOf "TIME") date ]
+    , exportedOn =
+        Tree.joinKnown " "
+            [ textOf "DATE" head |> Maybe.andThen toDate |> Maybe.map Date.toText
+            , child "DATE" head |> Maybe.andThen (textOf "TIME")
+            ]
     , originalFile = textOf "FILE" head
-    , otherRecords =
-        (head :: records)
-            |> List.filter (\record -> not (List.any (\tag -> hasTag tag record) [ "INDI", "FAM", "TRLR" ]))
-            |> unread 0 [ readFirst "HEAD" headReads, readFirst "SUBM" submitterReads ]
+    , unreadGedcom =
+        (head :: submitters ++ otherRecords)
+            |> linesWithoutField 0 [ onlyFirst "HEAD" headFields, onlyFirst "SUBM" submitterFields |> onlyIf (\record -> List.member record submitters) ]
     }
-
-
-firstKnown : List (Maybe a) -> Maybe a
-firstKnown =
-    List.filterMap identity >> List.head
 
 
 addressParts : List String
@@ -291,8 +294,8 @@ addressParts =
     [ "ADR1", "ADR2", "ADR3", "CITY", "STAE", "POST", "CTRY" ]
 
 
-toPerson : Node -> Person
-toPerson (Node indi) =
+toPerson : List Family -> Node -> Person
+toPerson families (Node indi) =
     let
         name : Name
         name =
@@ -317,18 +320,11 @@ toPerson (Node indi) =
                 , born = born.date
                 , birthPlace = born.place
                 , christening = event "CHR" (Node indi)
-                , burial = event "BURI" (Node indi)
                 , occupation = textOf "OCCU" (Node indi)
-                , story =
-                    children "NOTE" (Node indi)
-                        |> List.map text
-                        |> List.filter (not << isPointer)
-                        |> List.filterMap Tree.knownText
-                        |> String.join "\n\n"
-                        |> Tree.knownText
+                , story = paragraphsUnder "NOTE" (Node indi)
                 , sources = countSources indi.children 0
                 , sourceNotes = sourceNotes (Node indi)
-                , otherRecords = unread 1 personReads indi.children
+                , unreadGedcom = linesWithoutField 1 (personFields families indi.xref) indi.children
             }
 
         buriedOrDead : Bool
@@ -342,7 +338,7 @@ toPerson (Node indi) =
                 Living
 
             else
-                Died (event "DEAT" (Node indi))
+                Died { death = event "DEAT" (Node indi), burial = event "BURI" (Node indi) }
     }
 
 
@@ -414,7 +410,7 @@ splitName name =
         String.words given
             |> List.filter (String.endsWith "*")
             |> List.head
-            |> Maybe.andThen (clean >> Tree.knownText)
+            |> Maybe.andThen (clean >> Tree.trimmedUnlessBlank)
     , surname = clean surname
     , suffix = clean suffix
     }
@@ -427,19 +423,15 @@ its own is left among the other records.
 sourceNotes : Node -> Maybe String
 sourceNotes indi =
     let
-        cited : Node -> List String
-        cited =
-            children "SOUR" >> List.map text >> List.filter (not << isPointer) >> List.filterMap Tree.knownText
-
         citedFor : ( String, String ) -> List String
         citedFor ( tag, label ) =
-            child tag indi |> Maybe.map cited |> Maybe.withDefault [] |> List.map (\source -> label ++ ": " ++ source)
+            child tag indi |> Maybe.map (wordsUnder "SOUR") |> Maybe.withDefault [] |> List.map (\source -> label ++ ": " ++ source)
     in
-    (cited indi
+    (wordsUnder "SOUR" indi
         ++ List.concatMap citedFor [ ( "BIRT", "Birth" ), ( "CHR", "Christening" ), ( "DEAT", "Death" ), ( "BURI", "Burial" ), ( "OCCU", "Occupation" ) ]
     )
         |> String.join "\n"
-        |> Tree.knownText
+        |> Tree.trimmedUnlessBlank
 
 
 isPointer : String -> Bool
@@ -528,7 +520,7 @@ toFamily ((Node fam) as node) =
                 Divorced (event "DIV" node).date
         }
     , children = List.map nodeValue (children "CHIL" node)
-    , otherRecords = unread 1 familyReads fam.children
+    , unreadGedcom = linesWithoutField 1 familyFields fam.children
     }
 
 
@@ -536,100 +528,132 @@ toFamily ((Node fam) as node) =
 -- WHAT HAS NO FIELD
 
 
-{-| Lines that are read into a field of ours, with the lines nested in them
-that are. Only the first line with the tag is read, unless `every` one is.
--}
-type Read
-    = Read
+type Field
+    = Field
         { tag : String
-        , every : Bool
+        , occurrences : OccurrencesRead
         , understood : Node -> Bool
-        , nested : List Read
+        , nested : List Field
         }
 
 
-readFirst : String -> List Read -> Read
-readFirst tag nested =
-    Read { tag = tag, every = False, understood = always True, nested = nested }
+type OccurrencesRead
+    = OnlyFirst
+    | Every
 
 
-readEvery : String -> List Read -> Read
-readEvery tag nested =
-    Read { tag = tag, every = True, understood = always True, nested = nested }
+onlyFirst : String -> List Field -> Field
+onlyFirst tag nested =
+    Field { tag = tag, occurrences = OnlyFirst, understood = always True, nested = nested }
 
 
-onlyIf : (Node -> Bool) -> Read -> Read
-onlyIf understood (Read read) =
-    Read { read | understood = understood }
+every : String -> List Field -> Field
+every tag nested =
+    Field { tag = tag, occurrences = Every, understood = always True, nested = nested }
 
 
-continuations : List Read
+onlyIf : (Node -> Bool) -> Field -> Field
+onlyIf condition (Field field) =
+    Field { field | understood = \node -> field.understood node && condition node }
+
+
+continuations : List Field
 continuations =
-    [ readEvery "CONT" [], readEvery "CONC" [] ]
+    [ every "CONT" [], every "CONC" [] ]
 
 
-readText : String -> Read
-readText tag =
-    readFirst tag continuations
+firstText : String -> Field
+firstText tag =
+    onlyFirst tag continuations
 
 
-readNotPointers : String -> Read
-readNotPointers tag =
-    readEvery tag continuations |> onlyIf (text >> isPointer >> not)
+everyText : String -> Field
+everyText tag =
+    every tag continuations |> onlyIf (text >> isPointer >> not)
 
 
-headReads : List Read
-headReads =
-    -- GEDC and CHAR only tell how the file itself was written.
-    [ readFirst "GEDC" [ readFirst "VERS" [], readFirst "FORM" [] ]
-    , readFirst "CHAR" [ readFirst "VERS" [] ]
-    , readFirst "SUBM" []
-    , readEvery "NOTE" continuations
-    , readText "FILE"
-    , readFirst "DATE" [ readText "TIME" ]
-    , readFirst "SOUR" [ readText "VERS", readText "CORP" ] |> onlyIf (child "NAME" >> (==) Nothing)
+headFields : List Field
+headFields =
+    howTheFileWasWritten
+        ++ [ onlyFirst "SUBM" []
+           , everyText "NOTE"
+           , firstText "FILE"
+           , onlyFirst "DATE" [ firstText "TIME" ]
+           , onlyFirst "SOUR" [ firstText "VERS", firstText "CORP" ] |> onlyIf (child "NAME" >> (==) Nothing)
+           ]
+
+
+howTheFileWasWritten : List Field
+howTheFileWasWritten =
+    [ onlyFirst "GEDC" [ onlyFirst "VERS" [], onlyFirst "FORM" [] ]
+    , onlyFirst "CHAR" [ onlyFirst "VERS" [] ]
     ]
 
 
-submitterReads : List Read
-submitterReads =
-    [ readText "NAME"
-    , readFirst "ADDR" (continuations ++ List.map readText addressParts)
-    , readText "PHON"
-    , readText "EMAIL"
+submitterFields : List Field
+submitterFields =
+    [ firstText "NAME"
+    , onlyFirst "ADDR" (continuations ++ List.map firstText addressParts)
+    , firstText "PHON"
+    , firstText "EMAIL"
     ]
 
 
-personReads : List Read
-personReads =
-    [ readFirst "NAME" [] |> onlyIf (nodeValue >> splitName >> .suffix >> String.isEmpty)
-    , readFirst "SEX" [] |> onlyIf (\sex -> toSex (nodeValue sex) /= Nothing || nodeValue sex == "U")
-    , readEvent "BIRT"
-    , readEvent "CHR" |> onlyIf hasDateOrPlace
-    , readEvent "DEAT"
-    , readEvent "BURI" |> onlyIf hasDateOrPlace
-    , readFirst "OCCU" (readNotPointers "SOUR" :: continuations)
-    , readNotPointers "NOTE"
-    , readNotPointers "SOUR"
-    , readEvery "FAMC" []
-    , readEvery "FAMS" []
+personFields : List Family -> PersonId -> List Field
+personFields families id =
+    let
+        familyLists : (Family -> List PersonId) -> Node -> Bool
+        familyLists members family =
+            List.any (\listed -> listed.id == nodeValue family && List.member id (members listed)) families
+
+        hasNoSuffix : Node -> Bool
+        hasNoSuffix =
+            nodeValue >> splitName >> .suffix >> String.isEmpty
+
+        starsOneNameAtMost : Node -> Bool
+        starsOneNameAtMost node =
+            List.length (String.indexes "*" (nodeValue node)) <= 1
+    in
+    [ onlyFirst "NAME" [] |> onlyIf hasNoSuffix |> onlyIf starsOneNameAtMost
+    , onlyFirst "SEX" [] |> onlyIf (\sex -> toSex (nodeValue sex) /= Nothing || nodeValue sex == "U")
+    , eventField "BIRT"
+    , eventField "CHR" |> onlyIf hasDateOrPlace
+    , eventField "DEAT"
+    , eventField "BURI" |> onlyIf hasDateOrPlace
+    , onlyFirst "OCCU" (everyText "SOUR" :: continuations)
+    , everyText "NOTE"
+    , everyText "SOUR"
+    , every "FAMC" [] |> onlyIf (familyLists .children)
+    , every "FAMS" [] |> onlyIf (familyLists .partners)
     ]
 
 
-familyReads : List Read
-familyReads =
-    [ readText "HUSB"
-    , readText "WIFE"
-    , readEvery "CHIL" []
-    , readFirst "MARR" [ readText "DATE", readText "PLAC", readText "TYPE" ]
+familyFields : List Field
+familyFields =
+    [ firstText "HUSB"
+    , firstText "WIFE"
+    , every "CHIL" []
+    , onlyFirst "MARR" [ firstText "DATE", firstText "PLAC", firstText "TYPE" ]
         |> onlyIf (\marriage -> hasDateOrPlace marriage || textOf "TYPE" marriage /= Nothing)
-    , readFirst "DIV" [ readText "DATE" ]
+        |> onlyIf hasNoWords
+    , onlyFirst "DIV" [ firstText "DATE" ] |> onlyIf hasNoWords
     ]
 
 
-readEvent : String -> Read
-readEvent tag =
-    readFirst tag [ readText "DATE", readText "PLAC", readNotPointers "SOUR" ]
+eventField : String -> Field
+eventField tag =
+    onlyFirst tag [ firstText "DATE", firstText "PLAC", everyText "SOUR" ]
+        |> onlyIf hasNoWords
+
+
+hasNoWords : Node -> Bool
+hasNoWords node =
+    List.member (nodeValue node) [ "", yesItHappened ]
+
+
+yesItHappened : String
+yesItHappened =
+    "Y"
 
 
 hasDateOrPlace : Node -> Bool
@@ -637,44 +661,50 @@ hasDateOrPlace node =
     eventOf (Just node) /= Tree.unknownEvent
 
 
-unread : Int -> List Read -> List Node -> Maybe String
-unread level reads nodes =
-    unreadNodes reads nodes
+linesWithoutField : Int -> List Field -> List Node -> Maybe String
+linesWithoutField level fields nodes =
+    nodesWithoutField fields nodes
         |> List.concatMap (writtenOut level)
         |> String.join "\n"
-        |> Tree.knownText
+        |> Tree.trimmedUnlessBlank
 
 
-{-| A line with something unread nested in it is kept too, to say what that
-belongs to.
--}
-unreadNodes : List Read -> List Node -> List Node
-unreadNodes reads nodes =
+nodesWithoutField : List Field -> List Node -> List Node
+nodesWithoutField fields nodes =
     -- IGNORE TCO: recurses only into nested lines, a handful of levels deep
-    List.foldl
-        (\(Node node) ( kept, seen ) ->
-            ( case List.filter (\(Read read) -> read.tag == node.tag) reads of
-                (Read read) :: _ ->
-                    if read.understood (Node node) && (read.every || not (Set.member node.tag seen)) then
-                        case unreadNodes read.nested node.children of
-                            [] ->
-                                kept
+    let
+        keepUnlessRead : Node -> ( List Node, Set String ) -> ( List Node, Set String )
+        keepUnlessRead (Node node) ( kept, seen ) =
+            let
+                isRead : Field -> Bool
+                isRead (Field field) =
+                    (field.tag == node.tag)
+                        && field.understood (Node node)
+                        && (field.occurrences == Every || not (Set.member node.tag seen))
 
-                            nested ->
-                                Node { node | children = nested } :: kept
+                keptOfNode : List Node
+                keptOfNode =
+                    case List.filter isRead fields of
+                        (Field { nested }) :: _ ->
+                            nodesWithoutField nested node.children |> withParentIfAny (Node node)
 
-                    else
-                        Node node :: kept
-
-                [] ->
-                    Node node :: kept
-            , Set.insert node.tag seen
-            )
-        )
-        ( [], Set.empty )
-        nodes
+                        [] ->
+                            [ Node node ]
+            in
+            ( keptOfNode ++ kept, Set.insert node.tag seen )
+    in
+    List.foldl keepUnlessRead ( [], Set.empty ) nodes
         |> Tuple.first
         |> List.reverse
+
+
+withParentIfAny : Node -> List Node -> List Node
+withParentIfAny (Node parent) nested =
+    if List.isEmpty nested then
+        []
+
+    else
+        [ Node { parent | children = nested } ]
 
 
 writtenOut : Int -> Node -> List String
@@ -697,7 +727,7 @@ treeName path =
         |> List.reverse
         |> List.head
         |> Maybe.map (String.split "." >> List.head >> Maybe.withDefault "")
-        |> Maybe.andThen Tree.knownText
+        |> Maybe.andThen Tree.trimmedUnlessBlank
         |> Maybe.withDefault "Family tree"
 
 

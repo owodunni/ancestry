@@ -3,8 +3,10 @@ module Format.GedcomTest exposing (suite)
 import Bytes.Encode
 import Date
 import Dict
+import Document
 import Expect
 import Format.Gedcom as Gedcom
+import Format.Json as Json
 import Fuzz exposing (Fuzzer)
 import Test exposing (Test)
 import Tree exposing (Death(..), Divorce(..), Person, Sex(..))
@@ -99,20 +101,31 @@ suite =
                                     , birthPlace = Just "Skåne"
                                     , occupation = Just "Snickare"
                                     , story = Just "Bodde i Malmö.\nFlyttade sen."
-                                    , otherRecords = Just "1 CHAN\n2 DATE 19 DEC 2007\n3 TIME 16:56:00"
+                                    , unreadGedcom = Just "1 CHAN\n2 DATE 19 DEC 2007\n3 TIME 16:56:00"
                                 }
                             )
                         )
-        , Test.test "reads christening, death and burial, with the sources written there" <|
+        , Test.test "reads christening, death and burial" <|
             \() ->
                 Gedcom.parse file
-                    |> Result.map (Tree.person "@2@" >> Maybe.map (\p -> [ ( p.born, Nothing ), ( p.christening.date, p.christening.place ), ( p.burial.date, p.burial.place ) ]))
-                    |> Expect.equal (Ok (Just [ ( Nothing, Nothing ), ( Date.fromText "about 1850", Nothing ), ( Date.fromText "4 Apr 1901", Just "Ystad" ) ]))
+                    |> Result.map (Tree.person "@2@" >> Maybe.map (\p -> ( p.born, p.christening, p.death )))
+                    |> Expect.equal
+                        (Ok
+                            (Just
+                                ( Nothing
+                                , { date = Date.fromText "about 1850", place = Nothing }
+                                , Died
+                                    { death = { date = Date.fromText "1 Apr 1901", place = Just "Ystad" }
+                                    , burial = { date = Date.fromText "4 Apr 1901", place = Just "Ystad" }
+                                    }
+                                )
+                            )
+                        )
         , Test.test "a source in words is noted with what it is for, and counted" <|
             \() ->
                 Gedcom.parse file
-                    |> Result.map (Tree.person "@2@" >> Maybe.map (\p -> ( p.sources, p.sourceNotes, p.death )))
-                    |> Expect.equal (Ok (Just ( 1, Just "Death: Kyrkbok", Died { date = Date.fromText "1 Apr 1901", place = Just "Ystad" } )))
+                    |> Result.map (Tree.person "@2@" >> Maybe.map (\p -> ( p.sources, p.sourceNotes )))
+                    |> Expect.equal (Ok (Just ( 1, Just "Death: Kyrkbok" )))
         , Test.test "the christening tells the year of an unknown birth" <|
             \() ->
                 Gedcom.parse file
@@ -132,7 +145,7 @@ suite =
                             , madeWith = Just "Disgen 8.2a, Föreningen DIS"
                             , exportedOn = Just "10 Sep 2022 12:14:58"
                             , originalFile = Just "C:\\Users\\Someone\\trad.ged"
-                            , otherRecords = Just "0 HEAD\n1 SOUR Disgen\n2 CORP Föreningen DIS\n3 ADDR Gamla Linköping\n0 @N1@ NOTE Lös"
+                            , unreadGedcom = Just "0 HEAD\n1 SOUR Disgen\n2 CORP Föreningen DIS\n3 ADDR Gamla Linköping\n0 @N1@ NOTE Lös"
                             }
                         )
         , Test.test "dates keep what is vague or damaged about them" <|
@@ -151,7 +164,7 @@ suite =
         , Test.test "a surname may have slashes in it" <|
             \() ->
                 personWith [ "1 NAME Carl /Berg/Dahl/" ]
-                    |> Maybe.map (\p -> ( p.given, p.surname, p.otherRecords ))
+                    |> Maybe.map (\p -> ( p.given, p.surname, p.unreadGedcom ))
                     |> Expect.equal (Just ( "Carl", "Berg/Dahl", Nothing ))
         , Test.test "what has no field is kept as it was written, with the lines it belongs to" <|
             \() ->
@@ -166,20 +179,48 @@ suite =
                     , "1 FAMC @F1@"
                     , "2 PEDI adopted"
                     ]
-                    |> Maybe.andThen .otherRecords
+                    |> Maybe.andThen .unreadGedcom
                     |> Expect.equal
                         (Just "1 NAME John /Smith/ Jr.\n1 BIRT\n2 AGNC Parish\n1 OCCU Farmer\n1 NOTE @N1@\n1 FAMC @F1@\n2 PEDI adopted")
+        , Test.fuzz (Fuzz.list (Fuzz.oneOfValues linesWithAWord)) "no word about a person is lost, however often and wherever it is written" <|
+            \templates ->
+                let
+                    numbered : List ( String, List String )
+                    numbered =
+                        List.indexedMap (\index template -> ( "word" ++ String.fromInt index ++ "x", template )) templates
+                            |> List.map (\( word, template ) -> ( word, List.map (String.replace "WORD" word) template ))
+
+                    saved : String
+                    saved =
+                        ([ "0 HEAD", "0 @I1@ INDI" ] ++ List.concatMap Tuple.second numbered)
+                            |> String.join "\n"
+                            |> Gedcom.parse
+                            |> Result.map (Document.fromTree >> Json.encode)
+                            |> Result.withDefault ""
+                in
+                List.filter (\( word, _ ) -> not (String.contains word saved)) numbered
+                    |> Expect.equal []
+        , Test.test "a note at the start of the file that points to a record is kept with it" <|
+            \() ->
+                Gedcom.parse "0 HEAD\n1 NOTE @N1@\n0 @N1@ NOTE Hello"
+                    |> Result.map (.about >> (\about -> ( about.description, about.unreadGedcom )))
+                    |> Expect.equal (Ok ( Nothing, Just "0 HEAD\n1 NOTE @N1@\n0 @N1@ NOTE Hello" ))
+        , Test.test "the author is the submitter the header points to, and others are kept" <|
+            \() ->
+                Gedcom.parse "0 HEAD\n1 SUBM @S2@\n0 @S1@ SUBM\n1 NAME Ann\n0 @S2@ SUBM\n1 NAME Bo"
+                    |> Result.map (.about >> (\about -> ( about.author, about.unreadGedcom )))
+                    |> Expect.equal (Ok ( Just "Bo", Just "0 @S1@ SUBM\n1 NAME Ann" ))
         , Test.fuzz (Fuzz.list (Fuzz.oneOfValues unmodelledLines)) "lines with tags we do not know are never lost" <|
             \lines ->
                 personWith lines
-                    |> Maybe.andThen .otherRecords
+                    |> Maybe.andThen .unreadGedcom
                     |> Maybe.withDefault ""
                     |> Expect.equal (String.join "\n" lines)
         , Test.test "someone born long ago with no death recorded has died" <|
             \() ->
                 Gedcom.parse file
                     |> Result.map (Tree.person "@3@" >> Maybe.map .death)
-                    |> Expect.equal (Ok (Just (Died Tree.unknownEvent)))
+                    |> Expect.equal (Ok (Just (Died Tree.unknownDeathAndBurial)))
         , Test.test "reads families and names the tree after the file" <|
             \() ->
                 Gedcom.parse file
@@ -197,7 +238,7 @@ suite =
                                     , divorce = Divorced (Date.fromText "30 Aug 1890")
                                     }
                                 , children = [ "@1@" ]
-                                , otherRecords = Just "1 DIV\n2 DATE 31 AUG 1890"
+                                , unreadGedcom = Just "1 DIV\n2 DATE 31 AUG 1890"
                                 }
                               ]
                             )
@@ -249,6 +290,34 @@ bornOn written =
     personWith [ "1 BIRT", "2 DATE " ++ written ]
         |> Maybe.map (\p -> ( Maybe.map Date.toText p.born, Tree.birthYear p ))
         |> Maybe.withDefault ( Nothing, Nothing )
+
+
+linesWithAWord : List (List String)
+linesWithAWord =
+    List.concatMap
+        (\event ->
+            [ [ "1 " ++ event ++ " WORD", "2 DATE 1850" ]
+            , [ "1 " ++ event, "2 DATE WORD" ]
+            , [ "1 " ++ event, "2 PLAC WORD" ]
+            , [ "1 " ++ event, "2 SOUR WORD" ]
+            , [ "1 " ++ event, "2 SOUR @WORD@" ]
+            , [ "1 " ++ event, "2 AGNC WORD" ]
+            ]
+        )
+        [ "BIRT", "CHR", "DEAT", "BURI" ]
+        ++ [ [ "1 NAME WORD /Berg/" ]
+           , [ "1 NAME Allan* WORD* /Berg/" ]
+           , [ "1 NAME Allan /Berg/ WORD" ]
+           , [ "1 SEX WORD" ]
+           , [ "1 OCCU WORD" ]
+           , [ "1 OCCU Smith", "2 SOUR WORD" ]
+           , [ "1 NOTE WORD" ]
+           , [ "1 NOTE Long", "2 CONT WORD" ]
+           , [ "1 NOTE @WORD@" ]
+           , [ "1 SOUR WORD" ]
+           , [ "1 FAMC @WORD@" ]
+           , [ "1 FAMS @WORD@" ]
+           ]
 
 
 unmodelledLines : List String

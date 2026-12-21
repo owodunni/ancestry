@@ -237,8 +237,8 @@ addingAndRemoving =
                     halfSiblings =
                         { sampleTree
                             | families =
-                                [ Sample.family "alone" [ "thomas" ] [ "william", "rose" ]
-                                , Sample.family "thomas-ellen" [ "thomas", "ellen" ] [ "albert" ]
+                                [ Sample.familyWithUnknownMarriage "alone" [ "thomas" ] [ "william", "rose" ]
+                                , Sample.familyWithUnknownMarriage "thomas-ellen" [ "thomas", "ellen" ] [ "albert" ]
                                 ]
                         }
                 in
@@ -470,8 +470,8 @@ linking =
                         , about = Tree.unknownAbout
                         , people = Dict.filter (\id _ -> List.member id [ "thomas", "ellen", "rose" ]) Sample.tree.people
                         , families =
-                            [ Sample.family "alone" [ "thomas" ] [ "rose" ]
-                            , Sample.family "rose-ellen" [ "ellen", "rose" ] []
+                            [ Sample.familyWithUnknownMarriage "alone" [ "thomas" ] [ "rose" ]
+                            , Sample.familyWithUnknownMarriage "rose-ellen" [ "ellen", "rose" ] []
                             ]
                         }
                 in
@@ -518,7 +518,7 @@ linking =
                     -- As some imported files are: Thomas is his own great-great-grandson.
                     looped : Document
                     looped =
-                        Document.fromTree { sampleTree | families = Sample.family "loop" [ "lily" ] [ "thomas" ] :: sampleTree.families }
+                        Document.fromTree { sampleTree | families = Sample.familyWithUnknownMarriage "loop" [ "lily" ] [ "thomas" ] :: sampleTree.families }
                 in
                 [ Document.addRelative fixedIds 7 Spouse "johan" looped |> Result.toMaybe |> Maybe.map (always ())
                 , Document.link 7 "linked" Parent "johan" "lily" looped |> Result.toMaybe |> Maybe.map (always ())
