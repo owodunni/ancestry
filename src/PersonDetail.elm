@@ -1,10 +1,10 @@
-module PersonDetail exposing (Detail(..), label, set, setLiving, shown)
+module PersonDetail exposing (Detail(..), label, set, setLiving, sexLabel, shown)
 
 {-| The details of a person that can be edited one at a time, as text.
 -}
 
 import Date exposing (Date)
-import Tree exposing (Death(..), Event, Person)
+import Tree exposing (Death(..), DeathAndBurial, Event, Person, Sex(..))
 
 
 type Detail
@@ -12,7 +12,7 @@ type Detail
     | CallName
     | Surname
     | BirthSurname
-    | Born
+    | BirthDate
     | BirthPlace
     | ChristeningDate
     | ChristeningPlace
@@ -41,7 +41,7 @@ label detail =
         BirthSurname ->
             "Surname at birth"
 
-        Born ->
+        BirthDate ->
             "Birth date"
 
         BirthPlace ->
@@ -81,14 +81,13 @@ label detail =
 shown : Detail -> Person -> String
 shown detail p =
     let
-        died : Event
-        died =
+        { death, burial } =
             case p.death of
-                Died facts ->
-                    facts
+                Died deathAndBurial ->
+                    deathAndBurial
 
                 Living ->
-                    Tree.unknownEvent
+                    Tree.unknownDeathAndBurial
     in
     case detail of
         Given ->
@@ -103,7 +102,7 @@ shown detail p =
         BirthSurname ->
             p.birthSurname
 
-        Born ->
+        BirthDate ->
             date p.born
 
         BirthPlace ->
@@ -116,16 +115,16 @@ shown detail p =
             text p.christening.place
 
         DeathDate ->
-            date died.date
+            date death.date
 
         DeathPlace ->
-            text died.place
+            text death.place
 
         BurialDate ->
-            date p.burial.date
+            date burial.date
 
         BurialPlace ->
-            text p.burial.place
+            text burial.place
 
         Occupation ->
             text p.occupation
@@ -140,8 +139,6 @@ shown detail p =
             text p.sourceNotes
 
 
-{-| A count of sources that does not read as a number leaves it as it was.
--}
 set : Detail -> String -> Person -> Person
 set detail typed p =
     let
@@ -151,28 +148,32 @@ set detail typed p =
 
         known : Maybe String
         known =
-            Tree.knownText typed
+            Tree.trimmedUnlessBlank typed
 
         christening : Event
         christening =
             p.christening
 
-        burial : Event
-        burial =
-            p.burial
-
-        updateDeath : (Event -> Event) -> Death
-        updateDeath change =
+        onceDied : (DeathAndBurial -> DeathAndBurial) -> Person
+        onceDied change =
             case p.death of
-                Died facts ->
-                    Died (change facts)
+                Died deathAndBurial ->
+                    { p | death = Died (change deathAndBurial) }
 
                 Living ->
                     if known == Nothing then
-                        Living
+                        p
 
                     else
-                        Died (change Tree.unknownEvent)
+                        { p | death = Died (change Tree.unknownDeathAndBurial) }
+
+        changeDeath : (Event -> Event) -> Person
+        changeDeath change =
+            onceDied (\facts -> { facts | death = change facts.death })
+
+        changeBurial : (Event -> Event) -> Person
+        changeBurial change =
+            onceDied (\facts -> { facts | burial = change facts.burial })
     in
     case detail of
         Given ->
@@ -187,7 +188,7 @@ set detail typed p =
         BirthSurname ->
             { p | birthSurname = trimmed }
 
-        Born ->
+        BirthDate ->
             { p | born = Date.fromText typed }
 
         BirthPlace ->
@@ -200,16 +201,16 @@ set detail typed p =
             { p | christening = { christening | place = known } }
 
         DeathDate ->
-            { p | death = updateDeath (\facts -> { facts | date = Date.fromText typed }) }
+            changeDeath (\death -> { death | date = Date.fromText typed })
 
         DeathPlace ->
-            { p | death = updateDeath (\facts -> { facts | place = known }) }
+            changeDeath (\death -> { death | place = known })
 
         BurialDate ->
-            { p | burial = { burial | date = Date.fromText typed } }
+            changeBurial (\burial -> { burial | date = Date.fromText typed })
 
         BurialPlace ->
-            { p | burial = { burial | place = known } }
+            changeBurial (\burial -> { burial | place = known })
 
         Occupation ->
             { p | occupation = known }
@@ -218,21 +219,26 @@ set detail typed p =
             { p | story = known }
 
         Sources ->
-            { p | sources = String.toInt trimmed |> Maybe.map (max 0) |> Maybe.withDefault p.sources }
+            { p | sources = sourceCount typed |> Maybe.withDefault p.sources }
 
         SourceNotes ->
             { p | sourceNotes = known }
 
 
+sourceCount : String -> Maybe Int
+sourceCount =
+    String.trim >> String.toInt >> Maybe.map (max 0)
+
+
 setLiving : Bool -> Person -> Person
 setLiving living p =
     if living then
-        { p | death = Living, burial = Tree.unknownEvent }
+        { p | death = Living }
 
     else
         case p.death of
             Living ->
-                { p | death = Died Tree.unknownEvent }
+                { p | death = Died Tree.unknownDeathAndBurial }
 
             Died _ ->
                 p
@@ -246,3 +252,16 @@ date =
 text : Maybe String -> String
 text =
     Maybe.withDefault ""
+
+
+sexLabel : Sex -> String
+sexLabel sex =
+    case sex of
+        Female ->
+            "Female"
+
+        Male ->
+            "Male"
+
+        OtherSex ->
+            "Other"

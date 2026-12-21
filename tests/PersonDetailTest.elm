@@ -42,7 +42,7 @@ suite =
                     |> Expect.equal ( "Rosie", Nothing )
         , Test.test "a date is kept in any words, and an empty one is forgotten" <|
             \() ->
-                [ PersonDetail.set Born "about 1897 " rose, PersonDetail.set Born "" rose, PersonDetail.set Born " 1898 " rose ]
+                [ PersonDetail.set BirthDate "about 1897 " rose, PersonDetail.set BirthDate "" rose, PersonDetail.set BirthDate " 1898 " rose ]
                     |> List.map .born
                     |> Expect.equal [ Date.fromText "about 1897", Nothing, Just (Date.fromYear 1898) ]
         , Test.test "a place of death for someone living records them as dead" <|
@@ -50,7 +50,7 @@ suite =
                 { rose | death = Living }
                     |> PersonDetail.set DeathPlace "York"
                     |> .death
-                    |> Expect.equal (Died { date = Nothing, place = Just "York" })
+                    |> Expect.equal (Died { death = { date = Nothing, place = Just "York" }, burial = Tree.unknownEvent })
         , Test.test "an empty death field leaves the living alive" <|
             \() ->
                 { rose | death = Living }
@@ -61,7 +61,7 @@ suite =
             \() ->
                 [ PersonDetail.setLiving False { rose | death = Living }, PersonDetail.setLiving True rose ]
                     |> List.map .death
-                    |> Expect.equal [ Died { date = Nothing, place = Nothing }, Living ]
+                    |> Expect.equal [ Died Tree.unknownDeathAndBurial, Living ]
         , Test.test "sources are a count, never below nothing" <|
             \() ->
                 [ PersonDetail.set Sources "3" rose, PersonDetail.set Sources "-2" rose, PersonDetail.set Sources "several" rose ]
@@ -83,7 +83,7 @@ someone =
 
 allDetails : List Detail
 allDetails =
-    [ Given, CallName, Surname, BirthSurname, Born, BirthPlace, ChristeningDate, ChristeningPlace, DeathDate, DeathPlace, BurialDate, BurialPlace, Occupation, Story, Sources, SourceNotes ]
+    [ Given, CallName, Surname, BirthSurname, BirthDate, BirthPlace, ChristeningDate, ChristeningPlace, DeathDate, DeathPlace, BurialDate, BurialPlace, Occupation, Story, Sources, SourceNotes ]
 
 
 detail : Fuzzer Detail

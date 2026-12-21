@@ -60,7 +60,7 @@ set detail typed about =
     let
         known : Maybe String
         known =
-            Tree.knownText typed
+            Tree.trimmedUnlessBlank typed
     in
     case detail of
         Description ->

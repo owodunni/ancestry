@@ -14,15 +14,15 @@ suite =
             \date ->
                 Date.fromText (Date.toText date)
                     |> Expect.equal (Just date)
-        , Test.fuzz Fuzz.int "a year is that year" <|
+        , Test.fuzz (Fuzz.intRange 100 9999) "a year is that year" <|
             \year ->
                 Date.year (Date.fromYear year)
                     |> Expect.equal (Just year)
         , Test.test "the year is found in other words" <|
             \() ->
-                [ "16 May 1845", "1845-05-16", "c.1845", "1845?", "between 1845 and 1850", "11 Apr !912", "one spring" ]
+                [ "16 May 1845", "1845-05-16", "c.1845", "1845?", "between 1845 and 1850", "11 Apr !912", "18450516", "one spring" ]
                     |> List.map (Date.fromText >> Maybe.andThen Date.year)
-                    |> Expect.equal [ Just 1845, Just 1845, Just 1845, Just 1845, Just 1845, Nothing, Nothing ]
+                    |> Expect.equal [ Just 1845, Just 1845, Just 1845, Just 1845, Just 1845, Nothing, Nothing, Nothing ]
         , Test.test "blank text is no date" <|
             \() ->
                 Date.fromText "  " |> Expect.equal Nothing

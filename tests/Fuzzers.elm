@@ -22,15 +22,15 @@ tree =
         |> Fuzz.andThen
             (\count ->
                 Fuzz.map4
-                    (\name about people families ->
+                    (\name aboutTree people families ->
                         { name = name
-                        , about = about
+                        , about = aboutTree
                         , people = Dict.fromList (List.map (\p -> ( p.id, p )) people)
                         , families = bornIntoOneFamilyOnly families |> withoutMarryingAncestors
                         }
                     )
                     Fuzz.string
-                    aboutTree
+                    about
                     (Fuzz.sequence (List.map person (List.range 0 (count - 1))))
                     (Fuzz.listOfLengthBetween 0 count (familyWithChildrenListedAfterPartners count)
                         |> Fuzz.map (List.indexedMap (\index f -> { f | id = "f" ++ String.fromInt index }))
@@ -96,8 +96,7 @@ person index =
         |> Fuzz.andMap (Fuzz.maybe date)
         |> Fuzz.andMap (Fuzz.maybe Fuzz.string)
         |> Fuzz.andMap event
-        |> Fuzz.andMap (Fuzz.oneOf [ Fuzz.constant Living, Fuzz.map Died event ])
-        |> Fuzz.andMap event
+        |> Fuzz.andMap (Fuzz.oneOf [ Fuzz.constant Living, Fuzz.map2 (\death burial -> Died { death = death, burial = burial }) event event ])
         |> Fuzz.andMap (Fuzz.maybe Fuzz.string)
         |> Fuzz.andMap (Fuzz.maybe Fuzz.string)
         |> Fuzz.andMap (Fuzz.maybe Fuzz.string)
@@ -107,8 +106,6 @@ person index =
         |> Fuzz.andMap (Fuzz.maybe Fuzz.string)
 
 
-{-| Mostly a year or a day, sometimes any words at all.
--}
 date : Fuzzer Date
 date =
     Fuzz.oneOf
@@ -139,8 +136,8 @@ marriage =
         (Fuzz.oneOf [ Fuzz.constant NotDivorced, Fuzz.map Divorced (Fuzz.maybe date) ])
 
 
-aboutTree : Fuzzer About
-aboutTree =
+about : Fuzzer About
+about =
     Fuzz.map About (Fuzz.maybe Fuzz.string)
         |> Fuzz.andMap (Fuzz.maybe Fuzz.string)
         |> Fuzz.andMap (Fuzz.maybe Fuzz.string)
@@ -160,7 +157,7 @@ familyWithChildrenListedAfterPartners count =
             Fuzz.intRange 0 (count - 1)
     in
     Fuzz.map4
-        (\partners married childPicks otherRecords ->
+        (\partners itsMarriage childPicks unreadGedcom ->
             let
                 eldest : Int
                 eldest =
@@ -168,8 +165,8 @@ familyWithChildrenListedAfterPartners count =
             in
             { id = ""
             , partners = List.map personId (unique partners)
-            , marriage = married
-            , otherRecords = otherRecords
+            , marriage = itsMarriage
+            , unreadGedcom = unreadGedcom
             , children = List.filter (\pick -> pick > eldest) childPicks |> unique |> List.map personId
             }
         )
@@ -266,7 +263,7 @@ applyEdit edit doc =
             { doc | name = revise tieBreaker False (\_ -> "Tree " ++ String.fromInt tieBreaker) doc.name }
 
         EditAbout tieBreaker ->
-            { doc | about = revise tieBreaker False (\about -> { about | author = Just ("Author " ++ String.fromInt tieBreaker) }) doc.about }
+            { doc | about = revise tieBreaker False (\old -> { old | author = Just ("Author " ++ String.fromInt tieBreaker) }) doc.about }
 
         EditPerson target tieBreaker ->
             { doc
@@ -277,7 +274,7 @@ applyEdit edit doc =
         EditFamily target tieBreaker ->
             { doc
                 | families =
-                    updateNthKeyWrappingAround target (revise tieBreaker (modBy 5 tieBreaker == 0) (\f -> { f | otherRecords = Just (String.fromInt tieBreaker) })) doc.families
+                    updateNthKeyWrappingAround target (revise tieBreaker (modBy 5 tieBreaker == 0) (\f -> { f | unreadGedcom = Just (String.fromInt tieBreaker) })) doc.families
             }
 
         MoveChild target tieBreaker ->

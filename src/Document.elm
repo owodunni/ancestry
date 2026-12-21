@@ -66,7 +66,7 @@ type alias TieBreaker =
 type alias Partnership =
     { partners : List PersonId
     , marriage : Marriage
-    , otherRecords : Maybe String
+    , unreadGedcom : Maybe String
     }
 
 
@@ -87,7 +87,7 @@ fromTree tree =
     , people = Dict.map (\_ p -> imported p) tree.people
     , families =
         tree.families
-            |> List.map (\family -> ( family.id, imported { partners = family.partners, marriage = family.marriage, otherRecords = family.otherRecords } ))
+            |> List.map (\family -> ( family.id, imported { partners = family.partners, marriage = family.marriage, unreadGedcom = family.unreadGedcom } ))
             |> Dict.fromList
     , children =
         tree.families
@@ -143,7 +143,7 @@ toTree document =
                     , partners = List.filter (\p -> Dict.member p people) partnership.partners
                     , marriage = partnership.marriage
                     , children = Dict.get id children |> Maybe.withDefault [] |> liveChildren
-                    , otherRecords = partnership.otherRecords
+                    , unreadGedcom = partnership.unreadGedcom
                     }
                 )
     }
@@ -168,7 +168,12 @@ live elements =
 
 rename : TieBreaker -> String -> Document -> Document
 rename tieBreaker name document =
-    { document | name = revised tieBreaker (\_ -> name) document.name }
+    case Tree.trimmedUnlessBlank name of
+        Just newName ->
+            { document | name = revised tieBreaker (\_ -> newName) document.name }
+
+        Nothing ->
+            document
 
 
 updateAbout : TieBreaker -> (About -> About) -> Document -> Document
@@ -250,7 +255,7 @@ addRelative ids tieBreaker relative id document =
                         Living
 
                     else
-                        Died Tree.unknownEvent
+                        Died Tree.unknownDeathAndBurial
 
                 surname : String
                 surname =
@@ -318,7 +323,7 @@ link tieBreaker newFamily relative id other document =
         startFamily : List PersonId -> List PersonId -> Document
         startFamily partners children =
             { document
-                | families = Dict.insert newFamily (created tieBreaker { partners = partners, marriage = Tree.unknownMarriage, otherRecords = Nothing }) document.families
+                | families = Dict.insert newFamily (created tieBreaker { partners = partners, marriage = Tree.unknownMarriage, unreadGedcom = Nothing }) document.families
                 , children =
                     List.indexedMap (\order child -> ( ( newFamily, child ), created tieBreaker { order = order } )) children
                         |> List.foldl (\( key, place ) -> Dict.insert key place) document.children
@@ -621,9 +626,22 @@ revertUnlessChangedSince tieBreaker change document =
         revertIn field =
             revertElements tieBreaker (field change.after) (field change.before) (field document)
 
-        name : Reverted Int String
+        revertOne : (Document -> Versioned a) -> { document : Versioned a, before : Versioned a, after : Versioned a }
+        revertOne field =
+            let
+                reverted : Reverted Int a
+                reverted =
+                    revertIn (field >> Dict.singleton 0)
+
+                orUnchanged : Dict Int (Versioned a) -> Versioned a
+                orUnchanged =
+                    Dict.get 0 >> Maybe.withDefault (field document)
+            in
+            { document = orUnchanged reverted.document, before = orUnchanged reverted.before, after = orUnchanged reverted.after }
+
+        name : { document : Versioned String, before : Versioned String, after : Versioned String }
         name =
-            revertIn (.name >> Dict.singleton 0)
+            revertOne .name
 
         people : Reverted PersonId Person
         people =
@@ -637,39 +655,32 @@ revertUnlessChangedSince tieBreaker change document =
         children =
             revertIn .children
 
-        about : Reverted Int About
+        about : { document : Versioned About, before : Versioned About, after : Versioned About }
         about =
-            revertIn (.about >> Dict.singleton 0)
+            revertOne .about
     in
-    ( { name = only document.name name.document
-      , about = only document.about about.document
+    ( { name = name.document
+      , about = about.document
       , people = people.document
       , families = families.document
       , children = children.document
       }
     , { before =
-            { name = only document.name name.before
-            , about = only document.about about.before
+            { name = name.before
+            , about = about.before
             , people = people.before
             , families = families.before
             , children = children.before
             }
       , after =
-            { name = only document.name name.after
-            , about = only document.about about.after
+            { name = name.after
+            , about = about.after
             , people = people.after
             , families = families.after
             , children = children.after
             }
       }
     )
-
-
-{-| The element of a `Dict.singleton 0`, or how it was if it is not there.
--}
-only : Versioned a -> Dict Int (Versioned a) -> Versioned a
-only unchanged =
-    Dict.get 0 >> Maybe.withDefault unchanged
 
 
 {-| After `undone` was reverted by writing `reverse`, tells another step

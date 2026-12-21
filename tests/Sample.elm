@@ -1,4 +1,4 @@
-module Sample exposing (document, family, featured, setFeatured, setPhoto, tree)
+module Sample exposing (document, familyWithUnknownMarriage, featured, setFeatured, setPhoto, tree)
 
 {-| A made-up family to test with: five generations and four
 surnames, some people well documented and some barely known.
@@ -36,20 +36,18 @@ tree =
     , about = Tree.unknownAbout
     , people = Dict.fromList (List.map (\p -> ( p.id, p )) people)
     , families =
-        [ family "thomas-ellen" [ "thomas", "ellen" ] [ "william", "albert", "rose" ] |> marriedIn 1889
-        , family "johan-maria" [ "johan", "maria" ] [ "ingrid" ]
-        , family "albert-ingrid" [ "albert", "ingrid" ] [ "margaret", "peter" ] |> marriedIn 1922
-        , family "margaret-raymond" [ "margaret", "raymond" ] [ "grace", "samuel" ] |> marriedIn 1950
-        , family "grace-david" [ "grace", "david" ] [ "lily" ] |> marriedIn 1981
+        [ familyWithUnknownMarriage "thomas-ellen" [ "thomas", "ellen" ] [ "william", "albert", "rose" ] |> marriedIn 1889
+        , familyWithUnknownMarriage "johan-maria" [ "johan", "maria" ] [ "ingrid" ]
+        , familyWithUnknownMarriage "albert-ingrid" [ "albert", "ingrid" ] [ "margaret", "peter" ] |> marriedIn 1922
+        , familyWithUnknownMarriage "margaret-raymond" [ "margaret", "raymond" ] [ "grace", "samuel" ] |> marriedIn 1950
+        , familyWithUnknownMarriage "grace-david" [ "grace", "david" ] [ "lily" ] |> marriedIn 1981
         ]
     }
 
 
-{-| Nothing known about the marriage.
--}
-family : FamilyId -> List PersonId -> List PersonId -> Family
-family id partners children =
-    { id = id, partners = partners, marriage = Tree.unknownMarriage, children = children, otherRecords = Nothing }
+familyWithUnknownMarriage : FamilyId -> List PersonId -> List PersonId -> Family
+familyWithUnknownMarriage id partners children =
+    { id = id, partners = partners, marriage = Tree.unknownMarriage, children = children, unreadGedcom = Nothing }
 
 
 marriedIn : Int -> Family -> Family
@@ -89,7 +87,7 @@ people =
 
 died : PersonId -> String -> String -> String -> ( Maybe Int, Maybe String ) -> ( Maybe Int, Maybe String ) -> Maybe String -> Int -> Person
 died id given surname birthSurname birth ( deathYear, deathPlace ) occupation sources =
-    person id given surname birthSurname birth occupation sources (Died { date = Maybe.map Date.fromYear deathYear, place = deathPlace })
+    person id given surname birthSurname birth occupation sources (Died { death = { date = Maybe.map Date.fromYear deathYear, place = deathPlace }, burial = Tree.unknownEvent })
 
 
 living : PersonId -> String -> String -> String -> ( Int, String ) -> Maybe String -> Int -> Person

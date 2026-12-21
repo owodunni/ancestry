@@ -1,6 +1,7 @@
 module Tree exposing
     ( About
     , Death(..)
+    , DeathAndBurial
     , Divorce(..)
     , Event
     , Family
@@ -17,14 +18,17 @@ module Tree exposing
     , deathYear
     , directLine
     , familiesOf
+    , firstKnown
     , focus
+    , joinKnown
     , joinsSomeone
-    , knownText
     , parentsOf
     , person
     , surnames
     , tangles
+    , trimmedUnlessBlank
     , unknownAbout
+    , unknownDeathAndBurial
     , unknownEvent
     , unknownMarriage
     , unnamed
@@ -53,8 +57,6 @@ type alias PersonId =
 type alias Person =
     { id : PersonId
     , given : String
-
-    -- Which of the given names they went by, or a nickname.
     , callName : Maybe String
     , surname : String
     , birthSurname : String
@@ -63,16 +65,13 @@ type alias Person =
     , birthPlace : Maybe String
     , christening : Event
     , death : Death
-    , burial : Event
     , occupation : Maybe String
     , photoUrl : Maybe String
     , story : Maybe String
     , sources : Int
     , sourceNotes : Maybe String
     , featured : Bool
-
-    -- What an imported file said that has no field here, as lines of GEDCOM.
-    , otherRecords : Maybe String
+    , unreadGedcom : Maybe String
     }
 
 
@@ -84,7 +83,18 @@ type Sex
 
 type Death
     = Living
-    | Died Event
+    | Died DeathAndBurial
+
+
+type alias DeathAndBurial =
+    { death : Event
+    , burial : Event
+    }
+
+
+unknownDeathAndBurial : DeathAndBurial
+unknownDeathAndBurial =
+    { death = unknownEvent, burial = unknownEvent }
 
 
 type alias Event =
@@ -110,14 +120,13 @@ unnamed id =
     , birthPlace = Nothing
     , christening = unknownEvent
     , death = Living
-    , burial = unknownEvent
     , occupation = Nothing
     , photoUrl = Nothing
     , story = Nothing
     , sources = 0
     , sourceNotes = Nothing
     , featured = False
-    , otherRecords = Nothing
+    , unreadGedcom = Nothing
     }
 
 
@@ -135,13 +144,18 @@ deathYear p =
         Living ->
             Nothing
 
-        Died death ->
-            yearOfFirstKnown [ death.date, p.burial.date ]
+        Died { death, burial } ->
+            yearOfFirstKnown [ death.date, burial.date ]
 
 
 yearOfFirstKnown : List (Maybe Date) -> Maybe Int
 yearOfFirstKnown =
-    List.filterMap (Maybe.andThen Date.year) >> List.head
+    List.map (Maybe.andThen Date.year) >> firstKnown
+
+
+firstKnown : List (Maybe a) -> Maybe a
+firstKnown =
+    List.filterMap identity >> List.head
 
 
 type alias FamilyId =
@@ -153,7 +167,7 @@ type alias Family =
     , partners : List PersonId
     , marriage : Marriage
     , children : List PersonId
-    , otherRecords : Maybe String
+    , unreadGedcom : Maybe String
     }
 
 
@@ -183,8 +197,6 @@ type alias Tree =
     }
 
 
-{-| About the tree as a whole: who keeps it, and the file it came from.
--}
 type alias About =
     { description : Maybe String
     , author : Maybe String
@@ -194,7 +206,7 @@ type alias About =
     , madeWith : Maybe String
     , exportedOn : Maybe String
     , originalFile : Maybe String
-    , otherRecords : Maybe String
+    , unreadGedcom : Maybe String
     }
 
 
@@ -208,14 +220,17 @@ unknownAbout =
     , madeWith = Nothing
     , exportedOn = Nothing
     , originalFile = Nothing
-    , otherRecords = Nothing
+    , unreadGedcom = Nothing
     }
 
 
-{-| Text without the spaces around it; blank text is not known.
--}
-knownText : String -> Maybe String
-knownText text =
+joinKnown : String -> List (Maybe String) -> Maybe String
+joinKnown separator =
+    List.filterMap identity >> String.join separator >> trimmedUnlessBlank
+
+
+trimmedUnlessBlank : String -> Maybe String
+trimmedUnlessBlank text =
     if String.isEmpty (String.trim text) then
         Nothing
 

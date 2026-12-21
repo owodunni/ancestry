@@ -1,8 +1,5 @@
 module MarriageDetail exposing (Detail(..), label, set, setDivorced, shown)
 
-{-| The details of a marriage that can be edited one at a time, as text.
--}
-
 import Date
 import Tree exposing (Divorce(..), Marriage)
 
@@ -60,10 +57,10 @@ set detail typed marriage =
             { marriage | date = Date.fromText typed }
 
         MarriagePlace ->
-            { marriage | place = Tree.knownText typed }
+            { marriage | place = Tree.trimmedUnlessBlank typed }
 
         MarriageNote ->
-            { marriage | note = Tree.knownText typed }
+            { marriage | note = Tree.trimmedUnlessBlank typed }
 
         DivorceDate ->
             case ( marriage.divorce, Date.fromText typed ) of
