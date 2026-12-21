@@ -10,7 +10,7 @@ module Document exposing
     , imported
     , randomTieBreaker
     , reconcile
-    , restore
+    , revertUnlessChangedSince
     , toTree
     , updatePerson
     )
@@ -180,102 +180,90 @@ newer a b =
         a
 
 
-{-| Restoring `from` to `to` turns `to` back into `from`.
--}
 type alias Change =
-    { from : Document
-    , to : Document
+    { before : Document
+    , after : Document
     }
 
 
-{-| Writes back, as new versions, every element that differs between `from`
-and `to`, so undo reverts only that change and still wins over older copies.
-Elements changed since `from`, by us or another copy, are skipped as in
-Excalidraw. Returns the change that restores what was written.
--}
-restore : TieBreaker -> Change -> Document -> ( Document, Change )
-restore tieBreaker change document =
+revertUnlessChangedSince : TieBreaker -> Change -> Document -> ( Document, Change )
+revertUnlessChangedSince tieBreaker change document =
     let
-        restoreIn : (Document -> Dict comparable (Versioned a)) -> Restored comparable a
-        restoreIn field =
-            restoreElements tieBreaker (field change.from) (field change.to) (field document)
+        revertIn : (Document -> Dict comparable (Versioned a)) -> Reverted comparable a
+        revertIn field =
+            revertElements tieBreaker (field change.after) (field change.before) (field document)
 
-        name : Restored Int String
+        name : Reverted Int String
         name =
-            restoreIn (.name >> Dict.singleton 0)
+            revertIn (.name >> Dict.singleton 0)
 
-        people : Restored PersonId Person
+        people : Reverted PersonId Person
         people =
-            restoreIn .people
+            revertIn .people
 
-        families : Restored FamilyId Partnership
+        families : Reverted FamilyId Partnership
         families =
-            restoreIn .families
+            revertIn .families
 
-        children : Restored ( FamilyId, PersonId ) ChildPlace
+        children : Reverted ( FamilyId, PersonId ) ChildPlace
         children =
-            restoreIn .children
+            revertIn .children
 
-        nameIn : Dict Int (Versioned String) -> Versioned String
-        nameIn =
+        nameOrUnchanged : Dict Int (Versioned String) -> Versioned String
+        nameOrUnchanged =
             Dict.get 0 >> Maybe.withDefault document.name
     in
-    ( { name = nameIn name.document, people = people.document, families = families.document, children = children.document }
-    , { from = { name = nameIn name.from, people = people.from, families = families.from, children = children.from }
-      , to = { name = nameIn name.to, people = people.to, families = families.to, children = children.to }
+    ( { name = nameOrUnchanged name.document, people = people.document, families = families.document, children = children.document }
+    , { before = { name = nameOrUnchanged name.before, people = people.before, families = families.before, children = children.before }
+      , after = { name = nameOrUnchanged name.after, people = people.after, families = families.after, children = children.after }
       }
     )
 
 
-type alias Restored comparable a =
+type alias Reverted comparable a =
     { document : Dict comparable (Versioned a)
-    , from : Dict comparable (Versioned a)
-    , to : Dict comparable (Versioned a)
+    , before : Dict comparable (Versioned a)
+    , after : Dict comparable (Versioned a)
     }
 
 
-restoreElements : TieBreaker -> Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Restored comparable a
-restoreElements tieBreaker from to current =
+revertElements : TieBreaker -> Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Dict comparable (Versioned a) -> Reverted comparable a
+revertElements tieBreaker after before currentElements =
     let
-        restoreTo : comparable -> Maybe (Versioned a) -> Versioned a -> Restored comparable a -> Restored comparable a
-        restoreTo key expected target restored =
+        revertTo : comparable -> Maybe (Versioned a) -> Versioned a -> Reverted comparable a -> Reverted comparable a
+        revertTo key expectedCurrent original reverted =
             let
-                element : Maybe (Versioned a)
-                element =
-                    Dict.get key restored.document
+                current : Maybe (Versioned a)
+                current =
+                    Dict.get key reverted.document
             in
-            if Maybe.map versionOf element == Maybe.map versionOf expected then
+            if Maybe.map versionOf current == Maybe.map versionOf expectedCurrent then
                 let
                     rewritten : Versioned a
                     rewritten =
-                        rewrittenAs tieBreaker target (Maybe.withDefault target element)
+                        { original | version = (Maybe.withDefault original current).version + 1, tieBreaker = tieBreaker }
                 in
-                { document = Dict.insert key rewritten restored.document
-                , from = Dict.insert key rewritten restored.from
-                , to = Dict.update key (always expected) restored.to
+                { document = Dict.insert key rewritten reverted.document
+                , before = Dict.update key (always expectedCurrent) reverted.before
+                , after = Dict.insert key rewritten reverted.after
                 }
 
             else
-                restored
+                reverted
     in
     Dict.merge
-        (\key added -> restoreTo key (Just added) { added | deleted = True })
-        (\key a b ->
-            if versionOf a == versionOf b then
+        (\key added -> revertTo key (Just added) { added | deleted = True })
+        (\key changed original ->
+            if versionOf changed == versionOf original then
                 identity
 
             else
-                restoreTo key (Just a) b
+                revertTo key (Just changed) original
         )
-        (\key added -> restoreTo key Nothing added)
-        from
-        to
-        { document = current, from = Dict.empty, to = Dict.empty }
-
-
-rewrittenAs : TieBreaker -> Versioned a -> Versioned a -> Versioned a
-rewrittenAs tieBreaker target element =
-    revised tieBreaker (always target.value) { element | deleted = target.deleted }
+        (\key removed -> revertTo key Nothing removed)
+        after
+        before
+        { document = currentElements, before = Dict.empty, after = Dict.empty }
 
 
 versionOf : Versioned a -> ( Int, TieBreaker )

@@ -205,15 +205,15 @@ update msg model =
             )
 
         SetFeatured id featured ->
-            ( edit (\tieBreaker -> Document.updatePerson tieBreaker id (\p -> { p | featured = featured })) model
-            , relayoutSoon
+            ( editAndRecord (\tieBreaker -> Document.updatePerson tieBreaker id (\p -> { p | featured = featured })) model
+            , relayoutAfterRepaint
             )
 
         Undo ->
-            ( changeDocument History.undo model, relayoutSoon )
+            ( updateDocumentAndHistory History.undo model, relayoutAfterRepaint )
 
         Redo ->
-            ( changeDocument History.redo model, relayoutSoon )
+            ( updateDocumentAndHistory History.redo model, relayoutAfterRepaint )
 
         FocusOn id lineage ->
             refocus (Just (Focus id lineage)) model
@@ -546,9 +546,9 @@ jsonName name =
         name
 
 
-edit : (Document.TieBreaker -> Document -> Document) -> Model -> Model
-edit change =
-    changeDocument
+editAndRecord : (Document.TieBreaker -> Document -> Document) -> Model -> Model
+editAndRecord change =
+    updateDocumentAndHistory
         (\tieBreaker before history ->
             let
                 after : Document
@@ -559,8 +559,8 @@ edit change =
         )
 
 
-changeDocument : (Document.TieBreaker -> Document -> History -> Maybe ( Document, History )) -> Model -> Model
-changeDocument change model =
+updateDocumentAndHistory : (Document.TieBreaker -> Document -> History -> Maybe ( Document, History )) -> Model -> Model
+updateDocumentAndHistory change model =
     let
         ( tieBreaker, seed ) =
             Random.step Document.randomTieBreaker model.seed
@@ -577,10 +577,8 @@ changeDocument change model =
         { model | seed = seed }
 
 
-{-| Deferred so the card repaints before the slow relayout.
--}
-relayoutSoon : Cmd Msg
-relayoutSoon =
+relayoutAfterRepaint : Cmd Msg
+relayoutAfterRepaint =
     Process.sleep 30 |> Task.perform (\_ -> Relayout)
 
 
@@ -674,14 +672,14 @@ viewHeader model =
             ]
         , case model.file of
             Just { history } ->
-                Html.div [ Attr.class "flex gap-2 font-sans text-[15px] print:hidden", Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
+                Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
                     [ fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
                     , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
                     ]
 
             Nothing ->
                 Html.text ""
-        , Html.nav [ Attr.class "flex gap-2 font-sans text-[15px] print:hidden", Attr.attribute "aria-label" "File" ]
+        , Html.nav [ toolbarClass, Attr.attribute "aria-label" "File" ]
             [ fileButton [ Events.onClick Import ] "Import…"
             , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
             ]
@@ -693,6 +691,11 @@ viewHeader model =
 droppedFile : Decode.Decoder File
 droppedFile =
     Decode.at [ "dataTransfer", "files" ] (Decode.index 0 File.decoder)
+
+
+toolbarClass : Html.Attribute msg
+toolbarClass =
+    Attr.class "flex gap-2 font-sans text-[15px] print:hidden"
 
 
 fileButton : List (Html.Attribute Msg) -> String -> Html Msg
