@@ -174,7 +174,7 @@ threeCopiesEditedApart =
 addingAndRemoving : Test
 addingAndRemoving =
     Test.describe "adding and removing"
-        [ Test.fuzz someoneAndNewRelative "a new relative is related as asked, and the tree stays well formed" <|
+        [ Test.fuzz Fuzzers.someoneAndWayToRelate "a new relative is related as asked, and the tree stays well formed" <|
             \( ( tree, id ), asked ) ->
                 case Document.addRelative fixedIds 7 asked id (Document.fromTree tree) |> Result.map Document.toTree of
                     Ok added ->
@@ -189,15 +189,11 @@ addingAndRemoving =
                     Err problem ->
                         ( problem, Tree.birthFamily id tree |> Maybe.map (.partners >> List.length) )
                             |> Expect.equal
-                                (case asked of
-                                    Parent ->
-                                        ( HasTwoParents, Just 2 )
+                                (if Document.isParent asked then
+                                    ( HasTwoParents, Just 2 )
 
-                                    ParentOfOnlyThem ->
-                                        ( HasTwoParents, Just 2 )
-
-                                    _ ->
-                                        ( NoParentsKnown, Nothing )
+                                 else
+                                    ( NoParentsKnown, Nothing )
                                 )
         , Test.fuzz Fuzzers.tree "someone added on their own joins no family, and changes nothing else" <|
             \tree ->
@@ -380,16 +376,6 @@ addingAndRemoving =
 fixedIds : RandomIds
 fixedIds =
     { person = "new-person", family = "new-family" }
-
-
-someoneAndNewRelative : Fuzzer ( ( Tree, PersonId ), Relative )
-someoneAndNewRelative =
-    Fuzzers.treeWithSomeone
-        |> Fuzz.andThen
-            (\( tree, id ) ->
-                Fuzz.oneOfValues (Fuzzers.waysToRelate id tree)
-                    |> Fuzz.map (Tuple.pair ( tree, id ))
-            )
 
 
 familyJoinsSomeone : Family -> Bool
@@ -587,13 +573,7 @@ type alias TwoAndHow =
 
 twoAndHow : Fuzzer TwoAndHow
 twoAndHow =
-    Fuzzers.treeWithTwo
-        |> Fuzz.andThen
-            (\( tree, id, other ) ->
-                Fuzz.oneOfValues
-                    (Fuzzers.waysToRelate id tree)
-                    |> Fuzz.map (TwoAndHow tree id other)
-            )
+    Fuzzers.twoAndWayToRelate |> Fuzz.map (\( ( tree, id, other ), relative ) -> TwoAndHow tree id other relative)
 
 
 editedSteps : Tree -> List Fuzzers.FamilyEdit -> List Document

@@ -1,4 +1,4 @@
-module Fuzzers exposing (Edit, FamilyEdit, applyEdits, applyFamilyEdit, editedDocument, edits, familyEdits, nthWrappingAround, tree, treeWithOneMarriageEach, treeWithSomeone, treeWithTwo, waysToRelate)
+module Fuzzers exposing (Edit, FamilyEdit, applyEdits, applyFamilyEdit, editedDocument, edits, familyEdits, nthWrappingAround, someoneAndWayToRelate, tree, treeWithOneMarriageEach, treeWithSomeone, treeWithTwo, twoAndWayToRelate)
 
 {-| Random family trees and documents for property tests.
 
@@ -247,9 +247,6 @@ nthWrappingAround n items =
     List.drop (modBy (max 1 (List.length items)) n) items |> List.head
 
 
-{-| Every way to relate someone to this person, half siblings through each
-of their parents included.
--}
 waysToRelate : PersonId -> Tree -> List Relative
 waysToRelate id t =
     Parent
@@ -258,7 +255,17 @@ waysToRelate id t =
         :: Sibling
         :: Child Nothing
         :: List.map (.id >> Just >> Child) (Tree.familiesOf id t)
-        ++ List.map HalfSibling (Tree.birthFamily id t |> Maybe.map .partners |> Maybe.withDefault [])
+        ++ List.map HalfSibling (Tree.parentsOf id t)
+
+
+someoneAndWayToRelate : Fuzzer ( ( Tree, PersonId ), Relative )
+someoneAndWayToRelate =
+    treeWithSomeone |> Fuzz.andThen (\( t, id ) -> Fuzz.oneOfValues (waysToRelate id t) |> Fuzz.map (Tuple.pair ( t, id )))
+
+
+twoAndWayToRelate : Fuzzer ( ( Tree, PersonId, PersonId ), Relative )
+twoAndWayToRelate =
+    treeWithTwo |> Fuzz.andThen (\( t, id, other ) -> Fuzz.oneOfValues (waysToRelate id t) |> Fuzz.map (Tuple.pair ( t, id, other )))
 
 
 updateNthKeyWrappingAround : Int -> (v -> v) -> Dict comparable v -> Dict comparable v
