@@ -8,9 +8,32 @@ import "@fontsource/inter/600.css";
 import "./style.css";
 import { Elm } from "./Main.elm";
 
+const sessionKey = "ancestry-session";
+
+// Storage can be turned off or full; the page still works without it, only
+// forgetting the tree on reload.
+function storedSession(): string | null {
+  try {
+    return localStorage.getItem(sessionKey);
+  } catch {
+    return null;
+  }
+}
+
 const app = Elm.Main.init({
   node: document.getElementById("app"),
-  flags: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
+  flags: {
+    randomSeed: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
+    session: storedSession(),
+  },
+});
+
+app.ports.storeSession.subscribe((session) => {
+  try {
+    localStorage.setItem(sessionKey, session);
+  } catch {
+    // Full or turned off: see storedSession.
+  }
 });
 
 let unsavedChanges = false;

@@ -1,4 +1,4 @@
-module Format.Json exposing (decode, encode)
+module Format.Json exposing (decode, documentDecoder, encode, toValue)
 
 {-| Our own JSON file format for a family tree.
 
@@ -42,24 +42,27 @@ version =
 well.
 -}
 encode : Document -> String
-encode document =
-    Encode.encode 2
-        (Encode.object
-            (List.concat
-                [ [ ( "format", Encode.string "ancestry" )
-                  , ( "version", Encode.int version )
-                  , ( "name", Encode.string document.name.value )
-                  ]
-                , if List.isEmpty (stampFields document.name) then
-                    []
+encode =
+    toValue >> Encode.encode 2
 
-                  else
-                    [ ( "renamed", Encode.object (stampFields document.name) ) ]
-                , [ ( "people", Encode.list (\p -> Encode.object (personFields p.value ++ stampFields p)) (Dict.values document.people) )
-                  , ( "families", Encode.list (encodeFamily (Document.childrenByFamily document)) (Dict.toList document.families) )
-                  ]
-                ]
-            )
+
+toValue : Document -> Encode.Value
+toValue document =
+    Encode.object
+        (List.concat
+            [ [ ( "format", Encode.string "ancestry" )
+              , ( "version", Encode.int version )
+              , ( "name", Encode.string document.name.value )
+              ]
+            , if List.isEmpty (stampFields document.name) then
+                []
+
+              else
+                [ ( "renamed", Encode.object (stampFields document.name) ) ]
+            , [ ( "people", Encode.list (\p -> Encode.object (personFields p.value ++ stampFields p)) (Dict.values document.people) )
+              , ( "families", Encode.list (encodeFamily (Document.childrenByFamily document)) (Dict.toList document.families) )
+              ]
+            ]
         )
 
 
@@ -156,6 +159,22 @@ decode text =
     Decode.decodeString decoder text
         |> Result.mapError (\_ -> "This is not a family tree file.")
         |> Result.andThen identity
+
+
+{-| The document as a part of some larger JSON.
+-}
+documentDecoder : Decoder Document
+documentDecoder =
+    decoder
+        |> Decode.andThen
+            (\result ->
+                case result of
+                    Ok document ->
+                        Decode.succeed document
+
+                    Err problem ->
+                        Decode.fail problem
+            )
 
 
 {-| The families of a file as they are written, children inside.

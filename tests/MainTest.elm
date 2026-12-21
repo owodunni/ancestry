@@ -11,6 +11,7 @@ import Json.Encode as Encode
 import Main exposing (Model, Msg(..))
 import PersonDetail exposing (Detail(..))
 import Sample
+import Session
 import Test exposing (Test)
 import Test.Html.Event as Event exposing (Event)
 import Test.Html.Query as Query
@@ -56,6 +57,29 @@ suite =
                     , .file >> Maybe.map (\file -> ( file.editing, file.selected /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
                     ]
                     started
+        , Test.test "after a reload, the tree carries on as it was left, unsaved changes and all" <|
+            \() ->
+                let
+                    edited : Model
+                    edited =
+                        opened |> step (AddRelative "margaret" Spouse)
+
+                    reloaded : Model
+                    reloaded =
+                        reload edited
+                in
+                Expect.all
+                    [ \_ -> Main.sessionOf reloaded |> Expect.equal (Main.sessionOf edited)
+                    , \_ -> reloaded.file |> Maybe.map .unsaved |> Expect.equal (Just True)
+                    , \_ -> reload opened |> .file |> Maybe.map .unsaved |> Expect.equal (Just False)
+                    , \_ -> Main.view reloaded |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
+                    ]
+                    ()
+        , Test.test "with nothing stored, or nothing readable, the welcome card shows" <|
+            \() ->
+                [ Nothing, Just "not a session" ]
+                    |> List.map (\session -> Main.start { randomSeed = 0, session = session } |> Tuple.first |> .file)
+                    |> Expect.equal [ Nothing, Nothing ]
         , Test.test "undoing the first person leaves an empty tree whose outlined card adds one" <|
             \() ->
                 step StartNewTree Main.init
@@ -849,6 +873,12 @@ cameraOf =
 opened : Model
 opened =
     step (Read "hartley.json" (Json.encode Sample.document)) Main.init
+
+
+reload : Model -> Model
+reload model =
+    Main.start { randomSeed = 0, session = Main.sessionOf model |> Maybe.map Session.encode }
+        |> Tuple.first
 
 
 step : Msg -> Model -> Model

@@ -1,4 +1,4 @@
-port module Main exposing (Draft, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, SheetPull, init, main, update, view)
+port module Main exposing (Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, Pointer, SheetPull, init, main, sessionOf, start, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -24,16 +24,17 @@ import NameSearch
 import PersonDetail exposing (Detail(..))
 import Process
 import Random
+import Session exposing (Session)
 import Svg
 import Svg.Attributes as SvgAttr
 import Task
 import Tree exposing (Death(..), Family, FamilyId, Lineage(..), Person, PersonId, Tree)
 
 
-main : Program Int Model Msg
+main : Program Flags Model Msg
 main =
     Browser.element
-        { init = \randomSeed -> ( { init | seed = Random.initialSeed randomSeed }, Cmd.none )
+        { init = start
         , update = update
         , view = view
         , subscriptions = subscriptions
@@ -144,6 +145,41 @@ init =
     }
 
 
+{-| `session` is what `storeSession` last stored, to carry on from.
+-}
+type alias Flags =
+    { randomSeed : Int
+    , session : Maybe String
+    }
+
+
+start : Flags -> ( Model, Cmd Msg )
+start flags =
+    let
+        seeded : Model
+        seeded =
+            { init | seed = Random.initialSeed flags.randomSeed }
+    in
+    case Maybe.andThen Session.decode flags.session of
+        Just session ->
+            let
+                file : OpenFile
+                file =
+                    openFile session.name session.document
+            in
+            ( { seeded | file = Just { file | savedTree = session.savedTree, unsaved = file.tree /= session.savedTree } }
+            , Cmd.batch [ zoomToFit, warnBeforeLeaving (file.tree /= session.savedTree) ]
+            )
+
+        Nothing ->
+            ( seeded, Cmd.none )
+
+
+sessionOf : Model -> Maybe Session
+sessionOf =
+    .file >> Maybe.map (\file -> { name = file.name, document = file.document, savedTree = file.savedTree })
+
+
 
 -- UPDATE
 
@@ -198,6 +234,9 @@ type Msg
 port warnBeforeLeaving : Bool -> Cmd msg
 
 
+port storeSession : String -> Cmd msg
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     let
@@ -208,11 +247,23 @@ update msg model =
         unsaved =
             .file >> Maybe.map .unsaved >> Maybe.withDefault False
     in
-    if unsaved next /= unsaved model then
-        ( next, Cmd.batch [ cmd, warnBeforeLeaving (unsaved next) ] )
+    ( next
+    , Cmd.batch
+        [ cmd
+        , if unsaved next /= unsaved model then
+            warnBeforeLeaving (unsaved next)
 
-    else
-        ( next, cmd )
+          else
+            Cmd.none
+
+        -- Unchanged parts are the same objects, so comparing them is cheap.
+        , if sessionOf next /= sessionOf model then
+            sessionOf next |> Maybe.map (Session.encode >> storeSession) |> Maybe.withDefault Cmd.none
+
+          else
+            Cmd.none
+        ]
+    )
 
 
 updateModel : Msg -> Model -> ( Model, Cmd Msg )

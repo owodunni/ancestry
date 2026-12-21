@@ -466,6 +466,37 @@ test("unlinks a child from their parents", async ({ page }) => {
   await expect(page.locator("svg.connectors path")).toHaveCount(13);
 });
 
+test("reloading the page keeps the tree and its unsaved changes", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await page.getByRole("textbox", { name: "Given names" }).fill("Rosie May");
+  await page.getByRole("textbox", { name: "Given names" }).press("Enter");
+  await expect(
+    page.getByRole("button", { name: /^Rosie May Hartley/ }),
+  ).toBeVisible();
+
+  await page.reload();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The Hartley family",
+  );
+  await expect(page.locator(".card")).toHaveCount(15);
+  await expect(
+    page.getByRole("button", { name: /^Rosie May Hartley/ }),
+  ).toBeVisible();
+  await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  expect((await download).suggestedFilename()).toBe("hartley.json");
+  expect(errors).toEqual([]);
+});
+
 test("warns before leaving with unsaved changes", async ({ page }) => {
   await page.goto("./");
   await importFile(page, hartley);

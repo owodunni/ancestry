@@ -100,6 +100,9 @@ than the current layout (62–69k px).
       outlined "John Doe" card where the tree would be; choosing the card
       starts a new tree with its first person. An empty tree shows the same
       card, which adds the first person.
+- [x] Keep the open tree in local storage, so reloading the page carries
+      on where it left off, unsaved changes still marked unsaved
+      (`src/Session.elm`). Undo history, selection and camera start afresh.
 - [ ] Name a tree: a new tree is called "Our family" until it can be
       renamed.
 - [ ] Save in place with the File System Access API.
