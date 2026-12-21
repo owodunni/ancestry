@@ -20,24 +20,28 @@ import Tree exposing (Lineage(..))
 suite : Test
 suite =
     Test.describe "Main"
-        [ Test.test "nothing is open at first: a welcome, with nothing to export" <|
+        [ Test.test "nothing is open at first: an outlined card in place of a tree, and nothing to export" <|
             \() ->
                 Main.view Main.init
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Welcome to Ancestry" ]
+                        [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Ancestry" ]
                         , Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 0)
-                        , Query.findAll [ Selector.tag "button", Selector.containing [ Selector.text "Export" ] ] >> Query.count (Expect.equal 0)
-                        , Query.hasNot [ Selector.tag "header" ]
+                        , Query.find [ Selector.class "card-placeholder" ] >> Query.has [ Selector.text "John Doe" ]
+                        , button "Export" >> Query.has [ Selector.disabled True ]
                         ]
-        , Test.test "the welcome starts a new tree or imports a file" <|
+        , Test.test "choosing the outlined card starts a new tree" <|
             \() ->
                 Main.view Main.init
                     |> Query.fromHtml
-                    |> Expect.all
-                        [ button "Start a new tree" >> Event.simulate Event.click >> Event.expect StartNewTree
-                        , button "Import a file…" >> Event.simulate Event.click >> Event.expect Import
-                        ]
+                    |> Query.find [ Selector.class "card-placeholder" ]
+                    |> Event.simulate Event.click
+                    |> Event.expect StartNewTree
+        , Test.test "the header imports a file, whether or not a tree is open" <|
+            \() ->
+                [ Main.init, opened ]
+                    |> List.map (Main.view >> Query.fromHtml >> button "Import…" >> Event.simulate Event.click >> Event.toResult)
+                    |> Expect.equal [ Ok Import, Ok Import ]
         , Test.test "the header imports a file" <|
             \() ->
                 Main.view opened
@@ -58,18 +62,16 @@ suite =
                     , .file >> Maybe.map (\file -> ( file.editing, file.selected /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
                     ]
                     started
-        , Test.test "undoing the first person leaves an empty tree that offers to add one" <|
+        , Test.test "undoing the first person leaves an empty tree whose outlined card adds one" <|
             \() ->
                 step StartNewTree Main.init
                     |> step Undo
                     |> step Relayout
                     |> Main.view
                     |> Query.fromHtml
-                    |> Expect.all
-                        [ Query.has [ Selector.text "Nobody is in this tree yet." ]
-                        , Query.has [ Selector.text "Nobody yet" ]
-                        , button "Add the first person" >> Event.simulate Event.click >> Event.expect AddPerson
-                        ]
+                    |> Query.find [ Selector.class "card-placeholder" ]
+                    |> Event.simulate Event.click
+                    |> Event.expect AddPerson
         , Test.test "the header adds someone with no relatives yet, showing the whole tree to make room" <|
             \() ->
                 let

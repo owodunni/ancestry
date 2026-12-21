@@ -190,6 +190,16 @@
     opacity: 0.25;
   }
 
+  /* Someone who could be here: drawn like a card, but only outlined. */
+  .card-placeholder {
+    @apply flex w-[168px] cursor-pointer flex-col rounded-[3px] border border-dashed border-line bg-card/60 px-3 py-2.5 text-left text-sm/[18px] text-ink-soft;
+  }
+
+  .card-placeholder:hover,
+  .card-placeholder:focus-visible {
+    @apply border-solid border-ink text-ink;
+  }
+
   .card-line {
     @apply truncate;
   }

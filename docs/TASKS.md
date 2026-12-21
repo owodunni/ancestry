@@ -93,9 +93,10 @@ than the current layout (62–69k px).
 - [x] Import and Export in the family header: import a file by picker,
       export it back as a download under the same name.
 - [x] Import a file by drag and drop.
-- [x] Welcome screen when no tree is open: its own layout in place of the
-      empty family header, with instructions on getting started. Starts a
-      new tree with its first person, or imports a file.
+- [x] Welcome screen when no tree is open: the usual header and an
+      outlined "John Doe" card where the tree would be; choosing the card
+      starts a new tree with its first person. An empty tree shows the same
+      card, which adds the first person.
 - [ ] Name a tree: a new tree is called "Our family" until it can be
       renamed.
 - [ ] Save in place with the File System Access API.

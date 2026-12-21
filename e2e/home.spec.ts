@@ -30,8 +30,7 @@ async function importFile(
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
   const chooser = page.waitForEvent("filechooser");
-  // "Import a file…" on the welcome screen, "Import…" once a tree is open.
-  await page.getByRole("button", { name: /^Import/ }).click();
+  await page.getByRole("button", { name: "Import…" }).click();
   await (await chooser).setFiles(file);
 }
 
@@ -44,7 +43,7 @@ async function warnsBeforeLeaving(page: Page): Promise<boolean> {
   });
 }
 
-test("welcomes a visitor with ways to start, and nothing to export", async ({
+test("starts with an outlined card in place of a tree, and nothing to export", async ({
   page,
 }) => {
   const errors = collectErrors(page);
@@ -52,18 +51,12 @@ test("welcomes a visitor with ways to start, and nothing to export", async ({
   await page.goto("./");
 
   await expect(page).toHaveTitle("Ancestry");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Welcome to Ancestry",
-  );
-  const choices = page.getByRole("list", { name: "Get started" });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ancestry");
   await expect(
-    choices.getByRole("button", { name: "Start a new tree" }),
-  ).toBeVisible();
-  await expect(
-    choices.getByRole("button", { name: "Import a file…" }),
+    page.getByRole("button", { name: "John Doe: start a new tree" }),
   ).toBeVisible();
   await expect(page.locator(".card")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Export" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Export" })).toBeDisabled();
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
   expect(errors).toEqual([]);
@@ -238,9 +231,7 @@ test("a file that is not a tree says why", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText(
     "notes.txt: This is not a family tree file.",
   );
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Welcome to Ancestry",
-  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ancestry");
 });
 
 test("the theme switches to dark colours", async ({ page }) => {
@@ -565,7 +556,9 @@ test("starts a new tree with its first person, and grows it from there", async (
 }) => {
   const errors = collectErrors(page);
   await page.goto("./");
-  await page.getByRole("button", { name: "Start a new tree" }).click();
+  await page
+    .getByRole("button", { name: "John Doe: start a new tree" })
+    .click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Our family",

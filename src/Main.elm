@@ -912,94 +912,77 @@ view model =
         , Events.preventDefaultOn "dragover" (Decode.succeed ( NoOp, True ))
         , Events.preventDefaultOn "drop" (Decode.map (\file -> ( Imported file, True )) droppedFile)
         ]
-        (case model.file of
+        [ viewHeader model
+        , case model.file of
             Just file ->
-                [ viewHeader model.importError file, viewTree file ]
+                viewTree file
 
             Nothing ->
-                [ viewWelcome model.importError ]
-        )
+                Html.main_ [ Attr.class "flex flex-1 items-center justify-center" ]
+                    [ placeholderCard StartNewTree "start a new tree" ]
+        ]
 
 
-{-| What to do when no tree is open: start one, or open a file.
+{-| An outlined card for someone not yet in the tree; choosing it adds them.
 -}
-viewWelcome : Maybe String -> Html Msg
-viewWelcome importError =
-    let
-        choice : { action : Msg, label : String, explanation : String } -> Html Msg
-        choice { action, label, explanation } =
-            Html.li [ Attr.class "flex flex-col items-start gap-2 rounded-lg border border-rule bg-card p-5" ]
-                [ Html.button
-                    [ Attr.type_ "button"
-                    , Attr.class "min-h-11 cursor-pointer rounded-lg bg-ink px-5 font-sans text-[15px] font-medium text-paper"
-                    , Events.onClick action
-                    ]
-                    [ Html.text label ]
-                , Html.p [ Attr.class "font-sans text-[15px] text-ink-soft" ] [ Html.text explanation ]
-                ]
-    in
-    Html.main_ [ Attr.class "mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-8 py-16" ]
-        [ Html.div []
-            [ Html.h1 [ Attr.class "text-5xl/tight font-semibold" ] [ Html.text "Welcome to Ancestry" ]
-            , Html.p [ Attr.class "mt-3 text-xl text-ink-soft italic" ]
-                [ Html.text "Draw your family as a tree worth framing. Your tree stays on your computer, as a file you open and save." ]
-            ]
-        , case importError of
-            Just error ->
-                Html.p [ Attr.class "font-sans text-[15px] text-unknown", Attr.attribute "role" "alert" ] [ Html.text error ]
-
-            Nothing ->
-                Html.text ""
-        , Html.ul [ Attr.class "grid gap-4 sm:grid-cols-2", Attr.attribute "aria-label" "Get started" ]
-            [ choice
-                { action = StartNewTree
-                , label = "Start a new tree"
-                , explanation = "Begin with one person, often yourself, then add their parents, partners and children."
-                }
-            , choice
-                { action = Import
-                , label = "Import a file…"
-                , explanation = "A tree saved from here (.json), or a GEDCOM file (.ged) from another genealogy program. You can also drop the file anywhere on this page."
-                }
-            ]
-        , Html.section [ Attr.class "font-sans text-[15px]" ]
-            [ Html.h2 [ sectionHeadingClass ] [ Html.text "Once a tree is open" ]
-            , Html.ol [ Attr.class "mt-3 list-decimal space-y-2 pl-5 text-ink-soft" ]
-                [ Html.li [] [ Html.text "Click someone to see what is known about them, and to show only their ancestors or descendants." ]
-                , Html.li [] [ Html.text "Choose Edit details to change them, to add or link relatives, or to remove them." ]
-                , Html.li [] [ Html.text "Drag to move around, and pinch or Ctrl+scroll to zoom. Undo takes back any change." ]
-                , Html.li [] [ Html.text "Export saves the tree to your computer. You are asked before leaving with changes not yet exported." ]
-                ]
-            ]
+placeholderCard : Msg -> String -> Html Msg
+placeholderCard action purpose =
+    Html.button
+        [ Attr.type_ "button"
+        , Attr.class "card-placeholder"
+        , Attr.attribute "aria-label" ("John Doe: " ++ purpose)
+        , Attr.title (String.left 1 (String.toUpper purpose) ++ String.dropLeft 1 purpose)
+        , Events.onClick action
+        ]
+        [ Html.span [ Attr.class "card-line card-name" ] [ Html.text "John Doe" ]
+        , Html.span [ Attr.class "card-line card-dates" ] [ Html.text "? – ?" ]
         ]
 
 
 {-| The family's name and summary, with the file buttons on the right, above
 where the side panel opens.
 -}
-viewHeader : Maybe String -> OpenFile -> Html Msg
-viewHeader importError file =
+viewHeader : Model -> Html Msg
+viewHeader model =
     Html.header [ Attr.class "flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-rule px-8 pt-6 pb-4" ]
         [ Html.div [ Attr.class "mr-auto" ]
-            [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ] [ Html.text file.tree.name ]
-            , Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text (generationsSurnamesAndSpan file) ]
-            , case importError of
-                Just error ->
-                    Html.p [ Attr.class "mt-2 font-sans text-[15px] text-unknown", Attr.attribute "role" "alert" ] [ Html.text error ]
+            (case model.file of
+                Just file ->
+                    [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ] [ Html.text file.tree.name ]
+                    , Html.p [ Attr.class "mt-1 text-lg text-ink-soft italic" ] [ Html.text (generationsSurnamesAndSpan file) ]
+                    , importErrorAlert model.importError
+                    ]
 
                 Nothing ->
-                    Html.text ""
-            ]
-        , Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
-            [ fileButton [ Events.onClick AddPerson ] "Add person"
-            , fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty file.history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
-            , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty file.history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
-            ]
+                    [ Html.h1 [ Attr.class "text-4xl/tight font-semibold" ] [ Html.text "Ancestry" ]
+                    , importErrorAlert model.importError
+                    ]
+            )
+        , case model.file of
+            Just file ->
+                Html.div [ toolbarClass, Attr.attribute "role" "group", Attr.attribute "aria-label" "Edit" ]
+                    [ fileButton [ Events.onClick AddPerson ] "Add person"
+                    , fileButton [ Events.onClick Undo, Attr.disabled (List.isEmpty file.history.past), Attr.attribute "aria-keyshortcuts" "Control+Z Meta+Z" ] "Undo"
+                    , fileButton [ Events.onClick Redo, Attr.disabled (List.isEmpty file.history.future), Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ] "Redo"
+                    ]
+
+            Nothing ->
+                Html.text ""
         , Html.nav [ toolbarClass, Attr.attribute "aria-label" "File" ]
             [ fileButton [ Events.onClick Import ] "Import…"
-            , fileButton [ Events.onClick Export ] "Export"
+            , fileButton [ Events.onClick Export, Attr.disabled (model.file == Nothing) ] "Export"
             ]
         ]
+
+
+importErrorAlert : Maybe String -> Html Msg
+importErrorAlert importError =
+    case importError of
+        Just error ->
+            Html.p [ Attr.class "mt-2 font-sans text-[15px] text-unknown", Attr.attribute "role" "alert" ] [ Html.text error ]
+
+        Nothing ->
+            Html.text ""
 
 
 {-| The first file dropped on the page; a drop with no file is ignored.
@@ -1047,10 +1030,8 @@ viewTree { tree, layout, focus, selected, editing, draft, linkForm, camera, sett
                 }
             ]
         , if Dict.isEmpty tree.people then
-            Html.div [ Attr.class "absolute inset-0 flex flex-col items-center justify-center gap-3 font-sans text-[15px] text-ink-soft" ]
-                [ Html.p [] [ Html.text "Nobody is in this tree yet." ]
-                , fileButton [ Events.onClick AddPerson ] "Add the first person"
-                ]
+            Html.div [ Attr.class "absolute inset-0 flex items-center justify-center" ]
+                [ placeholderCard AddPerson "add the first person" ]
 
           else
             Html.text ""
@@ -1120,7 +1101,7 @@ zoomButton attributes label =
 generationsSurnamesAndSpan : OpenFile -> String
 generationsSurnamesAndSpan { tree, layout } =
     if Dict.isEmpty tree.people then
-        "Nobody yet"
+        ""
 
     else
         let
