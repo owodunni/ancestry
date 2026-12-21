@@ -107,14 +107,15 @@ than the current layout (62–69k px).
       tree that cannot be opened is offered to download until the next tree
       opened replaces it.
 - [x] Photos: "Choose photo…" in the editor. A photo is made smaller in
-      the browser (longest side 1024 px, JPEG) and named after its content
+      the browser (longest side 512 px, JPEG) and named after its content
       (`media/<hash>.jpg`), which a person's `photoUrl` then holds
-      (`src/Media.elm`). A tree with photos exports as a zip: `tree.json`
+      (`src/Media.elm`). A tree with photos exports as `<name>.ancestry`, a zip by another
+      name (as `.jar` is): `tree.json`
       plus the `media/` files someone shows (`src/Format/Archive.elm`), and
-      a zip of the unzipped folder opens again. Photos outlive a reload in
+      a zip of the unzipped folder opens again, as `.ancestry` or `.zip`. Photos outlive a reload in
       IndexedDB, forgotten after a month unused.
 - [ ] Source documents as files: scans, PDFs and other records kept in the
-      zip beside photos, once sources are records of their own.
+      `.ancestry` file beside photos, once sources are records of their own.
 - [ ] Media for big trees: a small thumbnail for cards beside the full
       photo, so a chart of hundreds of photos stays light.
 - [ ] Name a tree: a new tree is called "Our family" until it can be

@@ -60,8 +60,8 @@ type alias Model =
 
 
 {-| A tree imported from a file, kept under the file's name so that exporting
-it writes a file of the same name, as our own JSON, or as a zip with the
-photos once it has some.
+it writes a file of the same name, as our own JSON, or as an `.ancestry`
+file with the photos once it has some.
 -}
 type alias OpenFile =
     { name : String
@@ -352,7 +352,7 @@ updateModel msg model =
             ( { model | menuOpen = not model.menuOpen }, Cmd.none )
 
         Import ->
-            ( { model | menuOpen = False }, File.Select.file [ "application/json", ".json", ".ged", "application/zip", ".zip" ] Imported )
+            ( { model | menuOpen = False }, File.Select.file [ ".ged", ".ancestry", "application/zip", ".zip" ] Imported )
 
         Imported file ->
             ( model
@@ -1030,26 +1030,26 @@ isGedcom name =
     String.endsWith ".ged" (String.toLower name)
 
 
-{-| Our own JSON, or a zip once there are photos to go with it.
+{-| Our own JSON, or an `.ancestry` file once there are photos to go with it.
 -}
 export : OpenFile -> Cmd Msg
 export file =
     if Archive.isArchive file.name || not (Dict.isEmpty (Media.usedIn file.tree file.media)) then
         Task.map2 (\zone now -> Archive.encode ( zone, now ) file.media file.document) Time.here Time.now
-            |> Task.perform (DownloadArchive (exportName ".zip" file.name))
+            |> Task.perform (DownloadArchive (exportName Archive.extension file.name))
 
     else
         downloadJson (exportName ".json" file.name) (Json.encode file.document)
 
 
-{-| "trad.ged" is exported as "trad.json", or "trad.zip" with photos.
+{-| "trad.ged" is exported as "trad.json", or "trad.ancestry" with photos.
 -}
 exportName : String -> String -> String
 exportName extension name =
     let
         knownExtension : Maybe String
         knownExtension =
-            List.filter (\known -> String.endsWith known (String.toLower name)) [ ".ged", ".json", ".zip" ] |> List.head
+            List.filter (\known -> String.endsWith known (String.toLower name)) [ ".ged", ".json", Archive.extension, ".zip" ] |> List.head
     in
     String.dropRight (knownExtension |> Maybe.map String.length |> Maybe.withDefault 0) name ++ extension
 

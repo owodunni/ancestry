@@ -1,6 +1,7 @@
-module Format.Archive exposing (decode, encode, isArchive)
+module Format.Archive exposing (decode, encode, extension, isArchive)
 
-{-| A tree with its photos, as one zip file:
+{-| A tree with its photos, as one `.ancestry` file. It is a zip file
+under another name, as a `.jar` or `.docx` is, so any zip tool opens it:
 
     tree.json        the tree, in our own JSON (`Format.Json`)
     media/3fa2….jpg  a photo, named in tree.json by its path
@@ -28,9 +29,16 @@ treeFile =
     "tree.json"
 
 
+extension : String
+extension =
+    ".ancestry"
+
+
+{-| Our own extension, or a plain zip made by unzipping and zipping one again.
+-}
 isArchive : String -> Bool
 isArchive name =
-    String.endsWith ".zip" (String.toLower name)
+    List.any (\known -> String.endsWith known (String.toLower name)) [ extension, ".zip" ]
 
 
 {-| The time is when the files were last changed, as zip tools show it.
@@ -59,7 +67,7 @@ decode : Bytes -> Result String ( Document, Media )
 decode bytes =
     case Zip.fromBytes bytes of
         Nothing ->
-            Err "This is not a zip file."
+            Err "This is not an Ancestry file."
 
         Just zip ->
             let
@@ -69,7 +77,7 @@ decode bytes =
             in
             case List.filter (\entry -> Entry.basename entry == treeFile) files |> List.sortBy (Entry.path >> String.length) of
                 [] ->
-                    Err "This zip file has no tree.json in it."
+                    Err "This file has no tree.json in it."
 
                 tree :: _ ->
                     let
@@ -78,7 +86,7 @@ decode bytes =
                             String.dropRight (String.length treeFile) (Entry.path tree)
                     in
                     Result.map2 Tuple.pair
-                        (Entry.toString tree |> Result.mapError (\_ -> "The tree.json in this zip file is damaged.") |> Result.andThen Json.decode)
+                        (Entry.toString tree |> Result.mapError (\_ -> "The tree.json in this file is damaged.") |> Result.andThen Json.decode)
                         (files
                             |> List.filter (\entry -> entry /= tree && String.startsWith folder (Entry.path entry))
                             |> List.foldl (addFile folder) (Ok Media.empty)
@@ -99,7 +107,7 @@ addFile folder entry =
                     Ok (Media.add path ("data:" ++ mimeType path ++ ";base64," ++ base64) media)
 
                 Nothing ->
-                    Err (path ++ " in this zip file is damaged.")
+                    Err (path ++ " in this file is damaged.")
         )
 
 

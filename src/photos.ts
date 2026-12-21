@@ -1,6 +1,6 @@
 // Photos are made small enough to keep many in one file: a portrait on a
 // card or a printed chart never needs more than this.
-const longestSide = 1024;
+const longestSide = 512;
 const jpegQuality = 0.85;
 
 export interface ResizedPhoto {

@@ -54,16 +54,16 @@ suite =
                 Zip.fromEntries [ entry "notes.txt" (Bytes.Encode.string "hello") ]
                     |> Zip.toBytes
                     |> Archive.decode
-                    |> Expect.equal (Err "This zip file has no tree.json in it.")
+                    |> Expect.equal (Err "This file has no tree.json in it.")
         , Test.test "other files are not zip files" <|
             \() ->
                 Bytes.Encode.encode (Bytes.Encode.string "{}")
                     |> Archive.decode
-                    |> Expect.equal (Err "This is not a zip file.")
-        , Test.test "a zip file is told by its name" <|
+                    |> Expect.equal (Err "This is not an Ancestry file.")
+        , Test.test "an .ancestry file, or a zip of one, is told by its name" <|
             \() ->
-                List.map Archive.isArchive [ "hartley.zip", "HARTLEY.ZIP", "hartley.json", "zip.ged" ]
-                    |> Expect.equal [ True, True, False, False ]
+                List.map Archive.isArchive [ "hartley.ancestry", "Hartley.ANCESTRY", "hartley.zip", "HARTLEY.ZIP", "hartley.json", "zip.ged" ]
+                    |> Expect.equal [ True, True, True, True, False, False ]
         ]
 
 
