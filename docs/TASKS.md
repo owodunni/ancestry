@@ -109,11 +109,12 @@ than the current layout (62–69k px).
 - [x] Photos: "Choose photo…" in the editor. A photo is made smaller in
       the browser (longest side 512 px, JPEG) and named after its content
       (`media/<hash>.jpg`), which a person's `photoUrl` then holds
-      (`src/Media.elm`). A tree with photos exports as `<name>.ancestry`, a zip by another
-      name (as `.jar` is): `tree.json`
-      plus the `media/` files someone shows (`src/Format/Archive.elm`), and
-      a zip of the unzipped folder opens again, as `.ancestry` or `.zip`. Photos outlive a reload in
-      IndexedDB, forgotten after a month unused.
+      (`src/Media.elm`). Every tree exports as `<name>.ancestry`, a zip by
+      another name (as `.jar` is): `tree.json` plus the `media/` files
+      someone shows (`src/Format/Archive.elm`). A zip of the unzipped folder
+      opens again, as `.ancestry` or `.zip`; the import picker offers only
+      `.ged` and `.ancestry`. Photos outlive a reload in IndexedDB,
+      forgotten after a month unused.
 - [ ] Source documents as files: scans, PDFs and other records kept in the
       `.ancestry` file beside photos, once sources are records of their own.
 - [ ] Media for big trees: a small thumbnail for cards beside the full

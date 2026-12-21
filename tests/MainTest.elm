@@ -660,10 +660,10 @@ editing =
                     |> step (ReadArchive "hartley.ancestry" emptyBytes)
                     |> alert
                     |> Query.has [ Selector.text "hartley.ancestry: This is not an Ancestry file." ]
-        , Test.test "a tree is exported as JSON, or as .ancestry once it has photos" <|
+        , Test.test "a tree is exported as .ancestry, named after the file it came from" <|
             \() ->
-                List.map2 Main.exportName [ ".json", ".json", ".ancestry", ".ancestry", ".ancestry", ".json" ] [ "hartley.json", "trad.ged", "hartley.json", "hartley.zip", "hartley.ancestry", "notes" ]
-                    |> Expect.equal [ "hartley.json", "trad.json", "hartley.ancestry", "hartley.ancestry", "hartley.ancestry", "notes.json" ]
+                List.map Main.exportName [ "hartley.json", "trad.ged", "hartley.zip", "hartley.ancestry", "notes" ]
+                    |> Expect.equal [ "hartley.ancestry", "trad.ancestry", "hartley.ancestry", "hartley.ancestry", "notes.ancestry" ]
         , Test.test "the panel opens the selected person for editing" <|
             \() ->
                 Main.view (step (Select "rose") opened)
