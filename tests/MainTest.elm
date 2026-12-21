@@ -27,7 +27,7 @@ suite =
                     |> Expect.all
                         [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Ancestry" ]
                         , Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 0)
-                        , Query.find [ Selector.class "card-placeholder" ] >> Query.has [ Selector.text "John Doe" ]
+                        , Query.find [ Selector.class "card-placeholder" ] >> Query.has [ Selector.text "John Doe", Selector.text "+ Start a new tree" ]
                         , button "Export" >> Query.has [ Selector.disabled True ]
                         ]
         , Test.test "choosing the outlined card starts a new tree" <|
@@ -70,8 +70,10 @@ suite =
                     |> Main.view
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "card-placeholder" ]
-                    |> Event.simulate Event.click
-                    |> Event.expect AddPerson
+                    |> Expect.all
+                        [ Query.has [ Selector.text "+ Add the first person" ]
+                        , Event.simulate Event.click >> Event.expect AddPerson
+                        ]
         , Test.test "the header adds someone with no relatives yet, showing the whole tree to make room" <|
             \() ->
                 let

@@ -55,6 +55,7 @@ test("starts with an outlined card in place of a tree, and nothing to export", a
   await expect(
     page.getByRole("button", { name: "John Doe: start a new tree" }),
   ).toBeVisible();
+  await expect(page.getByText("+ Start a new tree")).toBeVisible();
   await expect(page.locator(".card")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Export" })).toBeDisabled();
   const accessibility = await new AxeBuilder({ page }).analyze();
