@@ -1,4 +1,4 @@
-module Media exposing (DataUrl, Media, Path, add, empty, pathsIn, photoSource, usedIn)
+module Media exposing (DataUrl, Media, Path, add, empty, pathsIn, usedIn, withPhotos)
 
 {-| Files that go with a tree, such as photos, held as data URLs under the
 path they have in an archive (`media/…`). A person's `photoUrl` is either
@@ -35,9 +35,16 @@ add =
     Dict.insert
 
 
-photoSource : Media -> String -> String
-photoSource media photoUrl =
-    Dict.get photoUrl media |> Maybe.withDefault photoUrl
+{-| Each person's photo path swapped for the photo itself, ready to show.
+-}
+withPhotos : Media -> Tree -> Tree
+withPhotos media tree =
+    let
+        photoSource : String -> String
+        photoSource photoUrl =
+            Dict.get photoUrl media |> Maybe.withDefault photoUrl
+    in
+    { tree | people = Dict.map (\_ p -> { p | photoUrl = Maybe.map photoSource p.photoUrl }) tree.people }
 
 
 photoUrls : Tree -> List String
