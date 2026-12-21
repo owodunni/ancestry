@@ -8,7 +8,17 @@ import "@fontsource/inter/600.css";
 import "./style.css";
 import { Elm } from "./Main.elm";
 
-Elm.Main.init({
+const app = Elm.Main.init({
   node: document.getElementById("app"),
   flags: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
+});
+
+let unsavedChanges = false;
+app.ports.warnBeforeLeaving.subscribe((unsaved) => {
+  unsavedChanges = unsaved;
+});
+addEventListener("beforeunload", (event) => {
+  if (unsavedChanges) {
+    event.preventDefault();
+  }
 });

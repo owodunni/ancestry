@@ -34,6 +34,15 @@ async function importFile(
   await (await chooser).setFiles(file);
 }
 
+/** Whether leaving the page now would ask first. */
+async function warnsBeforeLeaving(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const leaving = new Event("beforeunload", { cancelable: true });
+    dispatchEvent(leaving);
+    return leaving.defaultPrevented;
+  });
+}
+
 test("starts with nothing open and nothing to export", async ({ page }) => {
   const errors = collectErrors(page);
 
@@ -380,4 +389,106 @@ test("the page names the commit it was built from", async ({ page }) => {
     "content",
     commit,
   );
+});
+
+test("edits a person's details in the panel, without accessibility problems", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+
+  const given = page.getByRole("textbox", { name: "Given names" });
+  await expect(given).toBeFocused();
+  await given.fill("Rosie May");
+  await page.getByRole("textbox", { name: "Occupation" }).fill("Milliner");
+  await page.getByRole("textbox", { name: "Occupation" }).press("Tab");
+
+  await expect(
+    page.getByRole("button", { name: /^Rosie May Hartley/ }),
+  ).toBeVisible();
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  await page.getByRole("button", { name: "Done" }).click();
+  const panel = page.getByRole("complementary", { name: "Selected person" });
+  await expect(
+    panel.getByRole("heading", { level: 2, name: "Rosie May Hartley" }),
+  ).toBeVisible();
+  await expect(panel).toContainText("Milliner");
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(panel).not.toContainText("Milliner");
+  expect(errors).toEqual([]);
+});
+
+test("adds a relative from the panel, and deletes them again", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+
+  await page
+    .getByRole("group", { name: "Add a relative" })
+    .getByRole("button", { name: "Child" })
+    .click();
+  await expect(page.locator(".card")).toHaveCount(16);
+  await page.getByRole("textbox", { name: "Given names" }).fill("Ada");
+  await page.getByRole("textbox", { name: "Given names" }).press("Enter");
+  await expect(
+    page.getByRole("button", { name: /^Ada Hartley/ }),
+  ).toBeVisible();
+  // A child of one parent hangs by one line, with no marriage line.
+  await expect(page.locator("svg.connectors path")).toHaveCount(14 + 1);
+
+  await page.getByRole("button", { name: "Delete Ada Hartley" }).click();
+  await expect(page.locator(".card")).toHaveCount(15);
+  await expect(page.locator("svg.connectors path")).toHaveCount(14);
+});
+
+test("unlinks a child from their parents", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+
+  await page
+    .getByRole("button", { name: "Remove Rose Hartley from their parents" })
+    .click();
+
+  await expect(page.locator(".card")).toHaveCount(15);
+  await expect(page.locator("svg.connectors path")).toHaveCount(13);
+});
+
+test("warns before leaving with unsaved changes", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
+
+  const warning = page.waitForEvent("dialog");
+  await page.close({ runBeforeUnload: true });
+  const dialog = await warning;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+});
+
+test("stops warning once the changes are exported", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  expect(await warnsBeforeLeaving(page)).toBe(false);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  await download;
+
+  await expect.poll(() => warnsBeforeLeaving(page)).toBe(false);
 });

@@ -1,4 +1,4 @@
-module Main exposing (Focus, Model, Msg(..), OpenFile, Pointer, init, main, update, view)
+port module Main exposing (Draft, Focus, Model, Msg(..), OpenFile, Pointer, init, main, update, view)
 
 import Browser
 import Browser.Dom as Dom
@@ -6,7 +6,7 @@ import Browser.Events
 import Camera exposing (Camera, Point)
 import Chart
 import Dict exposing (Dict)
-import Document exposing (Document)
+import Document exposing (Document, Relative(..))
 import File exposing (File)
 import File.Download
 import File.Select
@@ -19,10 +19,11 @@ import Html.Events as Events
 import Json.Decode as Decode
 import Knowledge
 import Layout exposing (Layout)
+import PersonDetail exposing (Detail(..))
 import Process
 import Random
 import Task
-import Tree exposing (Lineage(..), Person, PersonId, Tree)
+import Tree exposing (Death(..), Family, FamilyId, Lineage(..), Person, PersonId, Tree)
 
 
 main : Program Int Model Msg
@@ -59,6 +60,14 @@ type alias OpenFile =
     , layout : Layout
     , focus : Maybe Focus
     , selected : Maybe PersonId
+    , editing : Bool
+
+    -- What is typed in a field until it is left, so that a redraw meanwhile keeps it.
+    , draft : Maybe Draft
+
+    -- As last imported or exported, to tell whether there are changes to lose.
+    , savedTree : Tree
+    , unsaved : Bool
     , camera : Camera
     , settledZoom : Float
     , cameraMoves : Int
@@ -73,6 +82,12 @@ type alias OpenFile =
 type alias Focus =
     { on : PersonId
     , lineage : Lineage
+    }
+
+
+type alias Draft =
+    { field : String
+    , text : String
     }
 
 
@@ -101,6 +116,14 @@ type Msg
     | Export
     | Select PersonId
     | SetFeatured PersonId Bool
+    | Edit Bool
+    | TypeInto String String
+    | SetDetail PersonId Detail String
+    | SetLiving PersonId Bool
+    | SetMarried FamilyId String
+    | AddRelative PersonId Relative
+    | DeletePerson PersonId
+    | Unlink FamilyId PersonId
     | Undo
     | Redo
     | FocusOn PersonId Lineage
@@ -121,8 +144,30 @@ type Msg
     | NoOp
 
 
+{-| Tells the page whether leaving it would lose changes.
+-}
+port warnBeforeLeaving : Bool -> Cmd msg
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            updateModel msg model
+
+        unsaved : Model -> Bool
+        unsaved =
+            .file >> Maybe.map .unsaved >> Maybe.withDefault False
+    in
+    if unsaved next /= unsaved model then
+        ( next, Cmd.batch [ cmd, warnBeforeLeaving (unsaved next) ] )
+
+    else
+        ( next, cmd )
+
+
+updateModel : Msg -> Model -> ( Model, Cmd Msg )
+updateModel msg model =
     case msg of
         Import ->
             ( model, File.Select.file [ "application/json", ".json", ".ged" ] Imported )
@@ -162,6 +207,10 @@ update msg model =
                                 , layout = layoutOf tree Nothing
                                 , focus = Nothing
                                 , selected = Nothing
+                                , editing = False
+                                , draft = Nothing
+                                , savedTree = tree
+                                , unsaved = False
                                 , camera = Camera.initial
                                 , settledZoom = Camera.initial.zoom
                                 , cameraMoves = 0
@@ -178,7 +227,7 @@ update msg model =
                     ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
 
         Export ->
-            ( model
+            ( mapFile (\file -> { file | savedTree = file.tree, unsaved = False }) model
             , model.file
                 |> Maybe.map (\file -> File.Download.string (jsonName file.name) "application/json" (Json.encode file.document))
                 |> Maybe.withDefault Cmd.none
@@ -190,15 +239,11 @@ update msg model =
                     if file.dragDistance > maxClickWobble then
                         file
 
-                    else
-                        { file
-                            | selected =
-                                if file.selected == Just id then
-                                    Nothing
+                    else if file.selected == Just id then
+                        { file | selected = Nothing, editing = False, draft = Nothing }
 
-                                else
-                                    Just id
-                        }
+                    else
+                        { file | selected = Just id, draft = Nothing }
                 )
                 model
             , Cmd.none
@@ -207,6 +252,86 @@ update msg model =
         SetFeatured id featured ->
             ( editAndRecord (\tieBreaker -> Document.updatePerson tieBreaker id (\p -> { p | featured = featured })) model
             , relayoutAfterRepaint
+            )
+
+        Edit editing ->
+            ( mapFile (\file -> { file | editing = editing, draft = Nothing }) model
+            , if editing then
+                focusField Given
+
+              else
+                Cmd.none
+            )
+
+        TypeInto field text ->
+            ( mapFile (\file -> { file | draft = Just (Draft field text) }) model, Cmd.none )
+
+        SetDetail id detail typed ->
+            ( editPersonIfChanged id (PersonDetail.set detail typed) model |> mapFile (\file -> { file | draft = Nothing })
+            , relayoutAfterRepaint
+            )
+
+        SetLiving id living ->
+            ( editPersonIfChanged id (PersonDetail.setLiving living) model, relayoutAfterRepaint )
+
+        SetMarried family typed ->
+            let
+                married : Maybe Int
+                married =
+                    String.toInt (String.trim typed)
+            in
+            ( (if married /= Nothing || String.isEmpty (String.trim typed) then
+                editAndRecord (\tieBreaker -> Document.updateFamily tieBreaker family (\partnership -> { partnership | married = married })) model
+
+               else
+                model
+              )
+                |> mapFile (\file -> { file | draft = Nothing })
+            , relayoutAfterRepaint
+            )
+
+        AddRelative id relative ->
+            let
+                ( ids, seed ) =
+                    Random.step Document.newIds model.seed
+
+                added : Model
+                added =
+                    { model | seed = seed }
+                        |> updateDocumentAndHistory
+                            (\tieBreaker before history ->
+                                Document.addRelative ids tieBreaker relative id before
+                                    |> Maybe.map (\after -> ( after, History.record { before = before, after = after } history ))
+                            )
+                        |> mapFile
+                            (\file ->
+                                if Dict.member ids.person file.tree.people then
+                                    { file | selected = Just ids.person, editing = True, layout = layoutOf file.tree file.focus }
+
+                                else
+                                    file
+                            )
+            in
+            ( added, focusField Given )
+
+        DeletePerson id ->
+            ( editAndRecord (\tieBreaker -> Document.deletePerson tieBreaker id) model
+                |> mapFile
+                    (\file ->
+                        let
+                            focus : Maybe Focus
+                            focus =
+                                file.focus |> Maybe.andThen (\f -> Tree.person f.on file.tree |> Maybe.map (always f))
+                        in
+                        { file | selected = Nothing, editing = False, focus = focus, layout = layoutOf file.tree focus }
+                    )
+            , Cmd.none
+            )
+
+        Unlink family id ->
+            ( editAndRecord (\tieBreaker -> Document.unlink tieBreaker family id) model
+                |> mapFile (\file -> { file | layout = layoutOf file.tree file.focus })
+            , Cmd.none
             )
 
         Undo ->
@@ -546,6 +671,30 @@ jsonName name =
         name
 
 
+editPersonIfChanged : PersonId -> (Person -> Person) -> Model -> Model
+editPersonIfChanged id change model =
+    case model.file |> Maybe.andThen (\file -> Tree.person id file.tree) of
+        Just p ->
+            if change p == p then
+                model
+
+            else
+                editAndRecord (\tieBreaker -> Document.updatePerson tieBreaker id change) model
+
+        Nothing ->
+            model
+
+
+focusField : Detail -> Cmd Msg
+focusField detail =
+    Dom.focus (fieldId detail) |> Task.attempt (\_ -> NoOp)
+
+
+fieldId : Detail -> String
+fieldId detail =
+    "detail-" ++ String.replace " " "-" (String.toLower (PersonDetail.label detail))
+
+
 editAndRecord : (Document.TieBreaker -> Document -> Document) -> Model -> Model
 editAndRecord change =
     updateDocumentAndHistory
@@ -569,7 +718,12 @@ updateDocumentAndHistory change model =
         (\file ->
             case change tieBreaker file.document file.history of
                 Just ( document, history ) ->
-                    { file | document = document, history = history, tree = Document.toTree document }
+                    let
+                        tree : Tree
+                        tree =
+                            Document.toTree document
+                    in
+                    { file | document = document, history = history, tree = tree, unsaved = tree /= file.savedTree, draft = Nothing }
 
                 Nothing ->
                     file
@@ -709,7 +863,7 @@ fileButton attributes label =
 
 
 viewTree : OpenFile -> Html Msg
-viewTree { tree, layout, focus, selected, camera, settledZoom, moving } =
+viewTree { tree, layout, focus, selected, editing, draft, camera, settledZoom, moving } =
     Html.main_ [ Attr.class "relative flex min-h-0 flex-1 flex-wrap" ]
         [ Html.section
             ([ Attr.id chartId
@@ -736,7 +890,13 @@ viewTree { tree, layout, focus, selected, camera, settledZoom, moving } =
             |> Maybe.withDefault (Html.text "")
         , selected
             |> Maybe.andThen (\id -> Tree.person id tree)
-            |> Maybe.map (viewPanel tree focus)
+            |> Maybe.map
+                (if editing then
+                    viewEditor tree draft
+
+                 else
+                    viewPanel tree focus
+                )
             |> Maybe.withDefault (Html.text "")
         ]
 
@@ -838,10 +998,7 @@ viewPanel tree focus p =
                 ]
                 [ Html.text label ]
     in
-    Html.aside
-        [ Attr.class "flex flex-[1_1_340px] flex-col gap-3.5 overflow-y-auto border-t md:max-h-full border-rule bg-panel p-7 font-sans text-[15px] md:max-w-[420px] md:border-t-0 md:border-l print:hidden"
-        , Attr.attribute "aria-label" "Selected person"
-        ]
+    panel
         [ Html.div [ Attr.class "flex items-center gap-4" ]
             ((case p.photoUrl of
                 Just url ->
@@ -884,6 +1041,7 @@ viewPanel tree focus p =
             , focusButton Descendants "Descendants"
             , focusButton Both "Both"
             ]
+        , fileButton [ Events.onClick (Edit True) ] "Edit details"
         , Html.dl [ Attr.class "grid grid-cols-[auto_1fr]" ]
             (List.concatMap
                 (\fact ->
@@ -902,10 +1060,262 @@ viewPanel tree focus p =
         , case p.story of
             Just story ->
                 Html.div []
-                    [ Html.h3 [ Attr.class "mt-2 text-xs font-semibold tracking-[0.14em] text-ink-soft uppercase" ] [ Html.text "Story" ]
+                    [ Html.h3 [ sectionHeadingClass ] [ Html.text "Story" ]
                     , Html.p [ Attr.class "mt-1 font-serif text-lg/snug" ] [ Html.text story ]
                     ]
 
             Nothing ->
                 Html.text ""
+        ]
+
+
+panel : List (Html Msg) -> Html Msg
+panel =
+    Html.aside
+        [ Attr.class "flex flex-[1_1_340px] flex-col gap-3.5 overflow-y-auto border-t md:max-h-full border-rule bg-panel p-7 font-sans text-[15px] md:max-w-[420px] md:border-t-0 md:border-l print:hidden"
+        , Attr.attribute "aria-label" "Selected person"
+        ]
+
+
+fullName : Person -> String
+fullName p =
+    case String.trim (p.given ++ " " ++ p.surname) of
+        "" ->
+            "Unnamed"
+
+        name ->
+            name
+
+
+{-| The selected person's details as fields, and their family with ways to
+add, remove and unlink relatives. Each field changes the tree when it is
+left, so that one field is one step to undo.
+-}
+viewEditor : Tree -> Maybe Draft -> Person -> Html Msg
+viewEditor tree draft p =
+    let
+        field : Detail -> Html Msg
+        field detail =
+            let
+                attributes : List (Html.Attribute Msg)
+                attributes =
+                    draftable draft (fieldId detail) (PersonDetail.shown detail p)
+                        ++ [ Attr.id (fieldId detail)
+                           , Attr.class "min-h-11 min-w-0 rounded-lg border border-rule bg-card px-3 py-2 text-ink"
+                           , Events.on "change" (Decode.map (SetDetail p.id detail) Events.targetValue)
+                           ]
+
+                input : Html Msg
+                input =
+                    case detail of
+                        Story ->
+                            Html.textarea (Attr.rows 4 :: attributes) []
+
+                        _ ->
+                            Html.input
+                                (Attr.type_
+                                    (if List.member detail [ Born, DeathYear, Sources ] then
+                                        "number"
+
+                                     else
+                                        "text"
+                                    )
+                                    :: attributes
+                                )
+                                []
+            in
+            Html.label [ Attr.class "flex min-w-0 flex-col gap-1 text-ink-soft" ]
+                [ Html.text (PersonDetail.label detail), input ]
+
+        living : Bool
+        living =
+            p.death == Living
+
+        birthFamily : Maybe Family
+        birthFamily =
+            Tree.birthFamily p.id tree
+
+        families : List Family
+        families =
+            Tree.familiesOf p.id tree
+
+        canAddParent : Bool
+        canAddParent =
+            Maybe.map (\family -> List.length family.partners < 2) birthFamily |> Maybe.withDefault True
+    in
+    panel
+        [ Html.div [ Attr.class "flex items-start justify-between gap-4" ]
+            [ Html.h2 [ Attr.class "font-serif text-[28px]/tight font-bold" ] [ Html.text (fullName p) ]
+            , fileButton [ Events.onClick (Edit False) ] "Done"
+            ]
+        , Html.div [ Attr.class "grid grid-cols-2 gap-3" ]
+            [ field Given, field Surname, field BirthSurname, field Born ]
+        , field BirthPlace
+        , Html.label [ Attr.class "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-rule bg-card px-3.5 font-medium" ]
+            [ Html.input
+                [ Attr.type_ "checkbox"
+                , Attr.class "size-5 accent-gold"
+                , Attr.checked living
+                , Events.onCheck (SetLiving p.id)
+                ]
+                []
+            , Html.text "Living"
+            ]
+        , if living then
+            Html.text ""
+
+          else
+            Html.div [ Attr.class "grid grid-cols-2 gap-3" ] [ field DeathYear, field DeathPlace ]
+        , Html.div [ Attr.class "grid grid-cols-2 gap-3" ] [ field Occupation, field Sources ]
+        , field PhotoUrl
+        , field Story
+        , Html.h3 [ sectionHeadingClass ] [ Html.text "Family" ]
+        , case birthFamily of
+            Just family ->
+                relativeRow
+                    { label = "Parents"
+                    , people = List.filterMap (\id -> Tree.person id tree) family.partners
+                    , remove = Unlink family.id p.id
+                    , removeLabel = "Remove " ++ fullName p ++ " from their parents"
+                    }
+
+            Nothing ->
+                Html.text ""
+        , Html.div [ Attr.class "flex flex-col gap-3" ] (List.map (viewFamily tree draft p) families)
+        , Html.div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "role" "group", Attr.attribute "aria-label" "Add a relative" ]
+            (Html.span [ Attr.class "text-ink-soft" ] [ Html.text "Add" ]
+                :: fileButton [ Events.onClick (AddRelative p.id Parent), Attr.disabled (not canAddParent) ] "Parent"
+                :: fileButton [ Events.onClick (AddRelative p.id Spouse) ] "Spouse"
+                :: fileButton [ Events.onClick (AddRelative p.id Sibling), Attr.disabled (birthFamily == Nothing), Attr.title "Needs a parent first" ] "Sibling"
+                :: (if List.isEmpty families then
+                        [ fileButton [ Events.onClick (AddRelative p.id (Child Nothing)) ] "Child" ]
+
+                    else
+                        []
+                   )
+            )
+        , Html.button
+            [ Attr.type_ "button"
+            , Attr.class "mt-2 min-h-11 cursor-pointer rounded-lg border border-unknown px-4 font-medium text-unknown"
+            , Events.onClick (DeletePerson p.id)
+            ]
+            [ Html.text ("Delete " ++ fullName p) ]
+        ]
+
+
+{-| A field shows what is being typed in it, or else what the tree holds.
+-}
+draftable : Maybe Draft -> String -> String -> List (Html.Attribute Msg)
+draftable draft field stored =
+    [ Attr.value
+        (case draft of
+            Just typing ->
+                if typing.field == field then
+                    typing.text
+
+                else
+                    stored
+
+            Nothing ->
+                stored
+        )
+    , Events.onInput (TypeInto field)
+    ]
+
+
+sectionHeadingClass : Html.Attribute msg
+sectionHeadingClass =
+    Attr.class "mt-2 text-xs font-semibold tracking-[0.14em] text-ink-soft uppercase"
+
+
+{-| One of the person's marriages, or the family they head alone: the
+partner, the marriage year and the children.
+-}
+viewFamily : Tree -> Maybe Draft -> Person -> Family -> Html Msg
+viewFamily tree draft p family =
+    let
+        partners : List Person
+        partners =
+            family.partners |> List.filter ((/=) p.id) |> List.filterMap (\id -> Tree.person id tree)
+
+        marriedField : List (Html Msg)
+        marriedField =
+            if List.isEmpty partners then
+                []
+
+            else
+                [ Html.label [ Attr.class "flex items-center justify-between gap-3 text-ink-soft" ]
+                    [ Html.text "Marriage year"
+                    , Html.input
+                        (draftable draft ("married-" ++ family.id) (Maybe.map String.fromInt family.married |> Maybe.withDefault "")
+                            ++ [ Attr.type_ "number"
+                               , Attr.class "min-h-11 w-28 rounded-lg border border-rule bg-card px-3 text-ink"
+                               , Events.on "change" (Decode.map (SetMarried family.id) Events.targetValue)
+                               ]
+                        )
+                        []
+                    ]
+                ]
+    in
+    Html.div [ Attr.class "flex flex-col gap-2 rounded-lg border border-rule p-3" ]
+        (List.map
+            (\partner ->
+                relativeRow
+                    { label = "Spouse"
+                    , people = [ partner ]
+                    , remove = Unlink family.id partner.id
+                    , removeLabel = "Remove " ++ fullName partner ++ " as spouse"
+                    }
+            )
+            partners
+            ++ marriedField
+            ++ List.map
+                (\child ->
+                    relativeRow
+                        { label = "Child"
+                        , people = [ child ]
+                        , remove = Unlink family.id child.id
+                        , removeLabel = "Remove " ++ fullName child ++ " as child"
+                        }
+                )
+                (List.filterMap (\id -> Tree.person id tree) family.children)
+            ++ [ Html.div []
+                    [ fileButton
+                        [ Events.onClick (AddRelative p.id (Child (Just family.id))) ]
+                        (case partners of
+                            [] ->
+                                "Add child"
+
+                            _ ->
+                                "Add child with " ++ String.join " and " (List.map fullName partners)
+                        )
+                    ]
+               ]
+        )
+
+
+relativeRow : { label : String, people : List Person, remove : Msg, removeLabel : String } -> Html Msg
+relativeRow { label, people, remove, removeLabel } =
+    Html.div [ Attr.class "flex items-center gap-2" ]
+        [ Html.span [ Attr.class "w-16 shrink-0 text-ink-soft" ] [ Html.text label ]
+        , Html.span [ Attr.class "flex min-w-0 flex-1 flex-wrap gap-x-2" ]
+            (List.map
+                (\relative ->
+                    Html.button
+                        [ Attr.type_ "button"
+                        , Attr.class "min-h-11 cursor-pointer text-left font-medium underline decoration-rule underline-offset-4"
+                        , Events.onClick (Select relative.id)
+                        ]
+                        [ Html.text (fullName relative) ]
+                )
+                people
+            )
+        , Html.button
+            [ Attr.type_ "button"
+            , Attr.class "min-h-11 min-w-11 cursor-pointer rounded-lg text-ink-soft"
+            , Attr.attribute "aria-label" removeLabel
+            , Attr.title removeLabel
+            , Events.onClick remove
+            ]
+            [ Html.text "✕" ]
         ]

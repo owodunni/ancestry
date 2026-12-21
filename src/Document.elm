@@ -2,16 +2,23 @@ module Document exposing
     ( Change
     , ChildPlace
     , Document
+    , NewIds
     , Partnership
+    , Relative(..)
     , TieBreaker
     , Versioned
+    , addRelative
     , childrenByFamily
+    , deletePerson
     , fromTree
     , imported
+    , newIds
     , randomTieBreaker
     , reconcile
     , revertUnlessChangedSince
     , toTree
+    , unlink
+    , updateFamily
     , updatePerson
     )
 
@@ -22,7 +29,7 @@ that a deletion outranks older copies.
 
 import Dict exposing (Dict)
 import Random
-import Tree exposing (FamilyId, Person, PersonId, Tree)
+import Tree exposing (Death(..), Family, FamilyId, Person, PersonId, Tree)
 
 
 type alias Document =
@@ -144,9 +151,258 @@ updatePerson tieBreaker id change document =
     { document | people = Dict.update id (Maybe.map (revised tieBreaker change)) document.people }
 
 
+updateFamily : TieBreaker -> FamilyId -> (Partnership -> Partnership) -> Document -> Document
+updateFamily tieBreaker id change document =
+    { document | families = Dict.update id (Maybe.map (revised tieBreaker change)) document.families }
+
+
 revised : TieBreaker -> (a -> a) -> Versioned a -> Versioned a
 revised tieBreaker change element =
     { element | version = element.version + 1, tieBreaker = tieBreaker, value = change element.value }
+
+
+
+-- ADDING AND REMOVING
+
+
+type Relative
+    = Parent
+    | Spouse
+    | Sibling
+      -- Nothing starts a family with the person as its only parent.
+    | Child (Maybe FamilyId)
+
+
+{-| Ids for a new person and, should they need one, a new family. Random, so
+that people added in two copies at once never share an id.
+-}
+type alias NewIds =
+    { person : PersonId
+    , family : FamilyId
+    }
+
+
+newIds : Random.Generator NewIds
+newIds =
+    let
+        randomId : String -> Random.Generator String
+        randomId prefix =
+            Random.map2 (\high low -> prefix ++ hex high ++ hex low)
+                (Random.int 0 Random.maxInt)
+                (Random.int 0 Random.maxInt)
+    in
+    Random.map2 NewIds (randomId "p") (randomId "f")
+
+
+hex : Int -> String
+hex n =
+    let
+        digit : Int -> String
+        digit d =
+            String.slice d (d + 1) "0123456789abcdef"
+
+        go : Int -> String -> String
+        go rest digits =
+            if String.length digits == 8 then
+                digits
+
+            else
+                go (rest // 16) (digit (modBy 16 rest) ++ digits)
+    in
+    go n ""
+
+
+{-| A new, unnamed relative of the person, or Nothing if there is no room
+for one: a third parent, or a sibling of someone whose parents are unknown.
+-}
+addRelative : NewIds -> TieBreaker -> Relative -> PersonId -> Document -> Maybe Document
+addRelative ids tieBreaker relative id document =
+    let
+        tree : Tree
+        tree =
+            toTree document
+
+        withRelative : Person -> Document
+        withRelative anchor =
+            let
+                livingIfAnchorIs : Death
+                livingIfAnchorIs =
+                    if anchor.death == Living && relative /= Parent then
+                        Living
+
+                    else
+                        Died { year = Nothing, place = Nothing }
+
+                surname : String
+                surname =
+                    case relative of
+                        Spouse ->
+                            ""
+
+                        Child _ ->
+                            anchor.surname
+
+                        _ ->
+                            anchor.birthSurname
+            in
+            { document
+                | people =
+                    Dict.insert ids.person
+                        (created tieBreaker
+                            { id = ids.person
+                            , given = ""
+                            , surname = surname
+                            , birthSurname = surname
+                            , born = Nothing
+                            , birthPlace = Nothing
+                            , death = livingIfAnchorIs
+                            , occupation = Nothing
+                            , photoUrl = Nothing
+                            , story = Nothing
+                            , sources = 0
+                            , featured = False
+                            }
+                        )
+                        document.people
+            }
+
+        newFamily : List PersonId -> List PersonId -> Document -> Document
+        newFamily partners children doc =
+            { doc
+                | families = Dict.insert ids.family (created tieBreaker { partners = partners, married = Nothing }) doc.families
+                , children =
+                    List.indexedMap (\order child -> ( ( ids.family, child ), created tieBreaker { order = order } )) children
+                        |> List.foldl (\( key, place ) -> Dict.insert key place) doc.children
+            }
+
+        addPartner : FamilyId -> Document -> Document
+        addPartner family =
+            updateFamily tieBreaker family (\partnership -> { partnership | partners = partnership.partners ++ [ ids.person ] })
+
+        addChild : FamilyId -> Document -> Document
+        addChild family doc =
+            let
+                nextOrder : Int
+                nextOrder =
+                    Dict.get family (childrenByFamily doc)
+                        |> Maybe.withDefault []
+                        |> List.map (\( _, place ) -> place.value.order + 1)
+                        |> List.maximum
+                        |> Maybe.withDefault 0
+            in
+            { doc | children = Dict.insert ( family, ids.person ) (created tieBreaker { order = nextOrder }) doc.children }
+
+        partnerIn : FamilyId -> Maybe Family
+        partnerIn family =
+            Tree.familiesOf id tree |> List.filter (\f -> f.id == family) |> List.head
+    in
+    Tree.person id tree
+        |> Maybe.andThen
+            (\anchor ->
+                case relative of
+                    Spouse ->
+                        case Tree.familiesOf id tree |> List.filter (\family -> family.partners == [ id ]) of
+                            withoutPartner :: _ ->
+                                Just (addPartner withoutPartner.id (withRelative anchor))
+
+                            [] ->
+                                Just (newFamily [ id, ids.person ] [] (withRelative anchor))
+
+                    Parent ->
+                        case Tree.birthFamily id tree of
+                            Just family ->
+                                if List.length family.partners < 2 then
+                                    Just (addPartner family.id (withRelative anchor))
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                Just (newFamily [ ids.person ] [ id ] (withRelative anchor))
+
+                    Sibling ->
+                        Tree.birthFamily id tree
+                            |> Maybe.map (\family -> addChild family.id (withRelative anchor))
+
+                    Child (Just family) ->
+                        partnerIn family
+                            |> Maybe.map (\_ -> addChild family (withRelative anchor))
+
+                    Child Nothing ->
+                        Just (newFamily [ id ] [ ids.person ] (withRelative anchor))
+            )
+
+
+created : TieBreaker -> a -> Versioned a
+created tieBreaker value =
+    { version = 1, tieBreaker = tieBreaker, deleted = False, value = value }
+
+
+{-| Takes the person out, and with them any family of theirs left with
+nobody to join.
+-}
+deletePerson : TieBreaker -> PersonId -> Document -> Document
+deletePerson tieBreaker id document =
+    let
+        theirFamilies : List FamilyId
+        theirFamilies =
+            toTree document
+                |> .families
+                |> List.filter (\family -> List.member id (family.partners ++ family.children))
+                |> List.map .id
+    in
+    { document | people = Dict.update id (Maybe.map (revised tieBreaker identity >> markDeleted)) document.people }
+        |> dissolveIfEmpty tieBreaker theirFamilies
+
+
+{-| Takes the person out of the family, as a partner or as a child, leaving
+them in the tree.
+-}
+unlink : TieBreaker -> FamilyId -> PersonId -> Document -> Document
+unlink tieBreaker family id document =
+    let
+        withoutPartner : Document
+        withoutPartner =
+            case Dict.get family document.families of
+                Just partnership ->
+                    if List.member id partnership.value.partners then
+                        updateFamily tieBreaker family (\p -> { p | partners = List.filter ((/=) id) p.partners }) document
+
+                    else
+                        document
+
+                Nothing ->
+                    document
+    in
+    { withoutPartner | children = Dict.update ( family, id ) (Maybe.map (revised tieBreaker identity >> markDeleted)) withoutPartner.children }
+        |> dissolveIfEmpty tieBreaker [ family ]
+
+
+{-| A family needs a partner, and someone to join them to.
+-}
+dissolveIfEmpty : TieBreaker -> List FamilyId -> Document -> Document
+dissolveIfEmpty tieBreaker families document =
+    let
+        empty : List FamilyId
+        empty =
+            toTree document
+                |> .families
+                |> List.filter
+                    (\family ->
+                        List.member family.id families
+                            && (List.isEmpty family.partners || List.length family.partners + List.length family.children < 2)
+                    )
+                |> List.map .id
+    in
+    { document
+        | families =
+            List.foldl (\family -> Dict.update family (Maybe.map (revised tieBreaker identity >> markDeleted))) document.families empty
+    }
+
+
+markDeleted : Versioned a -> Versioned a
+markDeleted element =
+    { element | deleted = True }
 
 
 reconcile : Document -> Document -> Document
