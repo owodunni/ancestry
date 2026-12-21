@@ -1,13 +1,9 @@
-import { DurableObject } from "cloudflare:workers";
-
-interface Env {
-  readonly ROOM: DurableObjectNamespace<Room>;
-}
+import { DurableObject, exports } from "cloudflare:workers";
 
 /** One shared tree: passes each message on to everyone else in the room.
  * Messages are encrypted with a key the relay never sees, and nothing is
  * stored, so the open copies are where the tree lives. */
-export class Room extends DurableObject<Env> {
+export class Room extends DurableObject {
   override fetch(): Response {
     const [client, server] = Object.values(new WebSocketPair());
     if (client === undefined || server === undefined) {
@@ -36,7 +32,7 @@ export class Room extends DurableObject<Env> {
 const roomPath = /^\/rooms\/([\w-]{20,64})$/;
 
 export default {
-  fetch(request, env): Response | Promise<Response> {
+  fetch(request): Response | Promise<Response> {
     const room = roomPath.exec(new URL(request.url).pathname)?.[1];
     if (room === undefined) {
       return new Response("Not found", { status: 404 });
@@ -44,6 +40,6 @@ export default {
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("Expected a WebSocket", { status: 426 });
     }
-    return env.ROOM.getByName(room).fetch(request);
+    return exports.Room.getByName(room).fetch(request);
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler;

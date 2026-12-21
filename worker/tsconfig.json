@@ -1,9 +1,11 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
     "lib": ["ES2023"],
-    "types": ["@cloudflare/workers-types"]
+    "types": []
   },
-  "include": ["**/*.ts"],
+  "include": ["**/*.ts", "../cloudflare.config.ts", "../.cloudflare/types"],
   "exclude": []
 }
