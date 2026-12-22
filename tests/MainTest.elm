@@ -784,8 +784,8 @@ editing =
                     |> Query.has [ Selector.text "hartley.gdz: This is not a zip file, or it is damaged." ]
         , Test.test "a tree is exported as .gdz, named after the file it came from" <|
             \() ->
-                List.map Main.exportName [ "hartley.json", "trad.ged", "hartley.zip", "hartley.ancestry", "notes" ]
-                    |> Expect.equal [ "hartley.gdz", "trad.gdz", "hartley.gdz", "hartley.gdz", "notes.gdz" ]
+                List.map Main.exportName [ "hartley.json", "trad.ged", "hartley.zip", "notes" ]
+                    |> Expect.equal [ "hartley.gdz", "trad.gdz", "hartley.gdz", "notes.gdz" ]
         , Test.test "the panel opens the selected person for editing" <|
             \() ->
                 Main.view (step (Select "rose") opened)

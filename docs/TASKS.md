@@ -125,8 +125,7 @@ than the current layout (62–69k px).
 - [x] Every tree exports as a GEDZIP (`<name>.gdz`): a zip of `gedcom.ged`
       in GEDCOM 7 and the `media/` files the tree refers to
       (`src/Format/Archive.elm`). `.ged`, `.gdz`, `.gedzip` and `.zip` files
-      open, from other programs too, with their photos. So do `.ancestry`
-      files, our own format before this.
+      open, from other programs too, with their photos.
 - [ ] Source documents as files: scans, PDFs and other records kept in the
       `.gdz` file beside photos, once sources are records of their own.
 - [ ] Media for big trees: a small thumbnail for cards beside the full
