@@ -896,6 +896,34 @@ test("on a phone the header is one row, with a menu that opens as a sheet from t
   await expect(sheet).toBeHidden();
 });
 
+test("on a phone the layouts sit in a row above the rest of the toolbar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 667 });
+  await openHartley(page);
+  const layout = page.getByRole("group", { name: "Layout" });
+  for (const name of [
+    "Rows by birth year",
+    "Hourglass (prototype)",
+    "Sideways hourglass (prototype)",
+    "Packed staircase (prototype)",
+  ]) {
+    await expect(
+      layout.getByRole("button", { name, exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+  }
+  const layouts = await screenBoxOf(layout);
+  const toolbar = await screenBoxOf(page.locator("#chart-toolbar"));
+  expect(layouts.y + layouts.height).toBeLessThanOrEqual(toolbar.y);
+
+  const staircase = layout.getByRole("button", {
+    name: "Packed staircase (prototype)",
+  });
+  await staircase.click();
+  await expect(staircase).toHaveAttribute("aria-pressed", "true");
+  await expectAccessible(page);
+});
+
 test("on a wide screen a File menu drops down, with the places to import from beside it", async ({
   page,
 }) => {
