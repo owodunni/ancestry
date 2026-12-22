@@ -339,7 +339,7 @@ toPerson ours families photo (Node indi) =
     ( { withoutDeath
         | death =
             -- Our own files say of everyone who has died that they have.
-            -- ponytail: fixed cutoff, pass in today's year once something else needs the clock
+            -- Fixed cutoff: pass in today's year once something else needs the clock
             if not buriedOrDead && (ours || Maybe.withDefault 0 (Tree.birthYear withoutDeath) >= 1910) then
                 Living
 
@@ -956,7 +956,7 @@ composeAccents acc chars =
             List.reverse chars ++ acc
 
 
-{-| ponytail: only the accents Swedish needs, extend from the ANSEL table
+{-| Only the accents Swedish needs: extend from the ANSEL table
 (Z39.47) when a file with others turns up.
 -}
 composed : Dict String Char

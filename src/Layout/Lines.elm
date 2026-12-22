@@ -8,22 +8,17 @@ import Set exposing (Set)
 import Tree exposing (Family, FamilyId, PersonId)
 
 
-{-| A straight line, across from (x, y) when horizontal, else down from it.
--}
 type alias Segment =
-    { x : Float
-    , y : Float
-    , length : Float
-    , horizontal : Bool
+    { x1 : Float
+    , y1 : Float
+    , x2 : Float
+    , y2 : Float
     }
 
 
-{-| The lines joining some people: two partners, or parents and a child.
-`family` names the partners whose family the line belongs to.
--}
 type alias Connector =
-    { family : List PersonId
-    , people : List PersonId
+    { partners : List PersonId
+    , joins : List PersonId
     , segments : List Segment
     }
 
@@ -36,8 +31,6 @@ type alias Box =
     }
 
 
-{-| A partner's card, as far as the lines from it need to know.
--}
 type alias PlacedPartner =
     { x : Float
     , width : Float
@@ -149,8 +142,6 @@ siblingBars widthOf partnersOf xs rowOf family =
             []
 
 
-{-| A line of its own for a marriage with no children in the row below.
--}
 marriageBarWithNoChildrenBelow : (Family -> List PlacedPartner) -> Dict PersonId Int -> Family -> Maybe SiblingBar
 marriageBarWithNoChildrenBelow partnersOf rowOf family =
     lowestRow rowOf family.partners
@@ -328,9 +319,6 @@ marriageLineY edgesAroundGapBelow { rowOf, siblings, marriages } family =
             0
 
 
-{-| Where the line to a family's children leaves the cards of its partners:
-below the edge where the two are joined, or below the later of two apart.
--}
 lineToChildrenStart : { a | boxes : Dict PersonId Box, parentsAlone : Set PersonId } -> Family -> Maybe ( Float, Float )
 lineToChildrenStart placed family =
     let
@@ -374,8 +362,8 @@ connectorsFor placed edgesAroundGapBelow bars family =
                             leavesAt =
                                 marriageLineLeavesAt first
                         in
-                        [ { family = family.partners
-                          , people = family.partners
+                        [ { partners = family.partners
+                          , joins = family.partners
                           , segments =
                                 [ down leavesAt (firstBox.y + firstBox.height) marriageY
                                 , across marriageY leavesAt x
@@ -406,8 +394,8 @@ connectorsFor placed edgesAroundGapBelow bars family =
                                                 childX =
                                                     child.x + child.width / 2
                                             in
-                                            { family = family.partners
-                                            , people = family.partners ++ [ c ]
+                                            { partners = family.partners
+                                            , joins = family.partners ++ [ c ]
                                             , segments =
                                                 [ down x y busY
                                                 , across busY x childX
@@ -425,9 +413,9 @@ connectorsFor placed edgesAroundGapBelow bars family =
 
 across : Float -> Float -> Float -> Segment
 across y x1 x2 =
-    { x = min x1 x2, y = y, length = abs (x2 - x1), horizontal = True }
+    { x1 = min x1 x2, y1 = y, x2 = max x1 x2, y2 = y }
 
 
 down : Float -> Float -> Float -> Segment
 down x y1 y2 =
-    { x = x, y = min y1 y2, length = abs (y2 - y1), horizontal = False }
+    { x1 = x, y1 = min y1 y2, x2 = x, y2 = max y1 y2 }

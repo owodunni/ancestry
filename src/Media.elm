@@ -45,8 +45,6 @@ add =
     Dict.insert
 
 
-{-| Each person's photo path swapped for the photo itself, ready to show.
--}
 withPhotos : Media -> Tree -> Tree
 withPhotos media tree =
     let

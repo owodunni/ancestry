@@ -1,5 +1,6 @@
 module DocumentTest exposing (suite)
 
+import Check
 import Dict exposing (Dict)
 import Document exposing (Document, LinkProblem(..), RandomIds, Relative(..))
 import Expect
@@ -181,7 +182,7 @@ addingAndRemoving =
                         Expect.all
                             [ \_ -> Tree.person fixedIds.person added |> Maybe.map .given |> Expect.equal (Just "")
                             , \_ -> Document.isRelated asked id fixedIds.person added |> Expect.equal True
-                            , \_ -> Tree.wellFormed added |> Expect.equal True
+                            , \_ -> Check.wellFormed added |> Expect.equal True
                             , \_ -> Dict.remove fixedIds.person added.people |> Expect.equal tree.people
                             ]
                             ()
@@ -204,7 +205,7 @@ addingAndRemoving =
                         [ Tree.person "newcomer" >> Maybe.map .given >> Expect.equal (Just "")
                         , .people >> Dict.remove "newcomer" >> Expect.equal tree.people
                         , .families >> Expect.equal (sortedFamilies tree).families
-                        , Tree.wellFormed >> Expect.equal True
+                        , Check.wellFormed >> Expect.equal True
                         ]
         , Test.test "an empty tree has nobody in it" <|
             \() ->
@@ -215,12 +216,12 @@ addingAndRemoving =
             \() ->
                 [ Document.addRelative fixedIds 7 Parent "albert" Sample.document
                 , Document.addRelative fixedIds 7 Sibling "thomas" Sample.document
-                , Document.addRelative fixedIds 7 (Child (Just "thomas-ellen")) "albert" Sample.document
+                , Document.addRelative fixedIds 7 (ChildIn "thomas-ellen") "albert" Sample.document
                 ]
                     |> Expect.equal [ Err HasTwoParents, Err NoParentsKnown, Err NotTheirFamily ]
         , Test.test "a child goes after the family's other children" <|
             \() ->
-                Document.addRelative fixedIds 7 (Child (Just "thomas-ellen")) "thomas" Sample.document
+                Document.addRelative fixedIds 7 (ChildIn "thomas-ellen") "thomas" Sample.document
                     |> Result.map (Document.toTree >> .families >> List.filter (\family -> family.id == "thomas-ellen") >> List.map .children)
                     |> Expect.equal (Ok [ [ "william", "albert", "rose", fixedIds.person ] ])
         , Test.test "a parent of only them leaves their siblings with the parent they shared, as half siblings" <|
@@ -228,7 +229,7 @@ addingAndRemoving =
                 Sample.document
                     |> Document.unlink 7 "thomas-ellen" "ellen"
                     |> Document.addRelative fixedIds 8 ParentOfOnlyThem "rose"
-                    |> Result.map (Document.toTree >> Tree.familiesOf "thomas" >> List.map (\family -> ( family.partners, family.children )))
+                    |> Result.map (Document.toTree >> Tree.familiesAsPartner "thomas" >> List.map (\family -> ( family.partners, family.children )))
                     |> Expect.equal (Ok [ ( [ "thomas", fixedIds.person ], [ "rose" ] ), ( [ "thomas" ], [ "william", "albert" ] ) ])
         , Test.test "a parent of only them who is already their parent's spouse takes them into that marriage" <|
             \() ->
@@ -243,31 +244,31 @@ addingAndRemoving =
                         }
                 in
                 linkIn halfSiblings ParentOfOnlyThem "rose" "ellen"
-                    |> Result.map (Tree.familiesOf "thomas" >> List.map (\family -> ( family.id, family.children )))
+                    |> Result.map (Tree.familiesAsPartner "thomas" >> List.map (\family -> ( family.id, family.children )))
                     |> Expect.equal (Ok [ ( "alone", [ "william" ] ), ( "thomas-ellen", [ "albert", "rose" ] ) ])
         , Test.test "half siblings through one parent share that parent only, and join each other" <|
             \() ->
                 Sample.document
-                    |> Document.addRelative fixedIds 7 (HalfSibling "thomas") "rose"
-                    |> Result.andThen (Document.addRelative { person = "second", family = "unused" } 8 (HalfSibling "thomas") "william")
-                    |> Result.map (Document.toTree >> Tree.familiesOf "thomas" >> List.map (\family -> ( family.partners, family.children )))
+                    |> Document.addRelative fixedIds 7 (HalfSiblingThrough "thomas") "rose"
+                    |> Result.andThen (Document.addRelative { person = "second", family = "unused" } 8 (HalfSiblingThrough "thomas") "william")
+                    |> Result.map (Document.toTree >> Tree.familiesAsPartner "thomas" >> List.map (\family -> ( family.partners, family.children )))
                     |> Expect.equal (Ok [ ( [ "thomas" ], [ fixedIds.person, "second" ] ), ( [ "thomas", "ellen" ], [ "william", "albert", "rose" ] ) ])
         , Test.test "a half sibling is only through one of their own parents" <|
             \() ->
-                Document.addRelative fixedIds 7 (HalfSibling "johan") "rose" Sample.document
+                Document.addRelative fixedIds 7 (HalfSiblingThrough "johan") "rose" Sample.document
                     |> Result.map (always ())
                     |> Expect.equal (Err NotTheirParent)
         , Test.test "a child with someone unknown, for someone married, joins no marriage" <|
             \() ->
-                Document.addRelative fixedIds 7 (Child Nothing) "thomas" Sample.document
+                Document.addRelative fixedIds 7 ChildOfThemAlone "thomas" Sample.document
                     |> Result.map (Document.toTree >> Tree.birthFamily fixedIds.person >> Maybe.map .partners)
                     |> Expect.equal (Ok (Just [ "thomas" ]))
         , Test.test "a spouse for someone raising children alone joins that family" <|
             \() ->
                 Sample.document
-                    |> Document.addRelative fixedIds 7 (Child Nothing) "rose"
+                    |> Document.addRelative fixedIds 7 ChildOfThemAlone "rose"
                     |> Result.andThen (Document.addRelative { person = "rose-spouse", family = "unused" } 8 Spouse "rose")
-                    |> Result.map (Document.toTree >> Tree.familiesOf "rose" >> List.map (\family -> ( family.partners, family.children )))
+                    |> Result.map (Document.toTree >> Tree.familiesAsPartner "rose" >> List.map (\family -> ( family.partners, family.children )))
                     |> Expect.equal (Ok [ ( [ "rose", "rose-spouse" ], [ fixedIds.person ] ) ])
         , Test.fuzz Fuzzers.treeWithSomeone "deleting someone leaves no trace of them, and every family still joins someone to a partner" <|
             \( tree, id ) ->
@@ -357,7 +358,7 @@ addingAndRemoving =
             \() ->
                 Sample.document
                     |> Document.addRelative fixedIds 7 Spouse "rose"
-                    |> Result.map (Document.unlink 8 fixedIds.family fixedIds.person >> Document.toTree >> Tree.familiesOf "rose")
+                    |> Result.map (Document.unlink 8 fixedIds.family fixedIds.person >> Document.toTree >> Tree.familiesAsPartner "rose")
                     |> Expect.equal (Ok [])
         , Test.test "new ids differ each time" <|
             \() ->
@@ -392,7 +393,7 @@ linking =
                     Ok linked ->
                         Expect.all
                             [ Document.isRelated relative id other >> Expect.equal True
-                            , Tree.wellFormed >> Expect.equal True
+                            , Check.wellFormed >> Expect.equal True
                             , .people >> Expect.equal tree.people
                             , \after ->
                                 List.filter (\family -> not (List.member family (sortedFamilies tree).families)) after.families
@@ -476,7 +477,7 @@ linking =
                         }
                 in
                 [ linkIn raisingAlone Spouse "thomas" "ellen", linkIn raisingAlone Spouse "ellen" "thomas" ]
-                    |> List.map (Result.map (Tree.familiesOf "thomas" >> List.map .partners))
+                    |> List.map (Result.map (Tree.familiesAsPartner "thomas" >> List.map .partners))
                     |> Expect.equal [ Ok [ [ "thomas" ], [ "thomas", "ellen" ] ], Ok [ [ "thomas" ], [ "ellen", "thomas" ] ] ]
         , Test.test "a parent with one family takes the child into it" <|
             \() ->
@@ -492,14 +493,14 @@ linking =
                     unlinked =
                         Document.unlink 7 "thomas-ellen" "rose" Sample.document
                 in
-                Document.link 8 "unused" (Child (Just "thomas-ellen")) "thomas" "rose" unlinked
+                Document.link 8 "unused" (ChildIn "thomas-ellen") "thomas" "rose" unlinked
                     |> Result.map (\relinked -> Document.reconcile relinked unlinked |> Document.toTree |> Tree.birthFamily "rose" |> Maybe.map .id)
                     |> Expect.equal (Ok (Just "thomas-ellen"))
         , Test.fuzz (Fuzz.pair Fuzzers.tree Fuzzers.familyEdits) "any run of edits keeps the tree well formed at every step" <|
             \( tree, edits ) ->
                 editedSteps tree edits
                     |> List.map Document.toTree
-                    |> List.filter (not << Tree.wellFormed)
+                    |> List.filter (not << Check.wellFormed)
                     |> Expect.equal []
         , Test.fuzz (Fuzz.pair Fuzzers.tree Fuzzers.familyEdits) "a copy reconciled with any earlier copy of itself loses nothing" <|
             \( tree, edits ) ->
@@ -530,8 +531,8 @@ linking =
                 , linkIn Sample.tree Sibling "albert" "ingrid"
                 , linkIn Sample.tree Sibling "thomas" "johan"
                 , linkIn Sample.tree Spouse "thomas" "albert"
-                , linkIn Sample.tree (Child (Just "johan-maria")) "albert" "thomas"
-                , linkIn Sample.tree (Child Nothing) "lily" "thomas"
+                , linkIn Sample.tree (ChildIn "johan-maria") "albert" "thomas"
+                , linkIn Sample.tree ChildOfThemAlone "lily" "thomas"
                 , linkIn Sample.tree Spouse "albert" "nobody"
                 ]
                     |> List.map (Result.map (always ()))

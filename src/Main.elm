@@ -68,7 +68,7 @@ start flags =
         seeded =
             { init
                 | seed = Random.initialSeed flags.randomSeed
-                , room = flags.room
+                , roomLink = flags.room
                 , driveStatus =
                     if flags.driveAvailable then
                         Drive.Idle
@@ -109,8 +109,6 @@ port resizePhoto : { person : PersonId, dataUrl : String } -> Cmd msg
 port photoResized : (ResizedPhoto -> msg) -> Sub msg
 
 
-{-| So that reloading the page still shows them.
--}
 port storeMedia : Encode.Value -> Cmd msg
 
 
@@ -183,12 +181,8 @@ update msg model =
 
             _ ->
                 Cmd.none
-        , case ( next.room, next.file, msg ) of
-            -- What came from the room is there already.
-            ( _, _, ReceivedFromRoom _ ) ->
-                Cmd.none
-
-            ( Just _, Just file, _ ) ->
+        , case ( next.roomLink, next.file, cameFromTheRoom msg ) of
+            ( Just _, Just file, False ) ->
                 let
                     before : { document : Maybe Document, media : Media }
                     before =
@@ -209,6 +203,16 @@ update msg model =
                 Cmd.none
         ]
     )
+
+
+cameFromTheRoom : Msg -> Bool
+cameFromTheRoom msg =
+    case msg of
+        ReceivedFromRoom _ ->
+            True
+
+        _ ->
+            False
 
 
 updateModel : Msg -> Model -> ( Model, Cmd Msg )
@@ -246,7 +250,7 @@ updateModel msg model =
                     Drive.loadDriveScripts ()
 
                 ShareLink ->
-                    if model.room == Nothing then
+                    if model.roomLink == Nothing then
                         shareTree ()
 
                     else
@@ -564,18 +568,18 @@ updateModel msg model =
             leaveRoom model
 
         JoinedRoom link ->
-            ( { model | room = Just link }
-            , Room.Greeting (Maybe.map .document model.file)
+            ( { model | roomLink = Just link }
+            , Room.Joined (Maybe.map .document model.file)
                 :: (Maybe.map (.media >> Room.photos) model.file |> Maybe.withDefault [])
                 |> sendAllToRoom
             )
 
         ReceivedFromRoom text ->
             case Room.decode text of
-                Just (Room.Greeting theirs) ->
+                Just (Room.Joined theirs) ->
                     let
                         ( reconciled, showChanges ) =
-                            theirs |> Maybe.map (\document -> reconcileWith document model) |> Maybe.withDefault ( model, Cmd.none )
+                            theirs |> Maybe.map (\document -> reconcileOutsideHistory document model) |> Maybe.withDefault ( model, Cmd.none )
                     in
                     ( reconciled
                     , Cmd.batch
@@ -590,7 +594,7 @@ updateModel msg model =
                     addPhoto path dataUrl model
 
                 Just (Room.Copy theirs) ->
-                    reconcileWith theirs model
+                    reconcileOutsideHistory theirs model
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -602,7 +606,7 @@ updateModel msg model =
             refocus Nothing (mapFile (\file -> { file | hiddenBranches = [] }) model)
 
         ToggleBranch branch ->
-            changeFile (OpenFile.unlessDragged (OpenFile.toggleBranch branch)) model
+            changeFile (OpenFile.unlessDragged (OpenFile.toggleBranchKeepingCardInPlace branch)) model
 
         Relayout ->
             changeFile OpenFile.relayout model
@@ -874,11 +878,8 @@ updateDocumentAndHistory change model =
         { model | seed = seed }
 
 
-{-| Their changes join ours without being undoable here: undo only reverts
-what was done in this tab.
--}
-reconcileWith : Document -> Model -> ( Model, Cmd Msg )
-reconcileWith theirs model =
+reconcileOutsideHistory : Document -> Model -> ( Model, Cmd Msg )
+reconcileOutsideHistory theirs model =
     case model.file of
         Just file ->
             ( { model | file = Just (OpenFile.withDocument (Document.reconcile file.document theirs) file) }, relayoutAfterRepaint )
@@ -901,8 +902,8 @@ to the others.
 -}
 leaveRoom : Model -> ( Model, Cmd Msg )
 leaveRoom model =
-    ( closeMenuAndDialog { model | room = Nothing }
-    , if model.room == Nothing then
+    ( closeMenuAndDialog { model | roomLink = Nothing }
+    , if model.roomLink == Nothing then
         Cmd.none
 
       else
@@ -994,7 +995,7 @@ view model =
     Html.div
         [ Attr.class "flex h-dvh flex-col print:h-auto"
         , Events.preventDefaultOn "dragover" (Decode.succeed ( NoOp, True ))
-        , Events.preventDefaultOn "drop" (Decode.map (\file -> ( Imported file, True )) droppedFile)
+        , Events.preventDefaultOn "drop" (Decode.map (\file -> ( Imported file, True )) firstDroppedFile)
         ]
         [ View.Header.view model
         , case model.file of
@@ -1010,7 +1011,7 @@ view model =
 
             Nothing ->
                 Html.main_ [ Attr.class "flex flex-1 items-center justify-center" ]
-                    [ if model.room == Nothing then
+                    [ if model.roomLink == Nothing then
                         Controls.placeholderCard StartNewTree "Start a new tree"
 
                       else
@@ -1023,10 +1024,8 @@ view model =
         ]
 
 
-{-| The first file dropped on the page; a drop with no file is ignored.
--}
-droppedFile : Decode.Decoder File
-droppedFile =
+firstDroppedFile : Decode.Decoder File
+firstDroppedFile =
     Decode.at [ "dataTransfer", "files" ] (Decode.index 0 File.decoder)
 
 

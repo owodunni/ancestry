@@ -1,4 +1,3 @@
-// Types for what vite-plugin-elm exports from an .elm import.
 declare module "*.elm" {
   interface Subscription<T> {
     subscribe: (callback: (value: T) => void) => void;

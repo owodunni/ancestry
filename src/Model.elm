@@ -28,9 +28,7 @@ type alias Model =
     , sheetPull : Maybe Sheet.Pull
     , unopenedSession : Maybe UnopenedSession
     , seed : Random.Seed
-
-    -- The link to the shared tree this tab is editing with others.
-    , room : Maybe String
+    , roomLink : Maybe String
     , driveStatus : Drive.Status
     }
 
@@ -128,8 +126,6 @@ type OpenMenu
     | ExportSubmenu
 
 
-{-| Stays stored, to download, until the next tree opened replaces it.
--}
 type alias UnopenedSession =
     { text : String
     , problem : Session.Unreadable
@@ -149,7 +145,7 @@ init =
     , sheetPull = Nothing
     , unopenedSession = Nothing
     , seed = Random.initialSeed 0
-    , room = Nothing
+    , roomLink = Nothing
     , driveStatus = Drive.NotSetUp
     }
 

@@ -40,7 +40,6 @@ export async function newRoom(): Promise<Room> {
   return { id, key, link: linkTo(id, keyText) };
 }
 
-/** The room in a link such as `location.hash`, if it names one. */
 export function roomIn(hash: string): { id: string; keyText: string } | null {
   const match = /^#room=([\w-]+),([\w-]+)$/.exec(hash);
   return match?.[1] !== undefined && match[2] !== undefined
@@ -64,8 +63,7 @@ export interface Connection {
   readonly close: () => void;
 }
 
-/** Keeps a room's socket open, reopening it when it drops, until closed. */
-export function connect(
+export function keepConnected(
   room: Room,
   onOpen: () => void,
   onMessage: (text: string) => void,

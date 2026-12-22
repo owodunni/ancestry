@@ -176,22 +176,22 @@ suite =
                     |> Expect.equal []
         , Test.test "someone who remarried stands between their partners, with each half sibling below their own parents" <|
             \() ->
-                inRowOrder (Layout.layout (\_ -> { width = 100, height = 50 }) (marriedTo [ "ann", "beth" ]))
+                inRowOrder (Layout.layout (\_ -> { width = 100, height = 50 }) (henryMarriedTo [ "ann", "beth" ]))
                     |> Expect.equal [ [ "ann", "henry", "beth" ], [ "annsChild", "bethsChild" ] ]
         , Test.test "a third partner stands apart, joined by a line below the cards that their children hang from" <|
             \() ->
                 let
                     result : Layout
                     result =
-                        Layout.layout (\_ -> { width = 100, height = 50 }) (marriedTo [ "ann", "beth", "cath" ])
+                        Layout.layout (\_ -> { width = 100, height = 50 }) (henryMarriedTo [ "ann", "beth", "cath" ])
 
                     lineEnds : List ( Float, Float )
                     lineEnds =
                         result.connectors
-                            |> List.filter (\connector -> List.length connector.people == 2)
+                            |> List.filter (\connector -> List.length connector.joins == 2)
                             |> List.concatMap .segments
-                            |> List.filter .horizontal
-                            |> List.map (\segment -> ( segment.x, segment.x + segment.length ))
+                            |> List.filter isLevel
+                            |> List.map (\segment -> ( segment.x1, segment.x2 ))
 
                     left : String -> Float
                     left id =
@@ -205,11 +205,11 @@ suite =
                     result
         , Test.test "a third partner's marriage line runs straight on into the line to their children" <|
             \() ->
-                (Layout.layout (\_ -> { width = 100, height = 50 }) (marriedTo [ "ann", "beth", "cath" ])).connectors
-                    |> List.filter (\connector -> List.member "cath" connector.family)
+                (Layout.layout (\_ -> { width = 100, height = 50 }) (henryMarriedTo [ "ann", "beth", "cath" ])).connectors
+                    |> List.filter (\connector -> List.member "cath" connector.partners)
                     |> List.concatMap .segments
-                    |> List.filter .horizontal
-                    |> List.map .y
+                    |> List.filter isLevel
+                    |> List.map .y1
                     |> (\heights -> ( List.length heights, Set.size (Set.fromList heights) ))
                     |> Expect.equal ( 2, 1 )
         , Test.test "a third partner's marriage line runs above the lines to the other half siblings" <|
@@ -217,12 +217,12 @@ suite =
                 let
                     barHeight : String -> Maybe Float
                     barHeight partner =
-                        (Layout.layout (\_ -> { width = 100, height = 50 }) (marriedTo [ "ann", "beth", "cath" ])).connectors
-                            |> List.filter (\connector -> List.member (childOf partner) connector.people)
+                        (Layout.layout (\_ -> { width = 100, height = 50 }) (henryMarriedTo [ "ann", "beth", "cath" ])).connectors
+                            |> List.filter (\connector -> List.member (childOf partner) connector.joins)
                             |> List.concatMap .segments
-                            |> List.filter .horizontal
+                            |> List.filter isLevel
                             |> List.head
-                            |> Maybe.map .y
+                            |> Maybe.map .y1
                 in
                 Maybe.map2 (<) (barHeight "cath") (barHeight "beth")
                     |> Expect.equal (Just True)
@@ -231,7 +231,7 @@ suite =
                 let
                     henrys : Tree
                     henrys =
-                        marriedTo [ "ann", "beth", "cath" ]
+                        henryMarriedTo [ "ann", "beth", "cath" ]
 
                     result : Layout
                     result =
@@ -243,8 +243,8 @@ suite =
 
                     leavesHenryAt : List PersonId -> List Float
                     leavesHenryAt family =
-                        List.map2 (\stem henry -> stem.x - henry.x)
-                            (result.connectors |> List.filter (\connector -> connector.family == family) |> List.concatMap (.segments >> List.take 1) |> List.take 1)
+                        List.map2 (\stem henry -> stem.x1 - henry.x)
+                            (result.connectors |> List.filter (\connector -> connector.partners == family) |> List.concatMap (.segments >> List.take 1) |> List.take 1)
                             (Dict.get "henry" result.boxes |> Maybe.map List.singleton |> Maybe.withDefault [])
                 in
                 [ leavesHenryAt [ "henry" ], leavesHenryAt [ "henry", "cath" ] ]
@@ -262,7 +262,7 @@ suite =
                                 50
                         }
                     )
-                    (marriedTo [ "ann", "beth" ])
+                    (henryMarriedTo [ "ann", "beth" ])
                     |> .boxes
                     |> (\boxes -> List.map (\id -> Dict.get id boxes |> Maybe.map .height) [ "ann", "henry", "beth", "annsChild" ])
                     |> Expect.equal [ Just 90, Just 90, Just 90, Just 50 ]
@@ -324,7 +324,7 @@ suite =
 
                         crosses : Segment -> Box -> Bool
                         crosses bar box =
-                            box.y < bar.y && bar.y < box.y + box.height && box.x < bar.x + bar.length && bar.x < box.x + box.width
+                            box.y < bar.y1 && bar.y1 < box.y + box.height && box.x < bar.x2 && bar.x1 < box.x + box.width
                     in
                     siblingBarSegments result
                         |> List.filter (\( _, bar ) -> List.any (crosses bar) (Dict.values result.boxes))
@@ -405,13 +405,18 @@ parentChildPairs tree =
     List.concatMap (\family -> List.concatMap (\child -> List.map (\parent -> ( parent, child )) family.partners) family.children) tree.families
 
 
+isLevel : Segment -> Bool
+isLevel { y1, y2 } =
+    y1 == y2
+
+
 siblingBarSegments : Layout -> List ( List PersonId, Segment )
 siblingBarSegments result =
     List.concatMap
         (\connector ->
             case connector.segments of
                 [ _, bar, _ ] ->
-                    [ ( connector.family, bar ) ]
+                    [ ( connector.partners, bar ) ]
 
                 _ ->
                     []
@@ -419,14 +424,12 @@ siblingBarSegments result =
         result.connectors
 
 
-{-| Pairs of families whose sibling bars share a height and some width.
--}
 overlappingBars : Layout -> List ( List PersonId, List PersonId )
 overlappingBars result =
     let
         overlap : ( List PersonId, Segment ) -> ( List PersonId, Segment ) -> Bool
         overlap ( familyA, a ) ( familyB, b ) =
-            familyA < familyB && a.y == b.y && a.x <= b.x + b.length && b.x <= a.x + a.length
+            familyA < familyB && a.y1 == b.y1 && a.x1 <= b.x2 && b.x1 <= a.x2
 
         bars : List ( List PersonId, Segment )
         bars =
@@ -478,10 +481,8 @@ loop =
     }
 
 
-{-| Henry's partners, each with one child of his.
--}
-marriedTo : List String -> Tree
-marriedTo partners =
+henryMarriedTo : List String -> Tree
+henryMarriedTo partners =
     { name = "Henry's family"
     , about = Tree.unknownAbout
     , people =

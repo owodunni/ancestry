@@ -13,8 +13,6 @@ import Ui exposing (boolAttribute, icon, iconButton, problemAlert, textButton, v
 import View.Places as Places exposing (Place)
 
 
-{-| One row, to leave the screen to the tree.
--}
 view : Model -> Html Msg
 view model =
     Html.header

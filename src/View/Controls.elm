@@ -65,9 +65,6 @@ labelled label control =
     Html.label [ Attr.class "flex min-w-0 flex-col gap-1 text-ink-soft" ] [ Html.text label, control ]
 
 
-{-| Each field changes the tree when it is left, so that one field is one
-step to undo.
--}
 fieldAttributes : Maybe Draft -> { id : String, stored : String, onLeave : String -> Msg } -> List (Html.Attribute Msg)
 fieldAttributes draft { id, stored, onLeave } =
     let

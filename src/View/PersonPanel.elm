@@ -76,5 +76,5 @@ view tree focus p =
     , Controls.textSection "Story" p.story
     , Controls.textSection "Source notes" p.sourceNotes
     , Controls.unreadGedcomSection
-        (p.unreadGedcom :: List.map .unreadGedcom (Tree.familiesOf p.id tree))
+        (p.unreadGedcom :: List.map .unreadGedcom (Tree.familiesAsPartner p.id tree))
     ]

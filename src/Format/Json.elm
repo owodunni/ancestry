@@ -42,8 +42,6 @@ import Set exposing (Set)
 import Tree exposing (About, Death(..), Divorce(..), Event, FamilyId, Marriage, Person, PersonId, Sex(..))
 
 
-{-| The newest version of the format, the one written.
--}
 version : Int
 version =
     3
@@ -229,8 +227,6 @@ optional key encoder value =
             []
 
 
-{-| The families of a file as they are written, children inside.
--}
 type alias FamilyEntry =
     { id : FamilyId
     , partnership : Versioned Partnership
@@ -423,8 +419,6 @@ divorceDecoder =
         ]
 
 
-{-| A family, given its place in the list to name it after if it has no id.
--}
 familyDecoder : Int -> Decoder FamilyEntry
 familyDecoder position =
     Decode.map3 (\id partnership children -> FamilyEntry (Maybe.withDefault ("f" ++ String.fromInt (position + 1)) id) partnership children)
@@ -466,9 +460,6 @@ fieldOr key valueDecoder default =
     maybeField key valueDecoder |> Decode.map (Maybe.withDefault default)
 
 
-{-| A field that may be missing or null, but is decoded strictly when it is
-there: a count of sources written as text is an error, not no sources.
--}
 maybeField : String -> Decoder a -> Decoder (Maybe a)
 maybeField key valueDecoder =
     Decode.maybe (Decode.field key Decode.value)

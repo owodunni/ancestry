@@ -50,7 +50,7 @@ view tree photoProblem draft linkForm p =
 
         families : List Family
         families =
-            Tree.familiesOf p.id tree
+            Tree.familiesAsPartner p.id tree
 
         canAddParent : Bool
         canAddParent =
@@ -202,7 +202,7 @@ viewFamily tree draft p family =
                 (RelativeChoices.peopleIn tree family.children)
             ++ [ Html.div []
                     [ textButton
-                        [ Events.onClick (AddRelative p.id (Child (Just family.id))) ]
+                        [ Events.onClick (AddRelative p.id (ChildIn family.id)) ]
                         ("Add child" ++ RelativeChoices.withPartners partners)
                     ]
                ]

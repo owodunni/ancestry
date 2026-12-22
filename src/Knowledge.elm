@@ -9,9 +9,6 @@ module Knowledge exposing
     , whenKnown
     )
 
-{-| How much we know about a person, and so how prominently to draw them.
--}
-
 import Date exposing (Date)
 import PersonDetail
 import Tree exposing (Death(..), Divorce(..), Event, Family, Person, Tree)
@@ -99,7 +96,7 @@ factsExceptPhotoAndStory tree p =
 
 marriagesOf : Person -> Tree -> List Family
 marriagesOf p tree =
-    Tree.familiesOf p.id tree |> List.filter (\family -> List.length family.partners > 1)
+    Tree.familiesAsPartner p.id tree |> List.filter (\family -> List.length family.partners > 1)
 
 
 whenKnown : String -> Maybe String -> List Fact

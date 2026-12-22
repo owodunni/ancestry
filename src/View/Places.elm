@@ -44,7 +44,7 @@ onGoogleDrive { driveStatus } action note =
 
 nothingToShare : Model -> Bool
 nothingToShare model =
-    model.file == Nothing && model.room == Nothing
+    model.file == Nothing && model.roomLink == Nothing
 
 
 newIcon : String
