@@ -2,6 +2,7 @@ module TreeLayoutTest exposing (suite)
 
 import Dict
 import Expect
+import Fuzzers
 import Layout.Lines exposing (Box)
 import Sample
 import Set exposing (Set)
@@ -65,6 +66,32 @@ suite =
                     , \_ -> Dict.get "lily" result.layout.boxes |> Maybe.map (\b -> ( b.width, b.height )) |> Expect.equal (Just ( 200, 50 ))
                     ]
                     ()
+        , Test.test "the packed staircase shows every relative, each child below their parents" <|
+            \() ->
+                let
+                    result : Hourglass
+                    result =
+                        staircase "lily" Sample.tree
+
+                    top : PersonId -> Float
+                    top id =
+                        Dict.get id result.layout.boxes |> Maybe.map .y |> Maybe.withDefault -1
+                in
+                Expect.all
+                    [ \_ -> Dict.keys result.layout.boxes |> Expect.equal (Dict.keys Sample.tree.people)
+                    , \_ ->
+                        Sample.tree.families
+                            |> List.concatMap (\family -> List.concatMap (\parent -> List.map (\child -> top parent < top child) family.children) family.partners)
+                            |> List.all identity
+                            |> Expect.equal True
+                    , \_ -> result.layout.bands |> Expect.equal []
+                    ]
+                    ()
+        , Test.fuzz Fuzzers.treeWithSomeone "nothing in the packed staircase overlaps" <|
+            \( tree, main ) ->
+                staircase main tree
+                    |> overlaps
+                    |> Expect.equal []
         , Test.test "a missing main person lays out to nothing" <|
             \() ->
                 hourglass Set.empty "nobody" Sample.tree
@@ -92,6 +119,11 @@ unfolds action =
 hourglass : Set FamilyId -> PersonId -> Tree -> Hourglass
 hourglass unfolded main tree =
     TreeLayout.layout TreeLayout.Downwards (\_ -> { width = 100, height = 50 }) unfolded main tree
+
+
+staircase : PersonId -> Tree -> Hourglass
+staircase main tree =
+    TreeLayout.layout TreeLayout.PackedStaircase (\_ -> { width = 100, height = 50 }) Set.empty main tree
 
 
 overlaps : Hourglass -> List ( Box, Box )

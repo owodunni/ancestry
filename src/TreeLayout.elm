@@ -1,4 +1,4 @@
-module TreeLayout exposing (Direction(..), Hourglass, Stub, StubAction(..), layout, mainPerson)
+module TreeLayout exposing (Hourglass, Shape(..), Stub, StubAction(..), layout, mainPerson)
 
 {-| A prototype layout: an hourglass around one person. Their ancestors sit
 above them as a pedigree, father's side to the left and mother's side to
@@ -13,6 +13,9 @@ turned at the end.
 
 Blocks are packed by their outline row by row, so a branch tucks in under
 a narrower one above it instead of keeping to its bounding box.
+
+The packed staircase shows every relative at once, each ancestor couple
+with all their descendants as one block, packed so that nothing overlaps.
 
 -}
 
@@ -95,9 +98,10 @@ type Side
     | Right
 
 
-type Direction
+type Shape
     = Downwards
     | Sideways
+    | PackedStaircase
 
 
 unfoldChip : Size
@@ -113,48 +117,51 @@ goToChip =
 {-| Lays out `main`'s hourglass; the families in `unfolded` show their
 children instead of a chip.
 -}
-layout : Direction -> (Person -> Size) -> Set FamilyId -> PersonId -> Tree -> Hourglass
-layout direction sizeOf unfolded main tree =
+layout : Shape -> (Person -> Size) -> Set FamilyId -> PersonId -> Tree -> Hourglass
+layout shape sizeOf unfolded main tree =
     let
         turnSize : Size -> Size
         turnSize size =
-            case direction of
-                Downwards ->
-                    size
-
+            case shape of
                 Sideways ->
                     { width = size.height, height = size.width }
+
+                _ ->
+                    size
     in
     if Dict.member main tree.people then
-        hourglass
-            { tree = tree
-            , sizeOf = sizeOf >> turnSize
-            , unfoldChip = turnSize unfoldChip
-            , goToChip = turnSize goToChip
-            , gaps =
-                case direction of
-                    Downwards ->
-                        { partner = 0, sibling = 24, other = 96 }
+        let
+            context : Context
+            context =
+                { tree = tree
+                , sizeOf = sizeOf >> turnSize
+                , unfoldChip = turnSize unfoldChip
+                , goToChip = turnSize goToChip
+                , gaps =
+                    case shape of
+                        -- Cards are far shorter than they are wide.
+                        Sideways ->
+                            { partner = 16, sibling = 8, other = 24 }
 
-                    -- Cards are far shorter than they are wide.
-                    Sideways ->
-                        { partner = 16, sibling = 8, other = 24 }
-            , unfolded = unfolded
-            , birthFamily = birthFamilies tree
-            , families =
-                List.foldr (\family index -> List.foldl (\p -> Dict.update p (Maybe.withDefault [] >> (::) family >> Just)) index family.partners)
-                    Dict.empty
-                    tree.families
-            }
-            main
-            |> toHourglass tree
-            |> (case direction of
-                    Downwards ->
-                        identity
+                        _ ->
+                            { partner = 0, sibling = 24, other = 96 }
+                , unfolded = unfolded
+                , birthFamily = birthFamilies tree
+                , families =
+                    List.foldr (\family index -> List.foldl (\p -> Dict.update p (Maybe.withDefault [] >> (::) family >> Just)) index family.partners)
+                        Dict.empty
+                        tree.families
+                }
+        in
+        case shape of
+            Downwards ->
+                hourglass context main |> toHourglass tree
 
-                    Sideways ->
-                        turn
-               )
+            Sideways ->
+                hourglass context main |> toHourglass tree |> turn
+
+            PackedStaircase ->
+                staircase context main |> toHourglass tree |> withoutBands
 
     else
         { layout = { boxes = Dict.empty, connectors = [], bands = [], parentsAlone = Set.empty, width = 0, height = 0 }, stubs = [] }
@@ -439,6 +446,305 @@ cardBlock context row id =
 
 
 
+-- THE PACKED STAIRCASE
+
+
+{-| A child whose parents are still to be placed above them.
+-}
+type alias Climb =
+    { child : PersonId
+    , row : Int
+    , centre : Float
+    , side : Side
+    }
+
+
+type alias Staircase =
+    { block : Block
+    , taken : Taken
+    , drawn : Drawn
+    }
+
+
+{-| The stretches of each row already in use, by a block or a line down
+through it.
+-}
+type alias Taken =
+    Dict Int (List ( Float, Float ))
+
+
+{-| Everyone related by blood to `main`, and their partners. Each ancestor
+couple comes with all their other descendants as one block: the father's
+spread out to the left, the mother's to the right. A block goes as low
+above its child as it can without touching what is already placed,
+sliding outward rather than climbing when that costs less.
+-}
+staircase : Context -> PersonId -> Block
+staircase context main =
+    let
+        ( own, _, drawn ) =
+            down context True 0 main { people = Set.empty, chips = 0 }
+
+        spouses : List PersonId
+        spouses =
+            Dict.get main context.families |> Maybe.withDefault [] |> List.concatMap .partners |> List.filter ((/=) main)
+
+        firstClimbs : List Climb
+        firstClimbs =
+            ( main, Left )
+                :: List.map (\spouse -> ( spouse, Right )) spouses
+                |> List.filterMap (\( id, side ) -> climbFrom own 0 side id)
+    in
+    climb context firstClimbs { block = own, taken = takenBy own, drawn = drawn } |> .block
+
+
+climbFrom : Block -> Int -> Side -> PersonId -> Maybe Climb
+climbFrom block row side id =
+    block.placed
+        |> List.filter (\p -> p.key == id && p.item == Card id)
+        |> List.head
+        |> Maybe.map (\p -> { child = id, row = row, centre = p.x + p.size.width / 2, side = side })
+
+
+{-| Nearer generations first, so that they get the rows closest to the
+middle.
+-}
+climb : Context -> List Climb -> Staircase -> Staircase
+climb context climbs stairs =
+    case climbs of
+        [] ->
+            stairs
+
+        next :: later ->
+            case Dict.get next.child context.birthFamily of
+                Just family ->
+                    let
+                        ( familyBlock, parentKeys, drawn ) =
+                            parentsBlock context next family stairs.drawn
+                    in
+                    case lineX parentKeys familyBlock of
+                        Just stem ->
+                            let
+                                ( row, slide ) =
+                                    cheapestPlace context.gaps.sibling stairs.taken next stem familyBlock
+
+                                placed : Block
+                                placed =
+                                    familyBlock |> shiftRows row |> shift slide
+
+                                parentClimbs : List Climb
+                                parentClimbs =
+                                    family.partners
+                                        |> List.indexedMap
+                                            (\index parent ->
+                                                climbFrom placed
+                                                    row
+                                                    (case ( family.partners, index ) of
+                                                        ( [ _ ], _ ) ->
+                                                            next.side
+
+                                                        ( _, 0 ) ->
+                                                            Left
+
+                                                        _ ->
+                                                            Right
+                                                    )
+                                                    parent
+                                            )
+                                        |> List.filterMap identity
+                            in
+                            climb context
+                                (later ++ parentClimbs)
+                                { block = merge stairs.block placed
+                                , taken = mergeTaken stairs.taken (occupied row (stem + slide) next.row (shift slide familyBlock))
+                                , drawn = drawn
+                                }
+
+                        Nothing ->
+                            climb context later stairs
+
+                Nothing ->
+                    climb context later stairs
+
+
+{-| The parents in row 0 with the line to `next.child` leaving them at
+`next.centre`, and their other children with all their descendants below,
+on the far side of that line.
+-}
+parentsBlock : Context -> Climb -> Family -> Drawn -> ( Block, List String, Drawn )
+parentsBlock context next family drawn =
+    let
+        ( couple, parentKeys, afterParents ) =
+            List.foldl
+                (\parent ( block, keys, d ) ->
+                    let
+                        ( card, key, after ) =
+                            if Set.member parent d.people then
+                                goTo context 0 parent d
+
+                            else
+                                ( cardBlock context 0 parent, parent, { d | people = Set.insert parent d.people } )
+                    in
+                    ( beside context.gaps.partner block card, keys ++ [ key ], after )
+                )
+                ( empty, [], drawn )
+                family.partners
+
+        centred : Block
+        centred =
+            shift (next.centre - Maybe.withDefault next.centre (lineX parentKeys couple)) couple
+
+        ( siblings, siblingKeys, afterSiblings ) =
+            branches context True 1 family (List.filter ((/=) next.child) family.children) afterParents
+
+        edges : List ( Float, Float )
+        edges =
+            Dict.values siblings.outline
+
+        outward : Block
+        outward =
+            case next.side of
+                Left ->
+                    shift (next.centre - context.gaps.sibling - (edges |> List.map Tuple.second |> List.maximum |> Maybe.withDefault 0)) siblings
+
+                Right ->
+                    shift (next.centre + context.gaps.sibling - (edges |> List.map Tuple.first |> List.minimum |> Maybe.withDefault 0)) siblings
+    in
+    ( merge centred outward |> withLine { family = family, partners = parentKeys, children = next.child :: siblingKeys }
+    , parentKeys
+    , afterSiblings
+    )
+
+
+{-| Climbing a row costs as much as sliding this far outward.
+-}
+rowCost : Float
+rowCost =
+    200
+
+
+{-| The row for the parents in `block`, and how far to slide it outward,
+that keeps it and its line down to `next` clear of `taken`.
+-}
+cheapestPlace : Float -> Taken -> Climb -> Float -> Block -> ( Int, Float )
+cheapestPlace gap taken next stem block =
+    let
+        highestTaken : Int
+        highestTaken =
+            Dict.keys taken |> List.minimum |> Maybe.withDefault next.row
+
+        outwardSign : Float
+        outwardSign =
+            case next.side of
+                Left ->
+                    -1
+
+                Right ->
+                    1
+
+        placeIn : Int -> ( Int, Float )
+        placeIn row =
+            ( row, outwardSign * smallestSlide gap next.side taken (occupied row stem next.row block) )
+
+        cost : ( Int, Float ) -> Float
+        cost ( row, slide ) =
+            toFloat (next.row - 1 - row) * rowCost + abs slide
+    in
+    List.range (min (highestTaken - 1) (next.row - 1)) (next.row - 1)
+        |> List.map placeIn
+        |> List.foldr
+            (\place best ->
+                if cost place < cost best then
+                    place
+
+                else
+                    best
+            )
+            ( next.row - 1, 1 / 0 )
+
+
+{-| The smallest slide, outward, that takes `wanted` clear of `taken` in
+every row. Mirrored first when outward is to the right, so that the slide
+is always to the left.
+-}
+smallestSlide : Float -> Side -> Taken -> Taken -> Float
+smallestSlide gap outward taken wanted =
+    let
+        mirrored : ( Float, Float ) -> ( Float, Float )
+        mirrored ( l, r ) =
+            case outward of
+                Left ->
+                    ( l, r )
+
+                Right ->
+                    ( negate r, negate l )
+
+        {- Sliding by more than `from` and less than `to` would touch. -}
+        touching : List ( Float, Float )
+        touching =
+            Dict.toList wanted
+                |> List.concatMap
+                    (\( row, stretches ) ->
+                        List.concatMap
+                            (\mine ->
+                                List.map
+                                    (\theirs ->
+                                        let
+                                            ( l, r ) =
+                                                mirrored mine
+
+                                            ( tl, tr ) =
+                                                mirrored theirs
+                                        in
+                                        ( l - tr - gap, r - tl + gap )
+                                    )
+                                    (Dict.get row taken |> Maybe.withDefault [])
+                            )
+                            stretches
+                    )
+    in
+    touching
+        |> List.sortBy Tuple.first
+        |> List.foldl
+            (\( from, to ) slide ->
+                if from < slide && slide < to then
+                    to
+
+                else
+                    slide
+            )
+            0
+
+
+{-| What `block` takes up with its parents in `row`, its line down to the
+child in `childRow` included.
+-}
+occupied : Int -> Float -> Int -> Block -> Taken
+occupied row stem childRow block =
+    List.range (row + 1) (childRow - 1)
+        |> List.foldl (\r -> Dict.insert r [ ( stem, stem ) ]) Dict.empty
+        |> mergeTaken (takenBy (shiftRows row block))
+
+
+takenBy : Block -> Taken
+takenBy block =
+    Dict.map (\_ stretch -> [ stretch ]) block.outline
+
+
+mergeTaken : Taken -> Taken -> Taken
+mergeTaken a b =
+    Dict.foldl (\row stretches -> Dict.update row (Maybe.withDefault [] >> (\existing -> stretches ++ existing) >> Just)) b a
+
+
+shiftRows : Int -> Block -> Block
+shiftRows by block =
+    { block
+        | placed = List.map (\p -> { p | row = p.row + by }) block.placed
+        , outline = Dict.foldl (\row stretch -> Dict.insert (row + by) stretch) Dict.empty block.outline
+    }
+
+
+
 -- BLOCKS
 
 
@@ -516,28 +822,27 @@ beside gap a b =
 centreUnder : List String -> Block -> Block -> Block
 centreUnder parents above below =
     let
-        parentBoxes : List Placed
-        parentBoxes =
-            above.placed |> List.filter (\p -> List.member p.key parents) |> List.sortBy .x
-
-        lineX : Maybe Float
-        lineX =
-            case parentBoxes of
-                [ only ] ->
-                    Just (only.x + only.size.width / 2)
-
-                first :: second :: _ ->
-                    Just ((first.x + first.size.width + second.x) / 2)
-
-                [] ->
-                    Nothing
-
         topRow : Maybe ( Float, Float )
         topRow =
             below.outline |> Dict.toList |> List.head |> Maybe.map Tuple.second
     in
-    Maybe.map2 (\x ( l, r ) -> shift (x - (l + r) / 2) below) lineX topRow
+    Maybe.map2 (\x ( l, r ) -> shift (x - (l + r) / 2) below) (lineX parents above) topRow
         |> Maybe.withDefault below
+
+
+{-| Where the line to the children of `parents` leaves them.
+-}
+lineX : List String -> Block -> Maybe Float
+lineX parents block =
+    case block.placed |> List.filter (\p -> List.member p.key parents) |> List.sortBy .x of
+        [ only ] ->
+            Just (only.x + only.size.width / 2)
+
+        first :: second :: _ ->
+            Just ((first.x + first.size.width + second.x) / 2)
+
+        [] ->
+            Nothing
 
 
 
@@ -557,9 +862,13 @@ rowGap =
 toHourglass : Tree -> Block -> Hourglass
 toHourglass tree block =
     let
+        {- Every row between the top and the bottom: a row with no cards
+           can still have lines through it.
+        -}
         rows : List Int
         rows =
-            Dict.keys block.outline
+            Maybe.map2 List.range (List.minimum (Dict.keys block.outline)) (List.maximum (Dict.keys block.outline))
+                |> Maybe.withDefault []
 
         heightOf : Int -> Float
         heightOf row =
@@ -699,6 +1008,16 @@ turn hourglassAcross =
         }
     , stubs = List.map (\stub -> { stub | box = turnBox stub.box }) hourglassAcross.stubs
     }
+
+
+withoutBands : Hourglass -> Hourglass
+withoutBands staircaseLayout =
+    let
+        withBands : Layout
+        withBands =
+            staircaseLayout.layout
+    in
+    { staircaseLayout | layout = { withBands | bands = [] } }
 
 
 median : List Int -> Maybe Int
