@@ -164,6 +164,34 @@ test("selecting someone highlights their line, and focus shows only it", async (
   await expect(page.getByText("Margaret Okafor’s ancestors")).toBeHidden();
 });
 
+test("a minus on a line hides that branch, and a plus shows it again, with the couple staying put", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  const margaret = page.getByRole("button", { name: /^Margaret Okafor/ });
+  const lily = page.getByRole("button", { name: /^Lily Chen/ });
+  const before = await screenBoxOf(margaret);
+
+  await page
+    .getByRole("button", { name: "Hide descendants of Margaret and Raymond" })
+    .click();
+  await expect(lily).toBeHidden();
+  await expect(page.locator(".card")).toHaveCount(11);
+  await expect(page.getByText("4 hidden")).toBeVisible();
+  const after = await screenBoxOf(margaret);
+  expect(after.x).toBeCloseTo(before.x, 1);
+  expect(after.y).toBeCloseTo(before.y, 1);
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  await page
+    .getByRole("button", { name: "Show descendants of Margaret and Raymond" })
+    .click();
+  await expect(lily).toBeVisible();
+  await expect(page.locator(".card")).toHaveCount(15);
+});
+
 test("exports the tree, with its changes, to a file of the same name that opens again", async ({
   page,
 }) => {

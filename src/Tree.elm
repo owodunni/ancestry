@@ -13,17 +13,21 @@ module Tree exposing
     , Sex(..)
     , Tangles
     , Tree
+    , ancestorsOf
     , birthFamily
     , birthYear
     , deathYear
+    , descendantsOf
     , directLine
     , familiesOf
     , firstKnown
     , focus
     , joinKnown
     , joinsSomeone
+    , keepOnly
     , parentsOf
     , person
+    , relativesOf
     , surnames
     , tangles
     , trimmedUnlessBlank
@@ -320,13 +324,21 @@ focus lineage id tree =
 
                 Both ->
                     Set.union (ancestorsOf id tree) descendantsAndPartners
+    in
+    keepOnly (\member -> Set.member member kept) tree
 
+
+{-| Only these people, and the families that still join any of them.
+-}
+keepOnly : (PersonId -> Bool) -> Tree -> Tree
+keepOnly kept tree =
+    let
         keep : List PersonId -> List PersonId
         keep =
-            List.filter (\member -> Set.member member kept)
+            List.filter kept
     in
     { tree
-        | people = Dict.filter (\member _ -> Set.member member kept) tree.people
+        | people = Dict.filter (\member _ -> kept member) tree.people
         , families =
             tree.families
                 |> List.map (\family -> { family | partners = keep family.partners, children = keep family.children })
@@ -342,6 +354,19 @@ ancestorsOf =
 descendantsOf : PersonId -> Tree -> Set PersonId
 descendantsOf =
     reach .partners .children
+
+
+{-| Everyone joined to the person by any chain of families, by blood or by
+marriage. The person is included.
+-}
+relativesOf : PersonId -> Tree -> Set PersonId
+relativesOf =
+    let
+        members : Family -> List PersonId
+        members family =
+            family.partners ++ family.children
+    in
+    reach members members
 
 
 {-| Everyone reached from the person by stepping, again and again, from a
