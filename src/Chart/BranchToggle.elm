@@ -1,4 +1,4 @@
-module Chart.BranchToggle exposing (Toggle, all, view)
+module Chart.BranchToggle exposing (Toggle, all, keepingShown, view)
 
 import Branch exposing (Branch(..))
 import Dict
@@ -68,6 +68,32 @@ all { whole, hidden, layout } =
                     |> Maybe.andThen (toggle (DescendantsOf family.id) family.children (namesOf family.partners))
     in
     List.concatMap (\family -> List.filterMap identity (belowPartners family :: List.map (aboveChild family) family.children)) whole.families
+
+
+keepingShown : PersonId -> Tree -> List Toggle -> List Toggle
+keepingShown centre tree =
+    let
+        couple : List PersonId
+        couple =
+            centre :: List.concatMap .partners (Tree.familiesAsPartner centre tree)
+
+        centreAndPartnersWithAncestors : Set PersonId
+        centreAndPartnersWithAncestors =
+            List.foldl (\id -> Set.union (Tree.ancestorsOf id tree)) (Set.fromList couple) couple
+
+        hidingKeepsCentreShown : Toggle -> Bool
+        hidingKeepsCentreShown toggle =
+            case toggle.branch of
+                AncestorsOf id ->
+                    Set.member id centreAndPartnersWithAncestors
+
+                DescendantsOf familyId ->
+                    tree.families
+                        |> List.filter (.id >> (==) familyId)
+                        |> List.concatMap .children
+                        |> List.all (\child -> not (Set.member child centreAndPartnersWithAncestors))
+    in
+    List.filter hidingKeepsCentreShown
 
 
 givenOrSurname : Person -> String

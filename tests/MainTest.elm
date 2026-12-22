@@ -10,6 +10,7 @@ import Format.GedcomWriter as GedcomWriter
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
+import Layout.Block exposing (ChipAction(..))
 import Main
 import Media
 import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..))
@@ -23,7 +24,6 @@ import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 import Time
 import Tree exposing (Lineage(..))
-import TreeLayout exposing (Shape(..), StubAction(..))
 
 
 suite : Test
@@ -519,16 +519,16 @@ suite =
 
                     hourglass : Model
                     hourglass =
-                        step (UseLayout (Hourglass Downwards)) opened
+                        step (UseLayout Hourglass) opened
                 in
                 Expect.all
-                    [ \_ -> page opened |> labelledButton "Hourglass (prototype)" |> Event.simulate Event.click |> Event.expect (UseLayout (Hourglass Downwards))
-                    , \_ -> [ count hourglass, count (step (StubClicked (Unfold "thomas-ellen" 2)) hourglass) ] |> Expect.equal [ 11, 13 ]
-                    , \_ -> page hourglass |> labelledButton "Show 2 more" |> Event.simulate Event.click |> Event.expect (StubClicked (Unfold "thomas-ellen" 2))
-                    , \_ -> hourglass |> step (UseLayout (Hourglass Sideways)) |> count |> Expect.equal 11
+                    [ \_ -> page opened |> labelledButton "Hourglass (prototype)" |> Event.simulate Event.click |> Event.expect (UseLayout Hourglass)
+                    , \_ -> [ count hourglass, count (step (ChipClicked (Unfold "thomas-ellen" 2)) hourglass) ] |> Expect.equal [ 11, 13 ]
+                    , \_ -> page hourglass |> labelledButton "Show 2 more" |> Event.simulate Event.click |> Event.expect (ChipClicked (Unfold "thomas-ellen" 2))
+                    , \_ -> hourglass |> step (UseLayout SidewaysHourglass) |> count |> Expect.equal 11
                     , \_ -> hourglass |> step (UseLayout Rows) |> count |> Expect.equal 15
-                    , \_ -> page opened |> labelledButton "Packed staircase (prototype)" |> Event.simulate Event.click |> Event.expect (UseLayout (Hourglass PackedStaircase))
-                    , \_ -> hourglass |> step (UseLayout (Hourglass PackedStaircase)) |> count |> Expect.equal 15
+                    , \_ -> page opened |> labelledButton "Packed staircase (prototype)" |> Event.simulate Event.click |> Event.expect (UseLayout PackedStaircase)
+                    , \_ -> hourglass |> step (UseLayout PackedStaircase) |> count |> Expect.equal 15
                     ]
                     ()
         , Test.test "in the packed staircase, the minus and plus fold branches without cutting the centre away" <|
@@ -536,11 +536,11 @@ suite =
                 let
                     staircase : Model
                     staircase =
-                        opened |> step (UseLayout (Hourglass PackedStaircase))
+                        opened |> step (UseLayout PackedStaircase)
 
                     aroundSamuel : Model
                     aroundSamuel =
-                        staircase |> step (CentreHourglassOn "samuel")
+                        staircase |> step (CentreLayoutOn "samuel")
 
                     toggles : Model -> List Branch
                     toggles =
@@ -551,7 +551,7 @@ suite =
                         aroundSamuel |> step (ToggleBranch (AncestorsOf "albert"))
                 in
                 Expect.all
-                    [ \_ -> staircase.file |> Maybe.andThen .hourglassCentre |> Expect.equal (Just "lily")
+                    [ \_ -> staircase.file |> Maybe.andThen .layoutCentre |> Expect.equal (Just "lily")
                     , \_ ->
                         [ AncestorsOf "margaret", DescendantsOf "grace-david", AncestorsOf "grace" ]
                             |> List.map (\branch -> List.member branch (toggles aroundSamuel))
@@ -566,12 +566,12 @@ suite =
                 let
                     showingThomas : Model
                     showingThomas =
-                        step (UseLayout (Hourglass Downwards)) opened |> step (Select "thomas")
+                        step (UseLayout Hourglass) opened |> step (Select "thomas")
                 in
                 Expect.all
-                    [ \_ -> page showingThomas |> button "Centre the hourglass here" |> Event.simulate Event.click |> Event.expect (CentreHourglassOn "thomas")
-                    , \_ -> showingThomas |> step (CentreHourglassOn "thomas") |> cardIds |> List.member "william" |> Expect.equal True
-                    , \_ -> showingThomas |> step (StubClicked (Unfold "thomas-ellen" 2)) |> step FoldSideBranches |> cardIds |> List.length |> Expect.equal 11
+                    [ \_ -> page showingThomas |> button "Centre the hourglass here" |> Event.simulate Event.click |> Event.expect (CentreLayoutOn "thomas")
+                    , \_ -> showingThomas |> step (CentreLayoutOn "thomas") |> cardIds |> List.member "william" |> Expect.equal True
+                    , \_ -> showingThomas |> step (ChipClicked (Unfold "thomas-ellen" 2)) |> step FoldSideBranches |> cardIds |> List.length |> Expect.equal 11
                     ]
                     ()
         , Test.test "hiding a branch keeps the couple it hangs from where it is on the screen" <|

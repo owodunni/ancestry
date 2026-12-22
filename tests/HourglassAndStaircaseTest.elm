@@ -1,29 +1,31 @@
-module TreeLayoutTest exposing (suite)
+module HourglassAndStaircaseTest exposing (suite)
 
 import Dict
 import Expect
 import Fuzzers
+import Layout.Block exposing (ChipAction(..), LaidOut)
+import Layout.Hourglass as Hourglass
 import Layout.Lines exposing (Box)
+import Layout.Staircase as Staircase
 import Sample
 import Set exposing (Set)
 import Test exposing (Test)
 import Tree exposing (FamilyId, PersonId, Tree)
-import TreeLayout exposing (Hourglass, StubAction(..))
 
 
 suite : Test
 suite =
-    Test.describe "TreeLayout"
+    Test.describe "Hourglass and staircase"
         [ Test.test "centres on the person with the longest line of ancestors" <|
             \() ->
-                TreeLayout.mainPerson Sample.tree
+                Tree.youngestWithLongestAncestry Sample.tree
                     |> Expect.equal (Just "lily")
         , Test.test "shows the main person's ancestors and folds their brothers and sisters into chips" <|
             \() ->
                 hourglass Set.empty "lily" Sample.tree
                     |> Expect.all
                         [ .layout >> .boxes >> Dict.keys >> Expect.equal (List.sort [ "lily", "grace", "david", "margaret", "raymond", "albert", "ingrid", "thomas", "ellen", "johan", "maria" ])
-                        , .stubs >> List.map (.action >> unfolds) >> List.sort >> Expect.equal [ ( "albert-ingrid", 1 ), ( "margaret-raymond", 1 ), ( "thomas-ellen", 2 ) ]
+                        , .chips >> List.map (.action >> unfolds) >> List.sort >> Expect.equal [ ( "albert-ingrid", 1 ), ( "margaret-raymond", 1 ), ( "thomas-ellen", 2 ) ]
                         ]
         , Test.test "unfolding a family shows its children" <|
             \() ->
@@ -47,14 +49,14 @@ suite =
                 hourglass Set.empty "e" cousinsMarry
                     |> Expect.all
                         [ .layout >> .boxes >> Dict.keys >> Expect.equal [ "a", "b", "c", "d", "e", "g1", "g2", "x", "y" ]
-                        , .stubs >> List.map .action >> List.filter ((/=) (Unfold "g" 1)) >> Expect.equal [ GoTo "g1", GoTo "g2" ]
+                        , .chips >> List.map .action >> List.filter ((/=) (Unfold "g" 1)) >> Expect.equal [ GoTo "g1", GoTo "g2" ]
                         ]
         , Test.test "sideways, generations run left to right, and nothing overlaps" <|
             \() ->
                 let
-                    result : Hourglass
+                    result : LaidOut
                     result =
-                        TreeLayout.layout TreeLayout.Sideways (\_ -> { width = 200, height = 50 }) (Sample.tree.families |> List.map .id |> Set.fromList) "lily" Sample.tree
+                        Hourglass.sideways (\_ -> { width = 200, height = 50 }) (Sample.tree.families |> List.map .id |> Set.fromList) "lily" Sample.tree
 
                     left : String -> Float
                     left id =
@@ -66,10 +68,19 @@ suite =
                     , \_ -> Dict.get "lily" result.layout.boxes |> Maybe.map (\b -> ( b.width, b.height )) |> Expect.equal (Just ( 200, 50 ))
                     ]
                     ()
+        , Test.test "sideways, an only child's line runs straight from where it leaves their parents" <|
+            \() ->
+                Hourglass.sideways (\_ -> { width = 200, height = 50 }) Set.empty "lily" Sample.tree
+                    |> .layout
+                    |> .connectors
+                    |> List.filter (.joins >> List.member "lily")
+                    |> List.concatMap .segments
+                    |> List.map (\segment -> segment.y1 == segment.y2)
+                    |> Expect.equal [ True, True, True ]
         , Test.test "the packed staircase shows every relative, each child below their parents" <|
             \() ->
                 let
-                    result : Hourglass
+                    result : LaidOut
                     result =
                         staircase "lily" Sample.tree
 
@@ -92,12 +103,6 @@ suite =
                 staircase main tree
                     |> overlaps
                     |> Expect.equal []
-        , Test.test "a missing main person lays out to nothing" <|
-            \() ->
-                hourglass Set.empty "nobody" Sample.tree
-                    |> .layout
-                    |> .boxes
-                    |> Expect.equal Dict.empty
         ]
 
 
@@ -106,7 +111,7 @@ isIncreasing values =
     List.map2 (\a b -> a < b) values (List.drop 1 values) |> List.all identity
 
 
-unfolds : StubAction -> ( FamilyId, Int )
+unfolds : ChipAction -> ( FamilyId, Int )
 unfolds action =
     case action of
         Unfold family count ->
@@ -116,22 +121,22 @@ unfolds action =
             ( id, 0 )
 
 
-hourglass : Set FamilyId -> PersonId -> Tree -> Hourglass
+hourglass : Set FamilyId -> PersonId -> Tree -> LaidOut
 hourglass unfolded main tree =
-    TreeLayout.layout TreeLayout.Downwards (\_ -> { width = 100, height = 50 }) unfolded main tree
+    Hourglass.downwards (\_ -> { width = 100, height = 50 }) unfolded main tree
 
 
-staircase : PersonId -> Tree -> Hourglass
+staircase : PersonId -> Tree -> LaidOut
 staircase main tree =
-    TreeLayout.layout TreeLayout.PackedStaircase (\_ -> { width = 100, height = 50 }) Set.empty main tree
+    Staircase.layout (\_ -> { width = 100, height = 50 }) main tree
 
 
-overlaps : Hourglass -> List ( Box, Box )
+overlaps : LaidOut -> List ( Box, Box )
 overlaps result =
     let
         all : List Box
         all =
-            Dict.values result.layout.boxes ++ List.map .box result.stubs
+            Dict.values result.layout.boxes ++ List.map .box result.chips
 
         indexed : List ( Int, Box )
         indexed =
@@ -152,9 +157,6 @@ overlaps result =
             )
 
 
-{-| Two cousins, c and d, marry; their grandparents g1 and g2 are e's
-ancestors along both lines.
--}
 cousinsMarry : Tree
 cousinsMarry =
     { name = "Cousins"

@@ -1,4 +1,4 @@
-module Layout.Positions exposing (PartnersByX, startingAt, xPositions)
+module Layout.Positions exposing (PartnersByX, otherGap, siblingGap, startingAt, xPositions)
 
 import Dict exposing (Dict)
 import Layout.Lines as Lines exposing (PlacedPartner)

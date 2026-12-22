@@ -19,6 +19,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Layout.Block exposing (ChipAction(..))
 import MarriageDetail
 import Media exposing (Media)
 import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto, init)
@@ -29,13 +30,11 @@ import Process
 import Random
 import Room
 import Session
-import Set
 import Sheet
 import Task
 import Time
 import Tree exposing (FamilyId, Marriage, Person, PersonId)
 import TreeDetail
-import TreeLayout exposing (StubAction(..))
 import Ui exposing (viewMaybe)
 import View.ChartArea
 import View.Controls as Controls
@@ -625,42 +624,24 @@ updateModel msg model =
             changeFile (OpenFile.unlessDragged (OpenFile.toggleBranchKeepingCardInPlace branch)) model
 
         UseLayout style ->
-            ( mapFile (\file -> OpenFile.relayout { file | layoutStyle = style }) model, zoomToFit )
+            ( mapFile (OpenFile.useLayout style) model, zoomToFit )
 
-        StubClicked (GoTo id) ->
+        ChipClicked (GoTo id) ->
             ( mapFile (OpenFile.unlessDragged (OpenFile.select id)) model
-            , Dom.getViewportOf View.ChartArea.chartId |> Task.attempt (Result.map (CentreOn id) >> Result.withDefault NoOp)
+            , Dom.getViewportOf View.ChartArea.chartId |> Task.attempt (Result.map (PanToCard id) >> Result.withDefault NoOp)
             )
 
-        StubClicked (Unfold family _) ->
-            changeFile (OpenFile.unlessDragged (\file -> OpenFile.relayout { file | unfolded = Set.insert family file.unfolded })) model
+        ChipClicked (Unfold family _) ->
+            changeFile (OpenFile.unlessDragged (OpenFile.unfold family)) model
 
-        CentreOn id { viewport } ->
-            changeFile
-                (\file ->
-                    case Dict.get id file.layout.boxes of
-                        Just box ->
-                            OpenFile.mapPanZoom
-                                (PanZoom.jump
-                                    (\camera ->
-                                        { camera
-                                            | x = viewport.width / 2 - (box.x + box.width / 2) * camera.zoom
-                                            , y = viewport.height / 2 - (box.y + box.height / 2) * camera.zoom
-                                        }
-                                    )
-                                )
-                                file
+        PanToCard id { viewport } ->
+            changeFile (\file -> Dict.get id file.layout.boxes |> Maybe.map (\box -> OpenFile.mapPanZoom (PanZoom.jump (Camera.centreOn viewport box)) file) |> Maybe.withDefault file) model
 
-                        Nothing ->
-                            file
-                )
-                model
-
-        CentreHourglassOn id ->
-            ( mapFile (\file -> OpenFile.relayout { file | hourglassCentre = Just id, focus = Nothing, unfolded = Set.empty }) model, zoomToFit )
+        CentreLayoutOn id ->
+            ( mapFile (OpenFile.centreLayoutOn id) model, zoomToFit )
 
         FoldSideBranches ->
-            changeFile (\file -> OpenFile.relayout { file | unfolded = Set.empty }) model
+            changeFile OpenFile.foldSideBranches model
 
         Relayout ->
             changeFile OpenFile.relayout model

@@ -1,4 +1,4 @@
-module Camera exposing (Camera, Point, Size, fit, initial, maxZoom, minZoom, panBy, pinch, zoomAround)
+module Camera exposing (Camera, Point, Size, centreOn, fit, initial, maxZoom, minZoom, panBy, pinch, zoomAround)
 
 
 type alias Camera =
@@ -85,6 +85,14 @@ pinch { before, after } camera =
     camera
         |> panBy (to.x - from.x) (to.y - from.y)
         |> zoomAround spread to
+
+
+centreOn : { a | width : Float, height : Float } -> { b | x : Float, y : Float, width : Float, height : Float } -> Camera -> Camera
+centreOn view box camera =
+    { camera
+        | x = view.width / 2 - (box.x + box.width / 2) * camera.zoom
+        , y = view.height / 2 - (box.y + box.height / 2) * camera.zoom
+    }
 
 
 fit : Size -> Size -> Camera

@@ -38,6 +38,7 @@ module Tree exposing
     , unknownMarriage
     , unnamed
     , yearOrUnknown
+    , youngestWithLongestAncestry
     )
 
 {-| A family tree: people, and the families that join them.
@@ -374,6 +375,37 @@ ancestorsOf =
 descendantsOf : PersonId -> Tree -> Set PersonId
 descendantsOf =
     reach .partners .children
+
+
+youngestWithLongestAncestry : Tree -> Maybe PersonId
+youngestWithLongestAncestry tree =
+    let
+        generationsUp : List PersonId -> PersonId -> Dict PersonId Int -> ( Int, Dict PersonId Int )
+        generationsUp path id known =
+            -- IGNORE TCO: recurses once per generation of ancestors
+            case ( Dict.get id known, List.member id path ) of
+                ( Just upToHere, _ ) ->
+                    ( upToHere, known )
+
+                ( Nothing, True ) ->
+                    ( 0, known )
+
+                ( Nothing, False ) ->
+                    let
+                        ( most, knownAfter ) =
+                            List.foldl (\parent ( best, k ) -> generationsUp (id :: path) parent k |> Tuple.mapFirst (max best)) ( 0, known ) (parentsOf id tree)
+                    in
+                    ( most + 1, Dict.insert id (most + 1) knownAfter )
+
+        generations : Dict PersonId Int
+        generations =
+            Dict.foldl (\id _ known -> generationsUp [] id known |> Tuple.second) Dict.empty tree.people
+    in
+    tree.people
+        |> Dict.values
+        |> List.sortBy (\p -> ( negate (Dict.get p.id generations |> Maybe.withDefault 0), negate (Maybe.withDefault 0 (birthYear p)), p.id ))
+        |> List.head
+        |> Maybe.map .id
 
 
 relativesOf : PersonId -> Tree -> Set PersonId
