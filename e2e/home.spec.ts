@@ -214,6 +214,11 @@ test("the hourglass prototypes fold side branches until a chip unfolds them", as
   await expect(page.locator(".card")).toHaveCount(15);
   await expectAccessible(page);
 
+  await page.getByRole("button", { name: "Hide ancestors of Albert" }).click();
+  await expect(page.locator(".card")).toHaveCount(11);
+  await page.getByRole("button", { name: "Show ancestors of Albert" }).click();
+  await expect(page.locator(".card")).toHaveCount(15);
+
   await layout.getByRole("button", { name: "Rows by birth year" }).click();
   await expect(page.locator(".card")).toHaveCount(15);
 });
