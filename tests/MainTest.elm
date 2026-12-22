@@ -205,6 +205,19 @@ suite =
                             >> Query.has [ Selector.text "notes.txt: This is not a GEDCOM file: it does not start with a header." ]
                         , Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "The Hartley family" ]
                         ]
+        , Test.test "a new tree started from the dialog focuses its first name only once the dialog has closed" <|
+            \() ->
+                let
+                    started : Model
+                    started =
+                        changed |> step NewTree |> step StartNewTree
+                in
+                Expect.all
+                    [ \() -> started.focusOnceDialogCloses |> Expect.equal (Just "detail-given-names")
+                    , \() -> started |> step DialogClosed |> .focusOnceDialogCloses |> Expect.equal Nothing
+                    , \() -> step StartNewTree Model.init |> .focusOnceDialogCloses |> Expect.equal Nothing
+                    ]
+                    ()
         , Test.test "asks before an imported tree replaces unsaved changes, and only then" <|
             \() ->
                 let

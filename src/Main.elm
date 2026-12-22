@@ -144,6 +144,9 @@ port receivedFromRoom : (String -> msg) -> Sub msg
 port showDialog : Bool -> Cmd msg
 
 
+port dialogClosed : (() -> msg) -> Sub msg
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     let
@@ -503,7 +506,18 @@ updateModel msg model =
 
         StartNewTree ->
             leaveRoom (addPerson { model | file = Just (OpenFile.open "family-tree.gdz" ( Document.empty "Our family", Media.empty )), importError = Nothing })
-                |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, focusGivenNames, zoomToFit ])
+                |> (\( started, leaving ) ->
+                        if model.openDialog == Nothing then
+                            ( started, Cmd.batch [ leaving, focusGivenNames, zoomToFit ] )
+
+                        else
+                            ( { started | focusOnceDialogCloses = Just givenNamesId }, Cmd.batch [ leaving, zoomToFit ] )
+                   )
+
+        DialogClosed ->
+            ( { model | focusOnceDialogCloses = Nothing }
+            , model.focusOnceDialogCloses |> Maybe.map focusOn |> Maybe.withDefault Cmd.none
+            )
 
         ChooseLinkRelative relative ->
             changeLinkForm (\form -> { form | relative = relative, problem = Nothing }) model
@@ -755,7 +769,12 @@ addPerson model =
 
 focusGivenNames : Cmd Msg
 focusGivenNames =
-    focusField (PersonDetail.field Given).label
+    focusOn givenNamesId
+
+
+givenNamesId : String
+givenNamesId =
+    Controls.fieldId (PersonDetail.field Given).label
 
 
 moveThenSettle : (PanZoom -> PanZoom) -> Model -> ( Model, Cmd Msg )
@@ -980,6 +999,7 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ joinedRoom JoinedRoom
+        , dialogClosed (\() -> DialogClosed)
         , receivedFromRoom ReceivedFromRoom
         , Drive.subscriptions { picked = FileFromDrive, signedIn = SignedInToDrive, exported = ExportedToDrive, stopped = DriveStopped }
         , if model.file == Nothing then
