@@ -26,6 +26,10 @@ type alias Model =
     , importError : Maybe String
     , openMenu : Maybe OpenMenu
     , openDialog : Maybe Dialog
+
+    -- Nothing behind an open dialog can take the focus, and the dialog
+    -- closes only once its port message gets through.
+    , focusOnceDialogCloses : Maybe String
     , sheetPull : Maybe Sheet.Pull
     , unopenedSession : Maybe UnopenedSession
     , seed : Random.Seed
@@ -40,6 +44,7 @@ type Msg
     | NewTree
     | OpenDialog Dialog
     | CloseDialog
+    | DialogClosed
     | ImportFromDevice
     | ImportFromDrive
     | FileFromDrive File
@@ -148,6 +153,7 @@ init =
     , importError = Nothing
     , openMenu = Nothing
     , openDialog = Nothing
+    , focusOnceDialogCloses = Nothing
     , sheetPull = Nothing
     , unopenedSession = Nothing
     , seed = Random.initialSeed 0

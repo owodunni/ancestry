@@ -165,8 +165,9 @@ app.ports.copyToClipboard.subscribe((text) => {
   });
 });
 
-// Closes at once: nothing behind an open modal can take the focus. Opens on
-// the next frame, once Elm has drawn what is in it.
+// Closes at once, though the message to close can arrive after Elm has
+// tried to focus something behind the dialog: Elm hears when it has closed.
+// Opens on the next frame, once Elm has drawn what is in it.
 app.ports.showDialog.subscribe((shown) => {
   const dialog = document.querySelector("dialog");
   if (!shown) {
@@ -181,6 +182,16 @@ app.ports.showDialog.subscribe((shown) => {
     }
   });
 });
+
+document.addEventListener(
+  "close",
+  (event) => {
+    if (event.target instanceof HTMLDialogElement) {
+      app.ports.dialogClosed.send(null);
+    }
+  },
+  true,
+);
 
 function connectDrive(keys: DriveKeys): void {
   const answer = <T>(
