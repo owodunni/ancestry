@@ -5,7 +5,7 @@ import { inflateRawSync } from "node:zlib";
 export const hartley = path.join(
   import.meta.dirname,
   "fixtures",
-  "hartley.json",
+  "hartley.ged",
 );
 
 export interface Upload {

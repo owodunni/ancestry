@@ -6,6 +6,8 @@ import Document exposing (Document)
 import Expect
 import Format.Json as Json
 import Fuzzers
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Sample
 import Test exposing (Test)
 import Tree exposing (Death(..), Person, Tree)
@@ -17,21 +19,21 @@ suite =
         [ Test.test "a saved document opens as it was, versions, deletions and the order of children included" <|
             \() ->
                 [ Sample.document, changed ]
-                    |> List.map (Json.encode >> Json.decode)
+                    |> List.map (encode >> decode)
                     |> Expect.equal [ Ok Sample.document, Ok changed ]
         , Test.fuzz Fuzzers.editedDocument "any saved document opens as it was" <|
             \document ->
-                Json.encode document
-                    |> Json.decode
+                encode document
+                    |> decode
                     |> Expect.equal (Ok document)
         , Test.test "a tree that has not changed since it was imported is saved without versions" <|
             \() ->
-                Json.encode Sample.document
+                encode Sample.document
                     |> (\text -> List.map (\key -> String.contains key text) [ "tieBreaker", "deleted", "renamed", "order" ])
                     |> Expect.equal [ False, False, False, False ]
         , Test.test "unknown facts are left out of the file" <|
             \() ->
-                Json.encode Sample.document
+                encode Sample.document
                     |> String.contains "null"
                     |> Expect.equal False
         , Test.test "only id, given name and surname are needed" <|
@@ -65,26 +67,27 @@ suite =
         , Test.test "a fact of the wrong kind is an error, not unknown" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss", "born": true } ]""" "[]"
-                    |> Json.decode
-                    |> Expect.equal (Err "This is not a family tree file.")
-        , Test.test "other JSON is not a family tree file" <|
+                    |> decode
+                    |> Expect.err
+        , Test.test "other JSON is not a family tree" <|
             \() ->
-                List.map Json.decode [ "{}", "[1, 2]", "not json", """{ "format": "other", "version": 1 }""" ]
-                    |> Expect.equal (List.repeat 4 (Err "This is not a family tree file."))
+                List.map decode [ "{}", "[1, 2]", "not json", """{ "format": "other", "version": 1 }""" ]
+                    |> List.filterMap Result.toMaybe
+                    |> Expect.equal []
         , Test.test "a file from a newer version says so" <|
             \() ->
-                Json.decode """{ "format": "ancestry", "version": 4, "anything": "new" }"""
-                    |> Expect.equal (Err "This file was saved by a newer version of Ancestry.")
+                decode """{ "format": "ancestry", "version": 4, "anything": "new" }"""
+                    |> Expect.equal (Err "This tree was saved by a newer version of Ancestry.")
         , Test.test "a family with someone missing is refused" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss" } ]""" """[ { "partners": [ "a" ], "children": [ "b" ] } ]"""
-                    |> Json.decode
-                    |> Expect.equal (Err "This file has a family with someone who is not in it.")
+                    |> decode
+                    |> Expect.equal (Err "This tree has a family with someone who is not in it.")
         , Test.test "the same person twice is refused" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss" }, { "id": "a", "given": "Al", "surname": "Moss" } ]""" "[]"
-                    |> Json.decode
-                    |> Expect.equal (Err "This file lists the same person twice.")
+                    |> decode
+                    |> Expect.equal (Err "This tree lists the same person twice.")
         , Test.test "a family without an id is named after its place in the list" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss" } ]""" """[ { "id": "home", "partners": [ "a" ] }, { "partners": [ "a" ] } ]"""
@@ -94,8 +97,8 @@ suite =
         , Test.test "the same family twice is refused" <|
             \() ->
                 file """[ { "id": "a", "given": "Ann", "surname": "Moss" } ]""" """[ { "id": "f2", "partners": [ "a" ] }, { "partners": [ "a" ] } ]"""
-                    |> Json.decode
-                    |> Expect.equal (Err "This file lists the same family twice.")
+                    |> decode
+                    |> Expect.equal (Err "This tree lists the same family twice.")
         ]
 
 
@@ -109,9 +112,28 @@ file people families =
     """{ "format": "ancestry", "version": 1, "name": "Moss", "people": """ ++ people ++ """, "families": """ ++ families ++ " }"
 
 
+encode : Document -> String
+encode =
+    Json.toValue >> Encode.encode 0
+
+
+decode : String -> Result String Document
+decode =
+    Decode.decodeString Json.documentDecoder
+        >> Result.mapError
+            (\error ->
+                case error of
+                    Decode.Failure problem _ ->
+                        problem
+
+                    _ ->
+                        Decode.errorToString error
+            )
+
+
 decodeTree : String -> Result String Tree
 decodeTree =
-    Json.decode >> Result.map Document.toTree
+    decode >> Result.map Document.toTree
 
 
 {-| Rose featured, Albert deleted, the tree renamed and William moved after his

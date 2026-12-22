@@ -33,7 +33,6 @@ frame and hang on a wall.
    - GEDCOM 5.5.1 and GEDCOM 7 (including GEDZIP)
    - GEDCOM X (JSON and XML)
    - Gramps XML
-   - our own JSON (lossless, includes layout and style choices)
 8. **Your files, your storage.** No account and no server-side storage. Upload
    a file or drag it onto the page; save it back to your computer or to Google
    Drive.

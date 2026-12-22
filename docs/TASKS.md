@@ -17,7 +17,7 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
       (a second occupation or divorce, and sources that point to a record,
       are only in `unreadGedcom` so far).
 - [x] Sample tree (five generations) for tests
-      (`tests/Sample.elm`, and `e2e/fixtures/hartley.json` as a file).
+      (`tests/Sample.elm`, and `e2e/fixtures/hartley.ged` as a file).
 - [x] Layout: generations in rows, couples side by side, children centred
       under parents (`src/Layout.elm`).
 - [x] Layout for big trees (`trad.ged`, 1052 people): rows by birth year,
@@ -64,7 +64,7 @@ than the current layout (62–69k px).
 - [ ] Line routing: each family's line across at its own height between
       rows, small hops where lines cross, rounded corners.
 - [ ] Manual adjustments: pin a card, choose which house goes left or
-      right, collapse side branches; saved in the native JSON.
+      right, collapse side branches; saved in the file, in tags of our own.
 - [ ] Reference: compare against elkjs's layered layout on a large real
       GEDCOM to judge the result.
 
@@ -124,8 +124,9 @@ than the current layout (62–69k px).
       after a month unused.
 - [x] Every tree exports as a GEDZIP (`<name>.gdz`): a zip of `gedcom.ged`
       in GEDCOM 7 and the `media/` files the tree refers to
-      (`src/Format/Archive.elm`). `.ged`, `.gdz`, `.gedzip` and `.zip` files
-      open, from other programs too, with their photos.
+      (`src/Format/Archive.elm`). `.ged`, `.gdz` and `.gedzip` files
+      open, from other programs too, with their photos. So does a `.zip`
+      dropped on the page, though the import picker does not offer it.
 - [ ] Source documents as files: scans, PDFs and other records kept in the
       `.gdz` file beside photos, once sources are records of their own.
 - [ ] Media for big trees: a small thumbnail for cards beside the full
@@ -145,8 +146,8 @@ than the current layout (62–69k px).
       `AGE`) are written as they were.
 - [ ] GEDCOM X (JSON, XML) read and write.
 - [ ] Gramps XML read and write.
-- [x] Native JSON, first cut (`src/Format/Json.elm`).
-- [ ] Native JSON with layout and style.
+- [x] Native JSON (`src/Format/Json.elm`), for reloads and live sharing only,
+      not a file to open or save.
 - [ ] Round-trip tests for every format against real-world sample files.
 
 ## Merge-free document

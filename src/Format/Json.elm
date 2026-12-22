@@ -1,6 +1,7 @@
-module Format.Json exposing (decode, documentDecoder, encode, toValue, version)
+module Format.Json exposing (documentDecoder, toValue, version)
 
-{-| Our own JSON file format for a family tree.
+{-| A family tree as JSON, the way it is kept for a reload and sent to others
+editing it. Files are GEDCOM (`Format.GedcomWriter`).
 
     { "format": "ancestry"
     , "version": 3
@@ -9,7 +10,7 @@ module Format.Json exposing (decode, documentDecoder, encode, toValue, version)
     , "families": [ { "id": "f1", "partners": [ "thomas", "ellen" ], "children": [ ... ] } ]
     }
 
-A fact that is not known is left out of the file. A date is a number when it
+A fact that is not known is left out. A date is a number when it
 is only a year, otherwise text such as `"16 May 1845"`. A person with
 `"living": true` is alive; anyone else has died, with `"death"` holding the
 date and place if they are known, as do `"christening"` and `"burial"`. A
@@ -19,7 +20,7 @@ family's `"divorced"` is the date, or `true` when that is not known.
 a person, a family or `"about"`, are lines of an imported GEDCOM file that
 have no field of their own.
 
-The file holds the whole `Document`, so that two copies of it can be
+The JSON holds the whole `Document`, so that two copies of it can be
 reconciled. `"version"`, `"tieBreaker"` and `"deleted"` are written only when
 they differ from a fresh import (1, 0, false). A child is written as their
 id, or as `{ "id", "order", "version", "tieBreaker" }` once moved. A renamed
@@ -46,14 +47,6 @@ import Tree exposing (About, Death(..), Divorce(..), Event, FamilyId, Marriage, 
 version : Int
 version =
     3
-
-
-{-| The document as the text of a file, indented to be readable and to diff
-well.
--}
-encode : Document -> String
-encode =
-    toValue >> Encode.encode 2
 
 
 toValue : Document -> Encode.Value
@@ -236,31 +229,6 @@ optional key encoder value =
             []
 
 
-{-| Read the text of a file, or say in words why it cannot be read.
--}
-decode : String -> Result String Document
-decode text =
-    Decode.decodeString decoder text
-        |> Result.mapError (\_ -> "This is not a family tree file.")
-        |> Result.andThen identity
-
-
-{-| The document as a part of some larger JSON.
--}
-documentDecoder : Decoder Document
-documentDecoder =
-    decoder
-        |> Decode.andThen
-            (\result ->
-                case result of
-                    Ok document ->
-                        Decode.succeed document
-
-                    Err problem ->
-                        Decode.fail problem
-            )
-
-
 {-| The families of a file as they are written, children inside.
 -}
 type alias FamilyEntry =
@@ -270,11 +238,8 @@ type alias FamilyEntry =
     }
 
 
-{-| The outer result fails for anything that is not our format at all; the
-inner one for a file of ours that we cannot use, with a reason to show.
--}
-decoder : Decoder (Result String Document)
-decoder =
+documentDecoder : Decoder Document
+documentDecoder =
     Decode.field "format" Decode.string
         |> Decode.andThen
             (\format ->
@@ -282,12 +247,12 @@ decoder =
                     Decode.field "version" Decode.int
 
                 else
-                    Decode.fail "not ours"
+                    Decode.fail "This is not a family tree."
             )
         |> Decode.andThen
             (\v ->
                 if v > version then
-                    Decode.succeed (Err "This file was saved by a newer version of Ancestry.")
+                    Decode.fail "This tree was saved by a newer version of Ancestry."
 
                 else
                     Decode.map4 check
@@ -295,10 +260,11 @@ decoder =
                         (fieldOr "about" (versioned aboutDecoder) (Document.imported Tree.unknownAbout))
                         (Decode.field "people" (Decode.list (versioned personDecoder)))
                         (Decode.field "families" (indexedList familyDecoder))
+                        |> Decode.andThen identity
             )
 
 
-check : Versioned String -> Versioned About -> List (Versioned Person) -> List FamilyEntry -> Result String Document
+check : Versioned String -> Versioned About -> List (Versioned Person) -> List FamilyEntry -> Decoder Document
 check name about people families =
     let
         known : Set PersonId
@@ -306,16 +272,16 @@ check name about people families =
             Set.fromList (List.map (.value >> .id) people)
     in
     if Set.size known /= List.length people then
-        Err "This file lists the same person twice."
+        Decode.fail "This tree lists the same person twice."
 
     else if Set.size (Set.fromList (List.map .id families)) /= List.length families then
-        Err "This file lists the same family twice."
+        Decode.fail "This tree lists the same family twice."
 
     else if List.any (\family -> List.any (\id -> not (Set.member id known)) (family.partnership.value.partners ++ List.map Tuple.first family.children)) families then
-        Err "This file has a family with someone who is not in it."
+        Decode.fail "This tree has a family with someone who is not in it."
 
     else
-        Ok
+        Decode.succeed
             { name = name
             , about = about
             , people = Dict.fromList (List.map (\p -> ( p.value.id, p )) people)

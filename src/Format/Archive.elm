@@ -1,4 +1,4 @@
-module Format.Archive exposing (contentType, decode, encode, extension, extensions, isArchive)
+module Format.Archive exposing (contentType, decode, encode, extension, isArchive)
 
 {-| A tree with its photos as one GEDZIP file, the standard for sending a
 GEDCOM file with the files it refers to. It is a zip file, so any zip tool

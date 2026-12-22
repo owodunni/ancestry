@@ -14,7 +14,6 @@ import File.Download
 import File.Select
 import Format.Archive as Archive
 import Format.Gedcom as Gedcom
-import Format.Json as Json
 import History exposing (History)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -491,7 +490,7 @@ updateModel msg model =
             ( closeMenuAndDialog model, Cmd.none )
 
         ImportFromDevice ->
-            ( closeMenuAndDialog model, File.Select.file (".ged" :: Archive.extensions) Imported )
+            ( closeMenuAndDialog model, File.Select.file [ ".ged", ".gdz", ".gedzip" ] Imported )
 
         ImportFromDrive ->
             ( closeMenuAndDialog { model | driveStatus = Drive.Opening }, Drive.openFromDrive () )
@@ -511,13 +510,7 @@ updateModel msg model =
                 Task.perform (ReadArchive (File.name file)) (File.toBytes file)
 
               else
-                Task.perform (Read (File.name file))
-                    (if isGedcom (File.name file) then
-                        Task.map Gedcom.textOfFile (File.toBytes file)
-
-                     else
-                        File.toString file
-                    )
+                Task.perform (Read (File.name file)) (Task.map Gedcom.textOfFile (File.toBytes file))
             )
 
         OpenImported name imported ->
@@ -527,13 +520,8 @@ updateModel msg model =
             opened name (Archive.decode bytes) model
 
         Read name text ->
-            (if isGedcom name then
-                Gedcom.parse text |> Result.map Document.fromTree
-
-             else
-                Json.decode text
-            )
-                |> Result.map (\document -> ( document, Media.empty ))
+            Gedcom.parse text
+                |> Result.map (\tree -> ( Document.fromTree tree, Media.empty ))
                 |> (\read -> opened name read model)
 
         ExportToDevice ->
@@ -726,7 +714,7 @@ updateModel msg model =
             ( addPerson model, Cmd.batch [ focusField (PersonDetail.label Given), zoomToFit ] )
 
         StartNewTree ->
-            leaveRoom (addPerson { model | file = Just (openFile "family-tree.json" ( Document.empty "Our family", Media.empty )), importError = Nothing })
+            leaveRoom (addPerson { model | file = Just (openFile "family-tree.gdz" ( Document.empty "Our family", Media.empty )), importError = Nothing })
                 |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, focusField (PersonDetail.label Given), zoomToFit ])
 
         ChooseLinkRelative relative ->
@@ -1265,11 +1253,6 @@ layoutOf tree focus =
 refocus : Maybe Focus -> Model -> ( Model, Cmd Msg )
 refocus focus model =
     ( mapFile (\file -> relayout { file | focus = focus }) model, zoomToFit )
-
-
-isGedcom : String -> Bool
-isGedcom name =
-    String.endsWith ".ged" (String.toLower name)
 
 
 export : (String -> Bytes -> Msg) -> OpenFile -> Cmd Msg

@@ -109,8 +109,8 @@ suite =
                     |> Expect.equal (Err "This is not a zip file, or it is damaged.")
         , Test.test "an archive is told by its name" <|
             \() ->
-                List.map Archive.isArchive [ "hartley.gdz", "Hartley.GEDZIP", "hartley.zip", "hartley.json", "zip.ged" ]
-                    |> Expect.equal [ True, True, True, False, False ]
+                List.map Archive.isArchive [ "hartley.gdz", "Hartley.GEDZIP", "hartley.zip", "zip.ged" ]
+                    |> Expect.equal [ True, True, True, False ]
         ]
 
 

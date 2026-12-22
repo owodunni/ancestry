@@ -4,7 +4,7 @@ module Session exposing (Session, Unreadable(..), decode, encode)
 reloading the page carries on where it left off.
 
     { "version": 1
-    , "name": "hartley.json"
+    , "name": "hartley.ged"
     , "document": { "format": "ancestry", ... }
     , "saved": { "format": "ancestry", ... }
     }

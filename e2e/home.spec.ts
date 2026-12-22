@@ -53,14 +53,14 @@ test("starts with an outlined card in place of a tree, and nothing to export", a
   expect(errors).toEqual([]);
 });
 
-test("the import picker offers GEDCOM files, alone or zipped with photos", async ({
+test("the import picker offers GEDCOM files, alone or with photos", async ({
   page,
 }) => {
   await page.goto("./");
   const chooser = page.waitForEvent("filechooser");
   await importFrom(page, "This device");
   const accepted = await (await chooser).element().getAttribute("accept");
-  expect(accepted?.split(",")).toEqual([".ged", ".gdz", ".gedzip", ".zip"]);
+  expect(accepted?.split(",")).toEqual([".ged", ".gdz", ".gedzip"]);
 });
 
 test("imports a family from a file without errors or accessibility problems", async ({
@@ -202,10 +202,10 @@ test("exports the tree, with its changes, to a file of the same name that opens 
 test("imports a family from a file dropped on the page", async ({ page }) => {
   await page.goto("./");
   const text = await readFile(hartley, "utf8");
-  const dataTransfer = await page.evaluateHandle((json) => {
+  const dataTransfer = await page.evaluateHandle((gedcom) => {
     const transfer = new DataTransfer();
     transfer.items.add(
-      new File([json], "hartley.json", { type: "application/json" }),
+      new File([gedcom], "hartley.ged", { type: "text/plain" }),
     );
     return transfer;
   }, text);
@@ -228,7 +228,7 @@ test("a file that is not a tree says why", async ({ page }) => {
   });
 
   await expect(page.getByRole("alert")).toHaveText(
-    "notes.txt: This is not a family tree file.",
+    "notes.txt: This is not a GEDCOM file: it does not start with a header.",
   );
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ancestry");
 });
@@ -540,7 +540,7 @@ test("a stored tree that cannot be opened is kept to download until a new tree r
   page,
 }) => {
   const errors = collectErrors(page);
-  const damaged = '{"version":1,"name":"hartley.json"';
+  const damaged = '{"version":1,"name":"hartley.ged"';
   await page.goto("./");
   await page.evaluate((text) => {
     sessionStorage.setItem("ancestry-session", text);
