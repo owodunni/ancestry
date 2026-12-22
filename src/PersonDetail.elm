@@ -1,9 +1,7 @@
-module PersonDetail exposing (Detail(..), label, set, setLiving, sexLabel, shown)
-
-{-| The details of a person that can be edited one at a time, as text.
--}
+module PersonDetail exposing (Detail(..), field, setLiving, sexLabel)
 
 import Date exposing (Date)
+import Field exposing (Field)
 import Tree exposing (Death(..), DeathAndBurial, Event, Person, Sex(..))
 
 
@@ -26,232 +24,112 @@ type Detail
     | SourceNotes
 
 
-label : Detail -> String
-label detail =
+field : Detail -> Field Person
+field detail =
     case detail of
         Given ->
-            "Given names"
+            Field.required "Given names" .given (\text p -> { p | given = text })
 
         CallName ->
-            "Goes by"
+            Field.optional "Goes by" .callName (\known p -> { p | callName = known })
 
         Surname ->
-            "Surname"
+            Field.required "Surname" .surname (\text p -> { p | surname = text })
 
         BirthSurname ->
-            "Surname at birth"
+            Field.required "Surname at birth" .birthSurname (\text p -> { p | birthSurname = text })
 
         BirthDate ->
-            "Birth date"
+            Field.dated "Birth date" .born (\date p -> { p | born = date })
 
         BirthPlace ->
-            "Birthplace"
+            Field.optional "Birthplace" .birthPlace (\known p -> { p | birthPlace = known })
 
         ChristeningDate ->
-            "Christening date"
+            Field.dated "Christening date" (.christening >> .date) (\date -> changeChristening (setDate date))
 
         ChristeningPlace ->
-            "Place of christening"
+            Field.optional "Place of christening" (.christening >> .place) (\known -> changeChristening (setPlace known))
 
         DeathDate ->
-            "Death date"
+            Field.dated "Death date" (deathAndBurial >> .death >> .date) (\date -> changeDeath date (setDate date))
 
         DeathPlace ->
-            "Place of death"
+            Field.optional "Place of death" (deathAndBurial >> .death >> .place) (\known -> changeDeath known (setPlace known))
 
         BurialDate ->
-            "Burial date"
+            Field.dated "Burial date" (deathAndBurial >> .burial >> .date) (\date -> changeBurial date (setDate date))
 
         BurialPlace ->
-            "Place of burial"
+            Field.optional "Place of burial" (deathAndBurial >> .burial >> .place) (\known -> changeBurial known (setPlace known))
 
         Occupation ->
-            "Occupation"
+            Field.optional "Occupation" .occupation (\known p -> { p | occupation = known })
 
         Story ->
-            "Story"
+            Field.optional "Story" .story (\known p -> { p | story = known })
 
         Sources ->
-            "Sources"
+            Field.required "Sources" (.sources >> String.fromInt) (\text p -> { p | sources = String.toInt text |> Maybe.map (max 0) |> Maybe.withDefault p.sources })
 
         SourceNotes ->
-            "Source notes"
+            Field.optional "Source notes" .sourceNotes (\known p -> { p | sourceNotes = known })
 
 
-shown : Detail -> Person -> String
-shown detail p =
-    let
-        { death, burial } =
-            case p.death of
-                Died deathAndBurial ->
-                    deathAndBurial
-
-                Living ->
-                    Tree.unknownDeathAndBurial
-    in
-    case detail of
-        Given ->
-            p.given
-
-        CallName ->
-            text p.callName
-
-        Surname ->
-            p.surname
-
-        BirthSurname ->
-            p.birthSurname
-
-        BirthDate ->
-            date p.born
-
-        BirthPlace ->
-            text p.birthPlace
-
-        ChristeningDate ->
-            date p.christening.date
-
-        ChristeningPlace ->
-            text p.christening.place
-
-        DeathDate ->
-            date death.date
-
-        DeathPlace ->
-            text death.place
-
-        BurialDate ->
-            date burial.date
-
-        BurialPlace ->
-            text burial.place
-
-        Occupation ->
-            text p.occupation
-
-        Story ->
-            text p.story
-
-        Sources ->
-            String.fromInt p.sources
-
-        SourceNotes ->
-            text p.sourceNotes
+setDate : Maybe Date -> Event -> Event
+setDate date event =
+    { event | date = date }
 
 
-set : Detail -> String -> Person -> Person
-set detail typed p =
-    let
-        trimmed : String
-        trimmed =
-            String.trim typed
-
-        known : Maybe String
-        known =
-            Tree.trimmedUnlessBlank typed
-
-        christening : Event
-        christening =
-            p.christening
-
-        onceDied : (DeathAndBurial -> DeathAndBurial) -> Person
-        onceDied change =
-            case p.death of
-                Died deathAndBurial ->
-                    { p | death = Died (change deathAndBurial) }
-
-                Living ->
-                    if known == Nothing then
-                        p
-
-                    else
-                        { p | death = Died (change Tree.unknownDeathAndBurial) }
-
-        changeDeath : (Event -> Event) -> Person
-        changeDeath change =
-            onceDied (\facts -> { facts | death = change facts.death })
-
-        changeBurial : (Event -> Event) -> Person
-        changeBurial change =
-            onceDied (\facts -> { facts | burial = change facts.burial })
-    in
-    case detail of
-        Given ->
-            { p | given = trimmed }
-
-        CallName ->
-            { p | callName = known }
-
-        Surname ->
-            { p | surname = trimmed }
-
-        BirthSurname ->
-            { p | birthSurname = trimmed }
-
-        BirthDate ->
-            { p | born = Date.fromText typed }
-
-        BirthPlace ->
-            { p | birthPlace = known }
-
-        ChristeningDate ->
-            { p | christening = { christening | date = Date.fromText typed } }
-
-        ChristeningPlace ->
-            { p | christening = { christening | place = known } }
-
-        DeathDate ->
-            changeDeath (\death -> { death | date = Date.fromText typed })
-
-        DeathPlace ->
-            changeDeath (\death -> { death | place = known })
-
-        BurialDate ->
-            changeBurial (\burial -> { burial | date = Date.fromText typed })
-
-        BurialPlace ->
-            changeBurial (\burial -> { burial | place = known })
-
-        Occupation ->
-            { p | occupation = known }
-
-        Story ->
-            { p | story = known }
-
-        Sources ->
-            { p | sources = sourceCount typed |> Maybe.withDefault p.sources }
-
-        SourceNotes ->
-            { p | sourceNotes = known }
+setPlace : Maybe String -> Event -> Event
+setPlace place event =
+    { event | place = place }
 
 
-sourceCount : String -> Maybe Int
-sourceCount =
-    String.trim >> String.toInt >> Maybe.map (max 0)
+changeChristening : (Event -> Event) -> Person -> Person
+changeChristening change p =
+    { p | christening = change p.christening }
+
+
+deathAndBurial : Person -> DeathAndBurial
+deathAndBurial p =
+    case p.death of
+        Died facts ->
+            facts
+
+        Living ->
+            Tree.unknownDeathAndBurial
+
+
+changeDeath : Maybe known -> (Event -> Event) -> Person -> Person
+changeDeath known change =
+    diedIfKnown known (\facts -> { facts | death = change facts.death })
+
+
+changeBurial : Maybe known -> (Event -> Event) -> Person -> Person
+changeBurial known change =
+    diedIfKnown known (\facts -> { facts | burial = change facts.burial })
+
+
+diedIfKnown : Maybe known -> (DeathAndBurial -> DeathAndBurial) -> Person -> Person
+diedIfKnown known change p =
+    if p.death == Living && known == Nothing then
+        p
+
+    else
+        { p | death = Died (change (deathAndBurial p)) }
 
 
 setLiving : Bool -> Person -> Person
 setLiving living p =
-    if living then
-        { p | death = Living }
+    { p
+        | death =
+            if living then
+                Living
 
-    else
-        case p.death of
-            Living ->
-                { p | death = Died Tree.unknownDeathAndBurial }
-
-            Died _ ->
-                p
-
-
-date : Maybe Date -> String
-date =
-    Maybe.map Date.toText >> Maybe.withDefault ""
-
-
-text : Maybe String -> String
-text =
-    Maybe.withDefault ""
+            else
+                Died (deathAndBurial p)
+    }
 
 
 sexLabel : Sex -> String

@@ -607,7 +607,7 @@ updateModel msg model =
                     focusField treeNameLabel
 
                 ( True, _ ) ->
-                    focusField (PersonDetail.label Given)
+                    focusField (PersonDetail.field Given).label
 
                 ( False, _ ) ->
                     Cmd.none
@@ -642,7 +642,7 @@ updateModel msg model =
             ( mapFile (\file -> { file | draft = Just (Draft field text) }) model, Cmd.none )
 
         SetPersonDetail id detail typed ->
-            ( editPerson id (PersonDetail.set detail typed) model |> forgetDraft
+            ( editPerson id ((PersonDetail.field detail).set typed) model |> forgetDraft
             , relayoutAfterRepaint
             )
 
@@ -684,7 +684,7 @@ updateModel msg model =
             ( editPerson id (\p -> { p | sex = sex }) model, Cmd.none )
 
         SetMarriageDetail familyId detail typed ->
-            ( editMarriage familyId (MarriageDetail.set detail typed) model |> forgetDraft
+            ( editMarriage familyId ((MarriageDetail.field detail).set typed) model |> forgetDraft
             , relayoutAfterRepaint
             )
 
@@ -713,7 +713,7 @@ updateModel msg model =
             )
 
         SetTreeDetail detail typed ->
-            ( editAndRecord (\tieBreaker -> Document.updateAbout tieBreaker (TreeDetail.set detail typed)) model
+            ( editAndRecord (\tieBreaker -> Document.updateAbout tieBreaker ((TreeDetail.field detail).set typed)) model
                 |> forgetDraft
             , Cmd.none
             )
@@ -734,14 +734,14 @@ updateModel msg model =
                             )
                         |> mapFile (selectForEditing ids.person)
             in
-            ( added, Cmd.batch [ focusField (PersonDetail.label Given), zoomToFitIfFocusChanged model added ] )
+            ( added, Cmd.batch [ focusField (PersonDetail.field Given).label, zoomToFitIfFocusChanged model added ] )
 
         AddPerson ->
-            ( addPerson model, Cmd.batch [ focusField (PersonDetail.label Given), zoomToFit ] )
+            ( addPerson model, Cmd.batch [ focusField (PersonDetail.field Given).label, zoomToFit ] )
 
         StartNewTree ->
             leaveRoom (addPerson { model | file = Just (openFile "family-tree.gdz" ( Document.empty "Our family", Media.empty )), importError = Nothing })
-                |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, focusField (PersonDetail.label Given), zoomToFit ])
+                |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, focusField (PersonDetail.field Given).label, zoomToFit ])
 
         ChooseLinkRelative relative ->
             ( mapLinkForm (\form -> { form | relative = relative, problem = Nothing }) model, Cmd.none )
@@ -2301,7 +2301,7 @@ viewTreePanel { name, tree } =
     let
         editable : TreeDetail.Detail -> List Knowledge.Fact
         editable detail =
-            Knowledge.whenKnown (TreeDetail.label detail) (Tree.trimmedUnlessBlank (TreeDetail.shown detail about))
+            Knowledge.whenKnown (TreeDetail.field detail).label (Tree.trimmedUnlessBlank ((TreeDetail.field detail).shown about))
 
         about : About
         about =
@@ -2309,7 +2309,7 @@ viewTreePanel { name, tree } =
     in
     [ Html.h2 [ Attr.class "font-serif text-[28px]/tight font-bold max-md:hidden" ] [ Html.text tree.name ]
     , textButton [ Events.onClick (Edit True) ] "Edit details"
-    , textSection (TreeDetail.label TreeDetail.Description) about.description
+    , textSection (TreeDetail.field TreeDetail.Description).label about.description
     , factList
         (List.concat
             [ Knowledge.whenKnown "People" (Just (String.fromInt (Dict.size tree.people)))
@@ -2336,8 +2336,8 @@ viewTreeEditor draft tree =
         field : TreeDetail.Detail -> Html Msg
         field detail =
             editorField draft
-                { label = TreeDetail.label detail
-                , stored = TreeDetail.shown detail tree.about
+                { label = (TreeDetail.field detail).label
+                , stored = (TreeDetail.field detail).shown tree.about
                 , onLeave = SetTreeDetail detail
                 , kind =
                     if List.member detail [ TreeDetail.Description, TreeDetail.Address ] then
@@ -2430,8 +2430,8 @@ viewPersonEditor tree photoProblem draft linkForm p =
         field : Detail -> Html Msg
         field detail =
             editorField draft
-                { label = PersonDetail.label detail
-                , stored = PersonDetail.shown detail p
+                { label = (PersonDetail.field detail).label
+                , stored = (PersonDetail.field detail).shown p
                 , onLeave = SetPersonDetail p.id detail
                 , kind =
                     case detail of
@@ -2808,13 +2808,13 @@ viewFamily tree draft p family =
         field : MarriageDetail.Detail -> Html Msg
         field detail =
             Html.label [ Attr.class "flex items-center justify-between gap-3 text-ink-soft" ]
-                [ Html.text (MarriageDetail.label detail)
+                [ Html.text (MarriageDetail.field detail).label
                 , Html.input
                     (Attr.type_ "text"
                         :: Attr.class "w-44"
                         :: fieldAttributes draft
-                            { id = fieldId (MarriageDetail.label detail) ++ "-" ++ family.id
-                            , stored = MarriageDetail.shown detail family.marriage
+                            { id = fieldId (MarriageDetail.field detail).label ++ "-" ++ family.id
+                            , stored = (MarriageDetail.field detail).shown family.marriage
                             , onLeave = SetMarriageDetail family.id detail
                             }
                     )

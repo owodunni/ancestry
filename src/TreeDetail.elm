@@ -1,9 +1,9 @@
-module TreeDetail exposing (Detail(..), label, set, shown)
+module TreeDetail exposing (Detail(..), field)
 
-{-| The details about a tree as a whole that can be edited one at a time, as
-text. Its name is edited apart from these, since a tree always has one.
+{-| A tree's name is edited apart from these, since it always has one.
 -}
 
+import Field exposing (Field)
 import Tree exposing (About)
 
 
@@ -15,65 +15,20 @@ type Detail
     | Email
 
 
-label : Detail -> String
-label detail =
+field : Detail -> Field About
+field detail =
     case detail of
         Description ->
-            "Description"
+            Field.optional "Description" .description (\known about -> { about | description = known })
 
         Author ->
-            "Author"
+            Field.optional "Author" .author (\known about -> { about | author = known })
 
         Address ->
-            "Address"
+            Field.optional "Address" .address (\known about -> { about | address = known })
 
         Phone ->
-            "Phone"
+            Field.optional "Phone" .phone (\known about -> { about | phone = known })
 
         Email ->
-            "Email"
-
-
-shown : Detail -> About -> String
-shown detail about =
-    Maybe.withDefault ""
-        (case detail of
-            Description ->
-                about.description
-
-            Author ->
-                about.author
-
-            Address ->
-                about.address
-
-            Phone ->
-                about.phone
-
-            Email ->
-                about.email
-        )
-
-
-set : Detail -> String -> About -> About
-set detail typed about =
-    let
-        known : Maybe String
-        known =
-            Tree.trimmedUnlessBlank typed
-    in
-    case detail of
-        Description ->
-            { about | description = known }
-
-        Author ->
-            { about | author = known }
-
-        Address ->
-            { about | address = known }
-
-        Phone ->
-            { about | phone = known }
-
-        Email ->
-            { about | email = known }
+            Field.optional "Email" .email (\known about -> { about | email = known })
