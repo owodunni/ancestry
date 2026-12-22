@@ -1,11 +1,13 @@
 module Chart exposing (Config, ZoomDetail(..), lifespan, sizeOf, view, zoomDetail)
 
 {-| Draws a laid-out tree. Each person is a card: a box on the chart with
-their name and dates, plus more lines the more we know about them. Lines
-between the cards join partners and lead down to their children.
+their name and dates, plus more lines the more we know about them. Partners'
+cards are joined, with their marriage hung below, and lines lead down to
+their children.
 -}
 
 import Camera exposing (Camera)
+import Date
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -16,7 +18,7 @@ import Layout exposing (Box, Connector, GenerationBand, Layout, Segment, Size)
 import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
-import Tree exposing (Death(..), Person, PersonId, Tree)
+import Tree exposing (Death(..), Divorce(..), Family, Marriage, Person, PersonId, Tree)
 
 
 
@@ -121,7 +123,8 @@ viewDrawing onSelect tree layout selected =
     in
     Html.div [ Attr.class "absolute inset-0" ]
         (viewConnectors isFaded layout
-            :: (tree.people
+            :: List.filterMap (viewMarriage isFaded layout.boxes) tree.families
+            ++ (tree.people
                     |> Dict.values
                     |> List.filterMap
                         (\p ->
@@ -195,11 +198,11 @@ viewConnectors isFaded layout =
                         (String.join " "
                             [ "connector"
                             , colourOf connector
-                            , if List.length (List.filter (not << isFaded) connector.people) < 2 then
-                                "is-faded"
+                            , if joinsTheLine isFaded connector.people then
+                                ""
 
                               else
-                                ""
+                                "is-faded"
                             ]
                         )
                     ]
@@ -207,6 +210,74 @@ viewConnectors isFaded layout =
             )
             layout.connectors
         )
+
+
+joinsTheLine : (PersonId -> Bool) -> List PersonId -> Bool
+joinsTheLine isFaded people =
+    List.length (List.filter (not << isFaded) people) >= 2
+
+
+viewMarriage : (PersonId -> Bool) -> Dict PersonId Box -> Family -> Maybe (Html msg)
+viewMarriage isFaded boxes family =
+    if family.marriage == Tree.unknownMarriage || List.length (List.filter (\p -> Dict.member p boxes) family.partners) < 2 then
+        Nothing
+
+    else
+        Layout.descentStart boxes family
+            |> Maybe.map
+                (\( x, y ) ->
+                    Html.span
+                        [ Attr.classList [ ( "marriage", True ), ( "is-faded", not (joinsTheLine isFaded family.partners) ) ]
+                        , Attr.style "left" (px x)
+                        , Attr.style "top" (px y)
+                        , Attr.attribute "role" "img"
+                        , Attr.attribute "aria-label" (marriageInWords family.marriage)
+                        , Attr.title (marriageInWords family.marriage)
+                        ]
+                        [ weddingRings, Html.text (marriageYears family.marriage) ]
+                )
+
+
+weddingRings : Html msg
+weddingRings =
+    Svg.svg [ SvgAttr.viewBox "0 0 18 12", SvgAttr.width "18", SvgAttr.height "12", SvgAttr.class "shrink-0" ]
+        (List.map
+            (\cx -> Svg.circle [ SvgAttr.cx cx, SvgAttr.cy "6", SvgAttr.r "4.5", SvgAttr.fill "none", SvgAttr.stroke "currentColor", SvgAttr.strokeWidth "1.5" ] [])
+            [ "6", "12" ]
+        )
+
+
+{-| "1923", "1923 – 1931" once divorced, or nothing when no year is known.
+-}
+marriageYears : Marriage -> String
+marriageYears marriage =
+    let
+        married : Maybe Int
+        married =
+            Maybe.andThen Date.year marriage.date
+    in
+    case marriage.divorce of
+        Divorced date ->
+            yearOrUnknown married ++ " – " ++ yearOrUnknown (Maybe.andThen Date.year date)
+
+        NotDivorced ->
+            Maybe.map String.fromInt married |> Maybe.withDefault ""
+
+
+marriageInWords : Marriage -> String
+marriageInWords marriage =
+    let
+        divorced : Maybe String
+        divorced =
+            case marriage.divorce of
+                Divorced date ->
+                    Tree.joinKnown " " [ Just "divorced", Maybe.map Date.toText date ]
+
+                NotDivorced ->
+                    Nothing
+    in
+    Tree.joinKnown ", " [ Tree.joinKnown " " [ Just "Married", Maybe.map Date.toText marriage.date ], marriage.place, divorced ]
+        |> Maybe.withDefault "Married"
 
 
 viewCard : (PersonId -> msg) -> Tree -> Maybe PersonId -> Bool -> Dict String ( String, String ) -> Person -> Box -> Html msg
@@ -494,17 +565,17 @@ levelName level =
 
 lifespan : Person -> String
 lifespan p =
-    let
-        year : Maybe Int -> String
-        year =
-            Maybe.map String.fromInt >> Maybe.withDefault "?"
-    in
     case p.death of
         Living ->
-            "born " ++ year (Tree.birthYear p)
+            "born " ++ yearOrUnknown (Tree.birthYear p)
 
         Died _ ->
-            year (Tree.birthYear p) ++ " – " ++ year (Tree.deathYear p)
+            yearOrUnknown (Tree.birthYear p) ++ " – " ++ yearOrUnknown (Tree.deathYear p)
+
+
+yearOrUnknown : Maybe Int -> String
+yearOrUnknown =
+    Maybe.map String.fromInt >> Maybe.withDefault "?"
 
 
 {-| Where someone was born and died, as one line for their card:

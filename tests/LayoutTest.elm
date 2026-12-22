@@ -43,7 +43,7 @@ suite =
                         )
                     |> List.filter (not << Tuple.second)
                     |> Expect.equal []
-        , Test.test "partners sit next to each other, the marriage line joining them" <|
+        , Test.test "partners sit next to each other, their cards joined" <|
             \() ->
                 let
                     boxes : Dict String Box
@@ -55,7 +55,7 @@ suite =
                         Maybe.map2 (\left right -> right.x - (left.x + left.width)) (Dict.get a boxes) (Dict.get b boxes)
                 in
                 List.map (\( a, b ) -> gap a b) [ ( "thomas", "ellen" ), ( "albert", "ingrid" ), ( "margaret", "raymond" ), ( "grace", "david" ) ]
-                    |> Expect.equal (List.repeat 4 (Just 40))
+                    |> Expect.equal (List.repeat 4 (Just 0))
         , Test.test "everyone in the tree gets a place, inside the chart" <|
             \() ->
                 layoutOf Sample.tree
@@ -155,7 +155,7 @@ suite =
                     nearestCouple : String -> Maybe String
                     nearestCouple late =
                         villageHouses
-                            |> List.sortBy (\house -> abs (centre (house ++ "Father") - centre late))
+                            |> List.sortBy (\house -> abs ((centre (house ++ "Father") + centre (house ++ "Mother")) / 2 - centre late))
                             |> List.head
                 in
                 villageHouses
@@ -171,6 +171,52 @@ suite =
                 layoutOf parentOfThreeFamilies
                     |> overlappingBars
                     |> Expect.equal []
+        , Test.test "someone who remarried stands between their partners, with each half sibling below their own parents" <|
+            \() ->
+                inRowOrder (Layout.layout (\_ -> { width = 100, height = 50 }) (marriedTo [ "ann", "beth" ]))
+                    |> Expect.equal [ [ "ann", "henry", "beth" ], [ "annsChild", "bethsChild" ] ]
+        , Test.test "a third partner stands apart, joined by a line below the cards that their children hang from" <|
+            \() ->
+                let
+                    result : Layout
+                    result =
+                        Layout.layout (\_ -> { width = 100, height = 50 }) (marriedTo [ "ann", "beth", "cath" ])
+
+                    lineEnds : List ( Float, Float )
+                    lineEnds =
+                        result.connectors
+                            |> List.filter (\connector -> List.length connector.people == 2)
+                            |> List.concatMap .segments
+                            |> List.filter .horizontal
+                            |> List.map (\segment -> ( segment.x, segment.x + segment.length ))
+
+                    left : String -> Float
+                    left id =
+                        Dict.get id result.boxes |> Maybe.map .x |> Maybe.withDefault 0
+                in
+                Expect.all
+                    [ inRowOrder >> List.head >> Expect.equal (Just [ "ann", "henry", "beth", "cath" ])
+                    , \_ -> lineEnds |> Expect.equal [ ( left "henry" + 75, left "cath" + 25 ) ]
+                    , \_ -> Dict.get "cath" result.boxes |> Maybe.map (\cath -> cath.x - left "beth" - 100) |> Expect.equal (Just 40)
+                    ]
+                    result
+        , Test.test "joined partners are as tall as the taller of them" <|
+            \() ->
+                Layout.layout
+                    (\p ->
+                        { width = 100
+                        , height =
+                            if p.id == "ann" then
+                                90
+
+                            else
+                                50
+                        }
+                    )
+                    (marriedTo [ "ann", "beth" ])
+                    |> .boxes
+                    |> (\boxes -> List.map (\id -> Dict.get id boxes |> Maybe.map .height) [ "ann", "henry", "beth", "annsChild" ])
+                    |> Expect.equal [ Just 90, Just 90, Just 90, Just 50 ]
         , Test.test "the sample's sibling bars never overlap" <|
             \() ->
                 layoutOf Sample.tree
@@ -378,6 +424,50 @@ loop =
         , Sample.familyWithUnknownMarriage "f4" [ "b" ] [ "a" ]
         ]
     }
+
+
+{-| Henry's partners, each with one child of his.
+-}
+marriedTo : List String -> Tree
+marriedTo partners =
+    { name = "Henry's family"
+    , about = Tree.unknownAbout
+    , people =
+        ("henry" :: partners ++ List.map childOf partners)
+            |> List.map (\id -> ( id, birthUnknown id ))
+            |> Dict.fromList
+    , families = List.map (\partner -> Sample.familyWithUnknownMarriage partner [ "henry", partner ] [ childOf partner ]) partners
+    }
+
+
+childOf : String -> String
+childOf parent =
+    parent ++ "sChild"
+
+
+inRowOrder : Layout -> List (List PersonId)
+inRowOrder result =
+    let
+        rowTops : List Float
+        rowTops =
+            Dict.values result.boxes |> List.map .y |> List.sort |> List.foldr addUnlessFirst []
+
+        addUnlessFirst : Float -> List Float -> List Float
+        addUnlessFirst top tops =
+            if List.head tops == Just top then
+                tops
+
+            else
+                top :: tops
+    in
+    List.map
+        (\top ->
+            Dict.toList result.boxes
+                |> List.filter (\( _, box ) -> box.y == top)
+                |> List.sortBy (Tuple.second >> .x)
+                |> List.map Tuple.first
+        )
+        rowTops
 
 
 villageHouses : List String

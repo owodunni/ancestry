@@ -75,7 +75,7 @@ test("imports a family from a file without errors or accessibility problems", as
     "The Hartley family",
   );
   await expect(page.locator(".card")).toHaveCount(15);
-  await expect(page.locator("svg.connectors path")).toHaveCount(14);
+  await expect(page.locator("svg.connectors path")).toHaveCount(9);
   await page.getByRole("button", { name: /^William Hartley/ }).click();
   await expect(
     page.getByRole("heading", { level: 2, name: "William Hartley" }),
@@ -370,7 +370,7 @@ test("the wheel pans the chart", async ({ page }) => {
   await expect
     .poll(async () => {
       const after = await screenBoxOf(albert);
-      return [after.x - before.x, after.y - before.y];
+      return [after.x - before.x, after.y - before.y].map(Math.round);
     })
     .toEqual([-30, -60]);
 });
@@ -437,12 +437,12 @@ test("adds a relative from the panel, and deletes them again", async ({
   await expect(
     page.getByRole("button", { name: /^Ada Hartley/ }),
   ).toBeVisible();
-  // A child of one parent hangs by one line, with no marriage line.
-  await expect(page.locator("svg.connectors path")).toHaveCount(14 + 1);
+  // A child of one parent hangs by one line.
+  await expect(page.locator("svg.connectors path")).toHaveCount(9 + 1);
 
   await page.getByRole("button", { name: "Delete Ada Hartley" }).click();
   await expect(page.locator(".card")).toHaveCount(15);
-  await expect(page.locator("svg.connectors path")).toHaveCount(14);
+  await expect(page.locator("svg.connectors path")).toHaveCount(9);
 });
 
 test("adds a half sibling who shares only one parent", async ({ page }) => {
@@ -462,8 +462,8 @@ test("adds a half sibling who shares only one parent", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /^Ada Hartley/ }),
   ).toBeVisible();
-  // Hangs from Thomas alone, by one line, with no marriage line.
-  await expect(page.locator("svg.connectors path")).toHaveCount(14 + 1);
+  // Hangs from Thomas alone, by one line.
+  await expect(page.locator("svg.connectors path")).toHaveCount(9 + 1);
 });
 
 test("unlinks a child from their parents", async ({ page }) => {
@@ -477,7 +477,7 @@ test("unlinks a child from their parents", async ({ page }) => {
     .click();
 
   await expect(page.locator(".card")).toHaveCount(15);
-  await expect(page.locator("svg.connectors path")).toHaveCount(13);
+  await expect(page.locator("svg.connectors path")).toHaveCount(8);
 });
 
 test("reloading the page keeps the tree and its unsaved changes", async ({
@@ -626,7 +626,7 @@ test("links two people already in the tree, and says when it cannot", async ({
   await page
     .getByRole("button", { name: "Remove Rose Hartley from their parents" })
     .click();
-  await expect(page.locator("svg.connectors path")).toHaveCount(13);
+  await expect(page.locator("svg.connectors path")).toHaveCount(8);
 
   await relative.selectOption("Sibling");
   await person.fill("hartley");
@@ -636,7 +636,7 @@ test("links two people already in the tree, and says when it cannot", async ({
   await person.press("Enter");
   await expect(person).toHaveValue("Albert Hartley");
   await linking.getByRole("button", { name: "Link" }).click();
-  await expect(page.locator("svg.connectors path")).toHaveCount(14);
+  await expect(page.locator("svg.connectors path")).toHaveCount(9);
   await expect(page.getByRole("alert")).toBeHidden();
 });
 

@@ -182,13 +182,21 @@
     box-shadow: var(--ribbon);
   }
 
+  /* Above the partner's card it is joined to, which would hide the ring. */
   .card.is-selected {
+    @apply z-1;
     box-shadow:
       var(--ribbon),
       0 0 0 3px var(--color-paper),
       0 0 0 5px var(--color-ink);
   }
 
+  /* Hangs below the edge two partners share. */
+  .marriage {
+    @apply absolute flex h-[22px] -translate-x-1/2 items-center gap-1 rounded-b-md border border-t-0 border-rule bg-card px-2 text-[13px] whitespace-nowrap text-ink-soft tabular-nums;
+  }
+
+  .marriage.is-faded,
   .card.is-faded,
   .connector.is-faded {
     opacity: 0.25;
@@ -257,6 +265,11 @@
 
   /* Further out: only names and dates, larger. */
   .chart--names .card-detail {
+    @apply hidden;
+  }
+
+  .chart--names .marriage,
+  .chart--shape .marriage {
     @apply hidden;
   }
 

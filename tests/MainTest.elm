@@ -355,13 +355,13 @@ suite =
                     |> Query.fromHtml
                     |> card "Rose"
                     |> Query.has [ Selector.class "card--featured" ]
-        , Test.test "lines are drawn as one SVG path per marriage and per child" <|
+        , Test.test "lines are drawn as one SVG path per child, with none for couples whose cards are joined" <|
             \() ->
                 Main.view opened
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
                     |> Query.findAll [ Selector.tag "path" ]
-                    |> Query.count (Expect.equal (5 + 9))
+                    |> Query.count (Expect.equal 9)
         , Test.test "each family's lines share a colour, numbered in reading order" <|
             \() ->
                 let
@@ -373,13 +373,12 @@ suite =
                 Main.view opened
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
-                    -- A marriage line plus one line per child.
                     |> Expect.all
-                        [ linesIn 1 (1 + 3) -- Thomas and Ellen
-                        , linesIn 2 (1 + 1) -- Johan and Maria
-                        , linesIn 3 (1 + 2) -- Albert and Ingrid
-                        , linesIn 4 (1 + 2) -- Margaret and Raymond
-                        , linesIn 5 (1 + 1) -- Grace and David
+                        [ linesIn 1 3 -- Thomas and Ellen
+                        , linesIn 2 1 -- Johan and Maria
+                        , linesIn 3 2 -- Albert and Ingrid
+                        , linesIn 4 2 -- Margaret and Raymond
+                        , linesIn 5 1 -- Grace and David
                         , linesIn 6 0
                         ]
         , Test.test "clicking the open person again closes the panel" <|
@@ -929,7 +928,7 @@ editing =
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
                     |> Query.findAll [ Selector.tag "path" ]
-                    |> Query.count (Expect.equal (5 + 8))
+                    |> Query.count (Expect.equal 8)
         , Test.test "typing a name in the editor suggests people with it, but not the person being edited" <|
             \() ->
                 editingRose
