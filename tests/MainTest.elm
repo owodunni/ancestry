@@ -137,6 +137,7 @@ suite =
                 Expect.all
                     [ \() -> Main.view opened |> Query.fromHtml |> Query.find [ Selector.tag "nav" ] |> Query.has [ Selector.class "max-md:hidden" ]
                     , \() -> Main.view opened |> Query.fromHtml |> labelledButton "Menu" |> Event.simulate Event.click |> Event.expect (OpenDialog FileMenu)
+                    , \() -> dialog menuOpen |> button "New…" |> Event.simulate Event.click |> Event.expect NewTree
                     , \() -> dialog menuOpen |> button "Import…" |> Event.simulate Event.click |> Event.expect (OpenDialog ImportFrom)
                     , \() -> dialog menuOpen |> button "Export…" |> Event.simulate Event.click |> Event.expect (OpenDialog ExportTo)
                     , \() -> dialog (step (OpenDialog ImportFrom) menuOpen) |> Query.has [ Selector.text "Import from" ]
@@ -200,6 +201,39 @@ suite =
                             >> Query.has [ Selector.text "notes.txt: This is not a family tree file." ]
                         , Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "The Hartley family" ]
                         ]
+        , Test.test "asks before an imported tree replaces unsaved changes, and only then" <|
+            \() ->
+                let
+                    importOther : Model -> Model
+                    importOther =
+                        step (Read "other.json" (Json.encode (Document.empty "Another family")))
+
+                    changed : Model
+                    changed =
+                        opened |> step (AddRelative "margaret" Spouse)
+
+                    treeName : Model -> Maybe String
+                    treeName =
+                        .file >> Maybe.map (.tree >> .name)
+                in
+                Expect.all
+                    [ \() -> importOther opened |> treeName |> Expect.equal (Just "Another family")
+                    , \() -> importOther changed |> Main.sessionOf |> Expect.equal (Main.sessionOf changed)
+                    , \() -> importOther changed |> step CloseDialog |> Main.sessionOf |> Expect.equal (Main.sessionOf changed)
+                    , \() ->
+                        importOther changed
+                            |> dialog
+                            |> Expect.all
+                                [ Query.has [ Selector.text "Open other.json?" ]
+                                , button "Open it" >> Event.simulate Event.click >> Event.expect (OpenImported "other.json" ( Document.empty "Another family", Media.empty ))
+                                ]
+                    , \() ->
+                        importOther changed
+                            |> step (OpenImported "other.json" ( Document.empty "Another family", Media.empty ))
+                            |> Expect.all [ treeName >> Expect.equal (Just "Another family"), .openDialog >> Expect.equal Nothing ]
+                    , \() -> changed |> step (Read "notes.txt" "hello") |> .openDialog |> Expect.equal Nothing
+                    ]
+                    ()
         , Test.test "importing a good file clears the last import error" <|
             \() ->
                 Main.init

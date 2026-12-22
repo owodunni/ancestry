@@ -78,6 +78,7 @@ type Dialog
     | ExportTo
     | ShareLink
     | ConfirmNewTree
+    | ConfirmImport String ( Document, Media )
 
 
 {-| Which of the File menu's levels is open; a submenu has the main one open
@@ -287,6 +288,7 @@ type Msg
     | DriveStopped (Maybe String)
     | DismissDriveStatus
     | Imported File
+    | OpenImported String ( Document, Media )
     | Read String String
     | ReadArchive String Bytes
     | ExportToDevice
@@ -439,10 +441,6 @@ update msg model =
         ( next, cmd ) =
             updateModel msg model
 
-        unsaved : Model -> Bool
-        unsaved =
-            .file >> Maybe.map .unsaved >> Maybe.withDefault False
-
         -- Unchanged parts are the same objects, so comparing them is cheap.
         sessionChanged : Bool
         sessionChanged =
@@ -460,8 +458,8 @@ update msg model =
 
           else
             Cmd.none
-        , if unsaved next /= unsaved model then
-            warnBeforeLeaving (unsaved next)
+        , if hasUnsavedChanges next /= hasUnsavedChanges model then
+            warnBeforeLeaving (hasUnsavedChanges next)
 
           else
             Cmd.none
@@ -521,7 +519,7 @@ updateModel msg model =
             updateModel choice { model | openMenu = Nothing }
 
         NewTree ->
-            if model.file |> Maybe.map .unsaved |> Maybe.withDefault False then
+            if hasUnsavedChanges model then
                 updateModel (OpenDialog ConfirmNewTree) model
 
             else
@@ -540,6 +538,9 @@ updateModel msg model =
                     prepareDrive ()
 
                 ConfirmNewTree ->
+                    Cmd.none
+
+                ConfirmImport _ _ ->
                     Cmd.none
 
                 ShareLink ->
@@ -590,6 +591,9 @@ updateModel msg model =
                         File.toString file
                     )
             )
+
+        OpenImported name imported ->
+            openImported name imported model
 
         ReadArchive name bytes ->
             opened name (Archive.decode bytes) model
@@ -1080,12 +1084,26 @@ updateModel msg model =
 opened : String -> Result String ( Document, Media ) -> Model -> ( Model, Cmd Msg )
 opened name read model =
     case read of
-        Ok ( document, media ) ->
-            leaveRoom { model | file = Just (openFile name ( document, media )), importError = Nothing }
-                |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, zoomToFit, storeMedia (encodeMedia media) ])
+        Ok imported ->
+            if hasUnsavedChanges model then
+                updateModel (OpenDialog (ConfirmImport name imported)) { model | importError = Nothing }
+
+            else
+                openImported name imported model
 
         Err error ->
             ( { model | importError = Just (name ++ ": " ++ error) }, Cmd.none )
+
+
+openImported : String -> ( Document, Media ) -> Model -> ( Model, Cmd Msg )
+openImported name ( document, media ) model =
+    leaveRoom { model | file = Just (openFile name ( document, media )), importError = Nothing }
+        |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, zoomToFit, storeMedia (encodeMedia media) ])
+
+
+hasUnsavedChanges : Model -> Bool
+hasUnsavedChanges =
+    .file >> Maybe.map .unsaved >> Maybe.withDefault False
 
 
 addPhoto : Media.Path -> Media.DataUrl -> Model -> ( Model, Cmd Msg )
@@ -1713,6 +1731,11 @@ nothingToShare model =
     model.file == Nothing && model.room == Nothing
 
 
+newIcon : String
+newIcon =
+    "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 7v6M7 10h6"
+
+
 importIcon : String
 importIcon =
     "M10 3v9M6 8l4 4 4-4M4 14v3h12v-3"
@@ -1779,7 +1802,7 @@ viewFileMenu model =
                             model.file == Nothing
                     in
                     viewMenu { label = "File", position = "top-full left-0 mt-1", open = open, level = MainMenu, back = CloseMenu }
-                        [ { iconPath = "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 7v6M7 10h6", label = "New tree…", note = Nothing, disabled = False, does = Choose NewTree }
+                        [ { iconPath = newIcon, label = "New tree…", note = Nothing, disabled = False, does = Choose NewTree }
                         , { iconPath = importIcon, label = "Import from", note = Nothing, disabled = False, does = opens ImportMenu (importPlaces model) }
                         , { iconPath = exportIcon, label = "Export to", note = Nothing, disabled = noTree, does = opens ExportMenu (exportPlaces model) }
                         , { iconPath = "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 9v5M10 6.2v.1", label = "About this tree", note = Nothing, disabled = noTree, does = Choose ShowTreePanel }
@@ -2000,7 +2023,10 @@ viewDialog model =
                 dialogContents "Export to" (viewPlaces (exportPlaces model))
 
             Just ConfirmNewTree ->
-                dialogContents "Start a new tree?" confirmNewTree
+                dialogContents "Start a new tree?" (confirmLosingChanges "Start a new tree" StartNewTree)
+
+            Just (ConfirmImport name imported) ->
+                dialogContents ("Open " ++ name ++ "?") (confirmLosingChanges "Open it" (OpenImported name imported))
 
             Just ShareLink ->
                 dialogContents "Share" (shareLink model.room)
@@ -2015,7 +2041,7 @@ dialogContents title content =
     [ sheetHandle
     , Html.div [ Attr.class "min-h-0 overflow-y-auto overscroll-contain px-5 pb-7 md:p-6" ]
         (Html.div [ Attr.class "mb-3 flex min-h-11 items-center justify-between" ]
-            [ Html.h2 [ Attr.id dialogTitleId, Attr.class "font-serif text-2xl/tight font-bold" ] [ Html.text title ]
+            [ Html.h2 [ Attr.id dialogTitleId, Attr.class "min-w-0 font-serif text-2xl/tight font-bold wrap-anywhere" ] [ Html.text title ]
             , iconButton [ Attr.class "text-ink-soft max-md:hidden", Attr.attribute "aria-label" "Close", Events.onClick CloseDialog ]
                 [ icon "M5 5l10 10M15 5L5 15" ]
             ]
@@ -2055,20 +2081,21 @@ closeOnBackdropClick =
 fileMenu : Model -> List (Html Msg)
 fileMenu model =
     let
-        tile : String -> String -> Dialog -> Bool -> Html Msg
-        tile iconPath label opens disabled =
+        tile : String -> String -> Msg -> Bool -> Html Msg
+        tile iconPath label action disabled =
             Html.button
                 [ Attr.type_ "button"
                 , Attr.class "flex min-h-20 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-rule bg-card font-medium disabled:cursor-default disabled:opacity-50"
-                , Events.onClick (OpenDialog opens)
+                , Events.onClick action
                 , Attr.disabled disabled
                 ]
                 [ Html.span [ Attr.class "text-gold" ] [ icon iconPath ], Html.text label ]
     in
-    [ Html.div [ Attr.class "grid grid-cols-3 gap-2" ]
-        [ tile importIcon "Import…" ImportFrom False
-        , tile exportIcon "Export…" ExportTo (model.file == Nothing)
-        , tile shareIcon "Share" ShareLink (nothingToShare model)
+    [ Html.div [ Attr.class "grid grid-cols-4 gap-2" ]
+        [ tile newIcon "New…" NewTree False
+        , tile importIcon "Import…" (OpenDialog ImportFrom) False
+        , tile exportIcon "Export…" (OpenDialog ExportTo) (model.file == Nothing)
+        , tile shareIcon "Share" (OpenDialog ShareLink) (nothingToShare model)
         ]
     ]
 
@@ -2135,12 +2162,12 @@ viewPlaces places =
     ]
 
 
-confirmNewTree : List (Html Msg)
-confirmNewTree =
+confirmLosingChanges : String -> Msg -> List (Html Msg)
+confirmLosingChanges label confirmed =
     [ Html.p [] [ Html.text "Changes to the open tree that you have not exported will be lost." ]
     , Html.div [ Attr.class "mt-4 flex justify-end gap-2" ]
         [ fileButton [ Attr.autofocus True, Events.onClick CloseDialog ] "Cancel"
-        , fileButton [ Events.onClick StartNewTree ] "Start a new tree"
+        , fileButton [ Events.onClick confirmed ] label
         ]
     ]
 
