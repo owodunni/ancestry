@@ -23,6 +23,10 @@ Roughly in order. Each task ships with tests (`tests/` for logic and views,
 - [x] Layout for big trees (`trad.ged`, 1052 people): rows by birth year,
       separate families apart, rows reordered so families sit together,
       least-squares placement; era bands labelled "born c. 1760".
+- [x] Couples joined edge to edge, with their marriage (and divorce) hung
+      below them. Someone who remarried stands between their partners, so
+      half siblings hang from their own parents; a third partner and on
+      stands apart, joined by a line below the cards.
 - [ ] Layout: multiple marriages, pedigree collapse, keeping wide trees
       compact. Done by the layered layout below, which replaces
       `Layout.layout` but keeps its output (boxes and connectors).

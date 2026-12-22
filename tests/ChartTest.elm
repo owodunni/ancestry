@@ -1,6 +1,7 @@
 module ChartTest exposing (suite)
 
 import Chart exposing (ZoomDetail(..))
+import Date
 import Expect
 import Html.Attributes as Attr
 import Layout
@@ -8,7 +9,7 @@ import Sample
 import Test exposing (Test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
-import Tree exposing (PersonId)
+import Tree exposing (Divorce(..), Marriage, PersonId, Tree)
 
 
 suite : Test
@@ -72,7 +73,32 @@ suite =
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "card", Selector.containing [ Selector.text "Ellen " ] ]
                     |> Query.has [ Selector.class "house-1" ]
+        , Test.test "a marriage hangs below the couple, in words for screen readers" <|
+            \() ->
+                Chart.view (atZoom 1)
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ Selector.class "marriage" ] >> Query.count (Expect.equal 4)
+                        , Query.find [ Selector.class "marriage", Selector.attribute (Attr.attribute "aria-label" "Married 1889") ] >> Query.has [ Selector.text "1889" ]
+                        ]
+        , Test.test "a divorce ends the years of the marriage" <|
+            \() ->
+                Chart.view { config | tree = withMarriages { date = Just (Date.fromYear 1950), place = Just "Leeds", note = Nothing, divorce = Divorced Nothing } }
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.class "marriage" ]
+                    |> Query.first
+                    |> Query.has [ Selector.text "1950 – ?", Selector.attribute (Attr.attribute "aria-label" "Married 1950, Leeds, divorced") ]
         ]
+
+
+withMarriages : Marriage -> Tree
+withMarriages marriage =
+    let
+        sample : Tree
+        sample =
+            Sample.tree
+    in
+    { sample | families = List.map (\family -> { family | marriage = marriage }) sample.families }
 
 
 config : Chart.Config PersonId
