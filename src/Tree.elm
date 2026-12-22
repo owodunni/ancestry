@@ -18,7 +18,7 @@ module Tree exposing
     , birthYear
     , descendantsOf
     , directLine
-    , familiesOf
+    , familiesAsPartner
     , firstKnown
     , focus
     , fullName
@@ -37,7 +37,6 @@ module Tree exposing
     , unknownEvent
     , unknownMarriage
     , unnamed
-    , wellFormed
     , yearOrUnknown
     )
 
@@ -53,9 +52,6 @@ import Dict exposing (Dict)
 import Set exposing (Set)
 
 
-{-| Identifies one person in the tree. Names are not unique, so people are
-looked up by this instead.
--}
 type alias PersonId =
     String
 
@@ -274,10 +270,8 @@ person id tree =
     Dict.get id tree.people
 
 
-{-| The families in which this person is a partner.
--}
-familiesOf : PersonId -> Tree -> List Family
-familiesOf id tree =
+familiesAsPartner : PersonId -> Tree -> List Family
+familiesAsPartner id tree =
     List.filter (\family -> List.member id family.partners) tree.families
 
 
@@ -292,15 +286,11 @@ parentsOf id tree =
     birthFamily id tree |> Maybe.map .partners |> Maybe.withDefault []
 
 
-{-| A family needs a partner, and someone to join them to.
--}
 joinsSomeone : Family -> Bool
 joinsSomeone family =
     not (List.isEmpty family.partners) && List.length family.partners + List.length family.children >= 2
 
 
-{-| Every surname in the tree, birth names included, in alphabetical order.
--}
 surnames : Tree -> List String
 surnames tree =
     tree.people
@@ -310,8 +300,6 @@ surnames tree =
         |> Set.toList
 
 
-{-| The person and everyone they descend from or who descends from them.
--}
 directLine : PersonId -> Tree -> Set PersonId
 directLine id tree =
     Set.union (ancestorsOf id tree) (descendantsOf id tree)
@@ -388,9 +376,6 @@ descendantsOf =
     reach .partners .children
 
 
-{-| Everyone joined to the person by any chain of families, by blood or by
-marriage. The person is included.
--}
 relativesOf : PersonId -> Tree -> Set PersonId
 relativesOf =
     let
@@ -401,9 +386,6 @@ relativesOf =
     reach members members
 
 
-{-| Everyone reached from the person by stepping, again and again, from a
-family's `from` members to its `to` members. The person is included.
--}
 reach : (Family -> List PersonId) -> (Family -> List PersonId) -> PersonId -> Tree -> Set PersonId
 reach from to start tree =
     let
@@ -425,31 +407,6 @@ reach from to start tree =
                     go (next ++ rest) (List.foldl Set.insert seen next)
     in
     go [ start ] (Set.singleton start)
-
-
-{-| As a real family is: everyone in a family is in the tree, each child is
-born into one family only, nobody is their own ancestor, and nobody marries
-someone in their own direct line.
--}
-wellFormed : Tree -> Bool
-wellFormed tree =
-    let
-        members : List PersonId
-        members =
-            List.concatMap (\family -> family.partners ++ family.children) tree.families
-
-        children : List PersonId
-        children =
-            List.concatMap .children tree.families
-
-        distinctPartners : Family -> Bool
-        distinctPartners family =
-            Set.size (Set.fromList family.partners) == List.length family.partners
-    in
-    List.all (\id -> Dict.member id tree.people) members
-        && (Set.size (Set.fromList children) == List.length children)
-        && List.all distinctPartners tree.families
-        && (tangles tree == { marriedInOwnLine = Set.empty, inLoops = Set.empty })
 
 
 {-| `inLoops`: people who are their own ancestor or descend from someone who

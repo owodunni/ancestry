@@ -159,11 +159,11 @@ viewConnectors isFaded layout =
 
         colourOf : Connector -> String
         colourOf connector =
-            "line-" ++ String.fromInt (Dict.get connector.family colours |> Maybe.withDefault 0)
+            "line-" ++ String.fromInt (Dict.get connector.partners colours |> Maybe.withDefault 0)
 
         joinsTwoOnTheDirectLine : Connector -> Bool
-        joinsTwoOnTheDirectLine { people } =
-            List.length (List.filter (not << isFaded) people) >= 2
+        joinsTwoOnTheDirectLine { joins } =
+            List.length (List.filter (not << isFaded) joins) >= 2
     in
     Svg.svg
         [ SvgAttr.class "connectors absolute inset-0"
@@ -266,7 +266,7 @@ where the parents sit, so that families side by side never share a colour.
 familyColoursInReadingOrder : Layout -> Dict (List PersonId) Int
 familyColoursInReadingOrder layout =
     layout.connectors
-        |> List.map .family
+        |> List.map .partners
         |> Set.fromList
         |> Set.toList
         |> List.filterMap
@@ -282,18 +282,8 @@ familyColoursInReadingOrder layout =
 
 
 pathOf : Segment -> String
-pathOf segment =
-    "M"
-        ++ String.fromFloat segment.x
-        ++ " "
-        ++ String.fromFloat segment.y
-        ++ (if segment.horizontal then
-                " h"
-
-            else
-                " v"
-           )
-        ++ String.fromFloat segment.length
+pathOf { x1, y1, x2, y2 } =
+    "M" ++ String.join " " (List.map String.fromFloat [ x1, y1, x2, y2 ])
 
 
 zoomDetailName : ZoomDetail -> String

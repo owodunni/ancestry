@@ -1,6 +1,7 @@
 module CameraTest exposing (suite)
 
 import Camera exposing (Camera, Point)
+import Check
 import Expect exposing (FloatingPointTolerance(..))
 import Fuzz exposing (Fuzzer)
 import Test exposing (Test)
@@ -20,9 +21,9 @@ suite =
                     onChart =
                         { x = 300, y = 150 }
                 in
-                Camera.zoomAround 2 (Camera.chartToView camera onChart) camera
+                Camera.zoomAround 2 (Check.chartToView camera onChart) camera
                     |> Expect.all
-                        [ \zoomed -> Camera.chartToView zoomed onChart |> expectPoint (Camera.chartToView camera onChart)
+                        [ \zoomed -> Check.chartToView zoomed onChart |> expectPoint (Check.chartToView camera onChart)
                         , .zoom >> Expect.within (Absolute 1.0e-9) 2
                         ]
         , Test.test "zoom stops at its smallest and largest" <|
@@ -52,7 +53,7 @@ suite =
                 in
                 Expect.all
                     [ .zoom >> Expect.within (Absolute 1.0e-9) 2
-                    , \c -> Camera.chartToView c { x = 100, y = 100 } |> expectPoint { x = 100, y = 100 }
+                    , \c -> Check.chartToView c { x = 100, y = 100 } |> expectPoint { x = 100, y = 100 }
                     ]
                     camera
         , Test.test "moving two fingers together pans" <|
@@ -82,10 +83,10 @@ suite =
                     let
                         pointer : Point
                         pointer =
-                            Camera.chartToView before onChart
+                            Check.chartToView before onChart
                     in
                     Camera.zoomAround factor pointer before
-                        |> (\after -> Camera.chartToView after onChart)
+                        |> (\after -> Check.chartToView after onChart)
                         |> expectPoint pointer
             , Test.fuzz zoomGesture "zoom stays between its smallest and largest" <|
                 \( factor, pointer, before ) ->

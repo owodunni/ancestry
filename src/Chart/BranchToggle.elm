@@ -23,9 +23,6 @@ type alias Toggle =
     }
 
 
-{-| One above each partner with parents, and one below each couple with
-children: siblings without a family of their own have nobody to keep.
--}
 all : { whole : Tree, hidden : List Branch, layout : Layout } -> List Toggle
 all { whole, hidden, layout } =
     let

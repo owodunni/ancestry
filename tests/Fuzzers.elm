@@ -60,16 +60,12 @@ treeWithOneMarriageEach =
         tree
 
 
-{-| A tree and one of the people in it.
--}
 treeWithSomeone : Fuzzer ( Tree, PersonId )
 treeWithSomeone =
     tree
         |> Fuzz.andThen (\t -> Fuzz.map (Tuple.pair t) (Fuzz.oneOfValues (Dict.keys t.people)))
 
 
-{-| A tree and two of the people in it, sometimes the same one.
--}
 treeWithTwo : Fuzzer ( Tree, PersonId, PersonId )
 treeWithTwo =
     tree
@@ -297,9 +293,9 @@ waysToRelate id t =
         :: ParentOfOnlyThem
         :: Spouse
         :: Sibling
-        :: Child Nothing
-        :: List.map (.id >> Just >> Child) (Tree.familiesOf id t)
-        ++ List.map HalfSibling (Tree.parentsOf id t)
+        :: ChildOfThemAlone
+        :: List.map (.id >> ChildIn) (Tree.familiesAsPartner id t)
+        ++ List.map HalfSiblingThrough (Tree.parentsOf id t)
 
 
 someoneAndWayToRelate : Fuzzer ( ( Tree, PersonId ), Relative )

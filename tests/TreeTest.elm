@@ -1,5 +1,6 @@
 module TreeTest exposing (suite)
 
+import Check
 import Dict
 import Expect
 import Fuzz exposing (Fuzzer)
@@ -102,18 +103,18 @@ wellFormed =
     Test.describe "well formed"
         [ Test.test "the sample family is well formed" <|
             \() ->
-                Tree.wellFormed Sample.tree
+                Check.wellFormed Sample.tree
                     |> Expect.equal True
         , Test.fuzz Fuzzers.tree "every tree we test with is well formed, as a real family is" <|
             \tree ->
-                Tree.wellFormed tree
+                Check.wellFormed tree
                     |> Expect.equal True
         , Test.fuzz Fuzzers.treeWithSomeone "marrying anyone in your own direct line is never well formed" <|
             \( tree, id ) ->
                 Tree.directLine id tree
                     |> Set.remove id
                     |> Set.toList
-                    |> List.map (\relative -> Tree.wellFormed { tree | families = Sample.familyWithUnknownMarriage "tangle" [ id, relative ] [] :: tree.families })
+                    |> List.map (\relative -> Check.wellFormed { tree | families = Sample.familyWithUnknownMarriage "tangle" [ id, relative ] [] :: tree.families })
                     |> List.member True
                     |> Expect.equal False
         , Test.fuzz Fuzzers.treeWithSomeone "making yourself or any descendant your parent is caught as a loop" <|
@@ -125,7 +126,7 @@ wellFormed =
                     |> Expect.equal True
         , Test.test "a child born into two families is not well formed" <|
             \() ->
-                Tree.wellFormed { sampleTree | families = Sample.familyWithUnknownMarriage "again" [ "johan" ] [ "rose" ] :: sampleTree.families }
+                Check.wellFormed { sampleTree | families = Sample.familyWithUnknownMarriage "again" [ "johan" ] [ "rose" ] :: sampleTree.families }
                     |> Expect.equal False
         ]
 

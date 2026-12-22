@@ -97,7 +97,7 @@ packFamiliesOnShelves parts =
 moveBy : Float -> Float -> Layout -> Layout
 moveBy dx dy part =
     { boxes = Dict.map (\_ b -> { b | x = b.x + dx, y = b.y + dy }) part.boxes
-    , connectors = List.map (\c -> { c | segments = List.map (\s -> { s | x = s.x + dx, y = s.y + dy }) c.segments }) part.connectors
+    , connectors = List.map (\c -> { c | segments = List.map (\s -> { x1 = s.x1 + dx, y1 = s.y1 + dy, x2 = s.x2 + dx, y2 = s.y2 + dy }) c.segments }) part.connectors
     , bands = List.map (\b -> { b | top = b.top + dy }) part.bands
     , parentsAlone = part.parentsAlone
     , width = part.width + dx

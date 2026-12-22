@@ -208,7 +208,7 @@ for merging copies of a file, and later for editing together.
       gets random ids so copies never collide, and opens for editing.
 - [x] Link two people already in the tree as parent, spouse, sibling or
       child, refusing links that would make someone their own ancestor or
-      marry them into their own line (`Tree.wellFormed`).
+      marry them into their own line (`Tree.tangles`).
 - [x] Find the person to link by typing their name: suggestions as you
       type, chosen by click or the arrow keys and Enter (`src/NameSearch.elm`).
 - [x] Half siblings: add or link a parent of only one child, moving them

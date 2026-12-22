@@ -1,8 +1,5 @@
 module PanZoom exposing (PanZoom, Pointer, forgetDrag, initial, jump, move, pointerDown, pointerMove, pointerUp, settle, wasDragged)
 
-{-| How the chart is seen, and the pointers and wheel moving it.
--}
-
 import Camera exposing (Camera, Point)
 import Dict exposing (Dict)
 import Ui

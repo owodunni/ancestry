@@ -27,7 +27,7 @@ contents model dialog =
             { title = "Open " ++ name ++ "?", contents = confirmLosingChanges "Open it" (OpenImported name imported) }
 
         ShareLink ->
-            { title = "Share", contents = shareLink model.room }
+            { title = "Share", contents = shareLink model.roomLink }
 
 
 fileMenu : Model -> List (Html Msg)

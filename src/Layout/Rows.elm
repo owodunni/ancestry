@@ -1,8 +1,5 @@
 module Layout.Rows exposing (average, orderByBarycentre, remarriedBetweenTheirPartners, rowsOf, visitOrder)
 
-{-| Who stands in which row, and in what order.
--}
-
 import Dict exposing (Dict)
 import Layout.Generations as Generations
 import Layout.Relatives as Relatives exposing (Relatives)
@@ -48,7 +45,7 @@ visit tree stack seen acc =
                 let
                     families : List Family
                     families =
-                        Tree.familiesOf id tree
+                        Tree.familiesAsPartner id tree
                 in
                 visit tree
                     ((families |> List.concatMap .partners |> List.filter ((/=) id))
@@ -63,7 +60,7 @@ siblingsByBirthMarriedLast : Tree -> List PersonId -> List PersonId
 siblingsByBirthMarriedLast tree =
     List.sortBy
         (\id ->
-            ( if List.any (\family -> List.length family.partners > 1) (Tree.familiesOf id tree) then
+            ( if List.any (\family -> List.length family.partners > 1) (Tree.familiesAsPartner id tree) then
                 1
 
               else
@@ -104,9 +101,6 @@ remarriedBetweenTheirPartners links group =
     walk (fewestPartnersFirst group) []
 
 
-{-| Barycentre ordering: each partner group moves to the average place of
-its parents (sweeping down) or children (sweeping up).
--}
 orderByBarycentre : Tree -> Relatives -> List (List PersonId) -> List (List PersonId)
 orderByBarycentre tree links rows =
     let

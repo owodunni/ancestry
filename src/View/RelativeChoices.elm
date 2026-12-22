@@ -23,7 +23,7 @@ halfSiblingRelatives : Tree -> Person -> List ( String, Relative )
 halfSiblingRelatives tree p =
     case peopleIn tree (Tree.parentsOf p.id tree) of
         (_ :: _ :: _) as parents ->
-            List.map (\parent -> ( "Half sibling through " ++ Tree.fullName parent, HalfSibling parent.id )) parents
+            List.map (\parent -> ( "Half sibling through " ++ Tree.fullName parent, HalfSiblingThrough parent.id )) parents
 
         _ ->
             []
@@ -31,9 +31,9 @@ halfSiblingRelatives tree p =
 
 childWithNobodyElseKnown : Tree -> Person -> List ( String, Relative )
 childWithNobodyElseKnown tree p =
-    case Tree.familiesOf p.id tree of
+    case Tree.familiesAsPartner p.id tree of
         [] ->
-            [ ( "Child", Child Nothing ) ]
+            [ ( "Child", ChildOfThemAlone ) ]
 
         families ->
             let
@@ -45,7 +45,7 @@ childWithNobodyElseKnown tree p =
                 []
 
             else
-                [ ( "Child with someone unknown", Child Nothing ) ]
+                [ ( "Child with someone unknown", ChildOfThemAlone ) ]
 
 
 peopleIn : Tree -> List PersonId -> List Person

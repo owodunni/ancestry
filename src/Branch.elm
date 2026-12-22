@@ -1,9 +1,5 @@
 module Branch exposing (Branch(..), hideAll, withoutThoseHiding)
 
-{-| Parts of the tree that can be hidden to make room for the rest: the
-family someone came from, or a couple's descendants.
--}
-
 import Dict
 import Set exposing (Set)
 import Tree exposing (FamilyId, PersonId, Tree)
@@ -53,8 +49,6 @@ hide branch tree =
                     tree
 
 
-{-| Hides these people, and everyone only they joined to the one who stays.
--}
 hideWithThoseOnlyTheyJoin : Set PersonId -> PersonId -> Tree -> Tree -> Tree
 hideWithThoseOnlyTheyJoin hidden staying before cut =
     let

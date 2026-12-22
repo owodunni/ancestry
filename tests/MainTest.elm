@@ -4,6 +4,7 @@ import Branch exposing (Branch(..))
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Camera exposing (Camera)
+import Check
 import Dict
 import Document exposing (Relative(..))
 import Drive
@@ -368,22 +369,34 @@ suite =
         , Test.test "each family's lines share a colour, numbered in reading order" <|
             \() ->
                 let
-                    linesIn : Int -> Int -> Query.Single Msg -> Expect.Expectation
-                    linesIn colour count =
-                        Query.findAll [ Selector.tag "path", Selector.class ("line-" ++ String.fromInt colour) ]
-                            >> Query.count (Expect.equal count)
+                    colourAndLines : ( String, Int ) -> Query.Single Msg -> Expectation
+                    colourAndLines ( colour, lines ) =
+                        Query.findAll [ Selector.tag "path", Selector.class colour ] >> Query.count (Expect.equal lines)
+
+                    thomasAndEllen : ( String, Int )
+                    thomasAndEllen =
+                        ( "line-1", 3 )
+
+                    johanAndMaria : ( String, Int )
+                    johanAndMaria =
+                        ( "line-2", 1 )
+
+                    albertAndIngrid : ( String, Int )
+                    albertAndIngrid =
+                        ( "line-3", 2 )
+
+                    margaretAndRaymond : ( String, Int )
+                    margaretAndRaymond =
+                        ( "line-4", 2 )
+
+                    graceAndDavid : ( String, Int )
+                    graceAndDavid =
+                        ( "line-5", 1 )
                 in
                 Main.view opened
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
-                    |> Expect.all
-                        [ linesIn 1 3 -- Thomas and Ellen
-                        , linesIn 2 1 -- Johan and Maria
-                        , linesIn 3 2 -- Albert and Ingrid
-                        , linesIn 4 2 -- Margaret and Raymond
-                        , linesIn 5 1 -- Grace and David
-                        , linesIn 6 0
-                        ]
+                    |> Expect.all (List.map colourAndLines [ thomasAndEllen, johanAndMaria, albertAndIngrid, margaretAndRaymond, graceAndDavid, ( "line-6", 0 ) ])
         , Test.test "clicking the open person again closes the panel" <|
             \() ->
                 opened
@@ -525,7 +538,7 @@ suite =
                 let
                     onScreen : Model -> Maybe Camera.Point
                     onScreen model =
-                        Maybe.map2 Camera.chartToView
+                        Maybe.map2 Check.chartToView
                             (cameraOf model)
                             (model.file |> Maybe.andThen (.layout >> .boxes >> Dict.get "grace") |> Maybe.map (\box -> { x = box.x, y = box.y }))
 
@@ -551,7 +564,7 @@ suite =
                     count =
                         cardIds >> List.length
                 in
-                [ pruned, step (Select "lily") pruned, step (AddRelative "margaret" (Child (Just "margaret-raymond"))) pruned ]
+                [ pruned, step (Select "lily") pruned, step (AddRelative "margaret" (ChildIn "margaret-raymond")) pruned ]
                     |> List.map count
                     |> Expect.equal [ 15 - 2 - 4, 15 - 2, 15 - 2 + 1 ]
         , Test.test "choosing or adding someone outside the focus shows the whole tree but for what else is hidden" <|
@@ -573,7 +586,7 @@ suite =
                 in
                 Expect.all
                     [ \_ -> focused |> step (Select "samuel") |> focusAndCards |> Expect.equal (focusAndCards withoutAlbertsAncestors)
-                    , \_ -> focused |> step (AddRelative "margaret" (Child (Just "margaret-raymond"))) |> focusAndCards |> Expect.equal (focusAndCards withoutAlbertsAncestors |> Tuple.mapSecond ((+) 1))
+                    , \_ -> focused |> step (AddRelative "margaret" (ChildIn "margaret-raymond")) |> focusAndCards |> Expect.equal (focusAndCards withoutAlbertsAncestors |> Tuple.mapSecond ((+) 1))
                     , \_ -> focused |> step (Select "albert") |> focusAndCards |> Expect.equal (focusAndCards focused)
                     ]
                     ()
@@ -805,7 +818,7 @@ suite =
                                 , button "Copy link" >> Event.simulate Event.click >> Event.expect (CopyLink roomLink)
                                 , button "Stop sharing" >> Event.simulate Event.click >> Event.expect StopSharing
                                 ]
-                    , \_ -> step (JoinedRoom roomLink) sharing |> step StopSharing |> .room |> Expect.equal Nothing
+                    , \_ -> step (JoinedRoom roomLink) sharing |> step StopSharing |> .roomLink |> Expect.equal Nothing
                     ]
                     ()
         , Test.test "a copy from the room joins the open tree, without becoming something to undo here" <|
@@ -843,7 +856,7 @@ suite =
                 [ opened |> step (JoinedRoom roomLink) |> step (Read "hartley.ged" hartleyGedcom)
                 , opened |> step (JoinedRoom roomLink) |> step StartNewTree
                 ]
-                    |> List.map .room
+                    |> List.map .roomLink
                     |> Expect.equal [ Nothing, Nothing ]
         ]
 
@@ -1006,10 +1019,10 @@ editing =
                 addRelativeGroup editingRose
                     |> Expect.all
                         [ button "Spouse" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" Spouse)
-                        , button "Child" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (Child Nothing))
+                        , button "Child" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" ChildOfThemAlone)
                         , button "Parent" >> Query.has [ Selector.disabled True ]
-                        , button "Half sibling through Thomas Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSibling "thomas"))
-                        , button "Half sibling through Ellen Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSibling "ellen"))
+                        , button "Half sibling through Thomas Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSiblingThrough "thomas"))
+                        , button "Half sibling through Ellen Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSiblingThrough "ellen"))
                         ]
         , Test.test "with one parent known and siblings, the panel adds a parent of them only" <|
             \() ->
@@ -1027,7 +1040,7 @@ editing =
                     |> addRelativeGroup
                     |> button "Child with someone unknown"
                     |> Event.simulate Event.click
-                    |> Event.expect (AddRelative "thomas" (Child Nothing))
+                    |> Event.expect (AddRelative "thomas" ChildOfThemAlone)
         , Test.test "an added relative gets a card at once and opens for editing" <|
             \() ->
                 let

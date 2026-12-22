@@ -27,8 +27,8 @@ view tree linkForm p =
                     :: ( "Sibling", Sibling )
                     :: RelativeChoices.halfSiblingRelatives tree p
                     ++ List.map
-                        (\family -> ( "Child" ++ RelativeChoices.withPartners (RelativeChoices.otherPartners tree p family), Child (Just family.id) ))
-                        (Tree.familiesOf p.id tree)
+                        (\family -> ( "Child" ++ RelativeChoices.withPartners (RelativeChoices.otherPartners tree p family), ChildIn family.id ))
+                        (Tree.familiesAsPartner p.id tree)
                     ++ RelativeChoices.childWithNobodyElseKnown tree p
                 )
             )
@@ -48,8 +48,6 @@ view tree linkForm p =
         ]
 
 
-{-| Follows the ARIA combobox pattern.
--}
 viewPersonCombobox : Tree -> LinkForm -> Person -> Html Msg
 viewPersonCombobox tree linkForm p =
     let

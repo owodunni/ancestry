@@ -1,8 +1,5 @@
 module Field exposing (Field, dated, optional, required)
 
-{-| One detail that is shown and edited as text.
--}
-
 import Date exposing (Date)
 import Tree
 

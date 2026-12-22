@@ -33,8 +33,6 @@ type alias Session =
     }
 
 
-{-| Why a stored session did not open.
--}
 type Unreadable
     = SavedByNewerVersion
     | Damaged
@@ -72,9 +70,6 @@ decode text =
             |> Result.mapError (\_ -> Damaged)
 
 
-{-| Whether the wrapper or the document inside it is of a version only a
-newer Ancestry can read.
--}
 newerThanThisVersion : Decoder Bool
 newerThanThisVersion =
     let

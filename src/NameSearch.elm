@@ -1,15 +1,8 @@
 module NameSearch exposing (matching)
 
-{-| Finding people by what has been typed of their name.
--}
-
 import Tree exposing (Person)
 
 
-{-| Everyone each of whose typed words starts one of their names (given names,
-surname or surname at birth), whatever the case and in any order. Typing
-nothing finds nobody.
--}
 matching : String -> List Person -> List Person
 matching typed people =
     case words typed of

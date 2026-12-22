@@ -1,4 +1,4 @@
-module Camera exposing (Camera, Point, Size, chartToView, fit, initial, maxZoom, minZoom, panBy, pinch, zoomAround)
+module Camera exposing (Camera, Point, Size, fit, initial, maxZoom, minZoom, panBy, pinch, zoomAround)
 
 
 type alias Camera =
@@ -33,13 +33,6 @@ minZoom =
 maxZoom : Float
 maxZoom =
     2
-
-
-chartToView : Camera -> Point -> Point
-chartToView camera point =
-    { x = camera.x + point.x * camera.zoom
-    , y = camera.y + point.y * camera.zoom
-    }
 
 
 panBy : Float -> Float -> Camera -> Camera

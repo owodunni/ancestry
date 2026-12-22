@@ -1,8 +1,5 @@
 module Layout.Positions exposing (PartnersByX, startingAt, xPositions)
 
-{-| How far across each person stands.
--}
-
 import Dict exposing (Dict)
 import Layout.Lines as Lines exposing (PlacedPartner)
 import Layout.Relatives as Relatives exposing (Relatives)
@@ -10,8 +7,6 @@ import Layout.Rows as Rows
 import Tree exposing (Family, PersonId, Tree)
 
 
-{-| A family's partners from left to right, wherever everyone has been placed.
--}
 type alias PartnersByX =
     Dict PersonId Float -> Family -> List PlacedPartner
 

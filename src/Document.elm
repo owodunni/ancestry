@@ -205,10 +205,9 @@ type Relative
     | ParentOfOnlyThem
     | Spouse
     | Sibling
-      -- Through this parent of theirs.
-    | HalfSibling PersonId
-      -- Nothing starts a family with the person as its only parent.
-    | Child (Maybe FamilyId)
+    | HalfSiblingThrough PersonId
+    | ChildIn FamilyId
+    | ChildOfThemAlone
 
 
 type alias RandomIds =
@@ -263,7 +262,10 @@ addRelative ids tieBreaker relative id document =
                         Spouse ->
                             ""
 
-                        Child _ ->
+                        ChildIn _ ->
+                            anchor.surname
+
+                        ChildOfThemAlone ->
                             anchor.surname
 
                         _ ->
@@ -424,7 +426,7 @@ link tieBreaker newFamily relative id other document =
                             )
 
                     Parent ->
-                        case ( Tree.birthFamily id tree, Tree.familiesOf other tree ) of
+                        case ( Tree.birthFamily id tree, Tree.familiesAsPartner other tree ) of
                             ( Just family, _ ) ->
                                 if List.length family.partners < 2 then
                                     Ok [ addPartner other family.id ]
@@ -468,7 +470,7 @@ link tieBreaker newFamily relative id other document =
                             ( Nothing, Nothing ) ->
                                 Err NoParentsKnown
 
-                    HalfSibling parent ->
+                    HalfSiblingThrough parent ->
                         if not (List.member parent (Tree.parentsOf id tree)) then
                             Err NotTheirParent
 
@@ -478,21 +480,22 @@ link tieBreaker newFamily relative id other document =
                         else
                             Ok [ childOf [ parent ] other ]
 
-                    Child family ->
+                    ChildIn family ->
+                        if Tree.birthFamily other tree /= Nothing then
+                            Err HasParents
+
+                        else if List.any (\f -> f.id == family) (Tree.familiesAsPartner id tree) then
+                            Ok [ addChild other family ]
+
+                        else
+                            Err NotTheirFamily
+
+                    ChildOfThemAlone ->
                         if Tree.birthFamily other tree /= Nothing then
                             Err HasParents
 
                         else
-                            case family of
-                                Just theirs ->
-                                    if List.any (\f -> f.id == theirs) (Tree.familiesOf id tree) then
-                                        Ok [ addChild other theirs ]
-
-                                    else
-                                        Err NotTheirFamily
-
-                                Nothing ->
-                                    Ok [ childOf [ id ] other ]
+                            Ok [ childOf [ id ] other ]
         in
         Result.andThen firstUntangled candidatesBestFirst
 
@@ -517,10 +520,13 @@ isRelated relative id other tree =
         Sibling ->
             together .children .children
 
-        HalfSibling parent ->
+        HalfSiblingThrough parent ->
             List.all (\child -> List.member parent (Tree.parentsOf child tree)) [ id, other ]
 
-        Child _ ->
+        ChildIn _ ->
+            together .partners .children
+
+        ChildOfThemAlone ->
             together .partners .children
 
 

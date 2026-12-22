@@ -465,7 +465,6 @@ test("adds a relative from the panel, and deletes them again", async ({
   await expect(
     page.getByRole("button", { name: /^Ada Hartley/ }),
   ).toBeVisible();
-  // A child of one parent hangs by one line.
   await expect(page.locator("svg.connectors path")).toHaveCount(9 + 1);
 
   await page.getByRole("button", { name: "Delete Ada Hartley" }).click();
@@ -490,7 +489,6 @@ test("adds a half sibling who shares only one parent", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /^Ada Hartley/ }),
   ).toBeVisible();
-  // Hangs from Thomas alone, by one line.
   await expect(page.locator("svg.connectors path")).toHaveCount(9 + 1);
 });
 
@@ -1000,8 +998,7 @@ test("on a phone a new tree starts from the menu", async ({ page }) => {
   }
 });
 
-/** A picture as a phone camera might take it: bigger than a card needs. */
-async function bigPhoto(page: Page): Promise<Upload> {
+async function photoFromPhoneCamera(page: Page): Promise<Upload> {
   const dataUrl = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 2000;
@@ -1038,7 +1035,7 @@ test("uploads a photo, made smaller, and exports it with the tree as a .gdz file
   page,
 }) => {
   const errors = collectErrors(page);
-  await choosePhotoForRose(page, await bigPhoto(page));
+  await choosePhotoForRose(page, await photoFromPhoneCamera(page));
 
   const photo = page.getByRole("img", { name: "Photo of Rose Hartley" });
   await expect(photo).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
@@ -1069,7 +1066,7 @@ test("uploads a photo, made smaller, and exports it with the tree as a .gdz file
 
 test("a photo stays after reloading the page", async ({ page }) => {
   const errors = collectErrors(page);
-  await choosePhotoForRose(page, await bigPhoto(page));
+  await choosePhotoForRose(page, await photoFromPhoneCamera(page));
   await expect(
     page.getByRole("img", { name: "Photo of Rose Hartley" }),
   ).toBeVisible();
@@ -1211,7 +1208,6 @@ test("shares a tree by link, and both tabs see each other's changes", async ({
     other.getByRole("button", { name: /^Bill Hartley/ }),
   ).toBeVisible();
 
-  // Undo reverts only this tab's own change.
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(
     other.getByRole("button", { name: /^William Hartley/ }),
@@ -1220,7 +1216,6 @@ test("shares a tree by link, and both tabs see each other's changes", async ({
     page.getByRole("button", { name: /^Rosie Hartley/ }),
   ).toBeVisible();
 
-  // Reloading rejoins with the shared tree.
   await other.reload();
   await expect(
     other.getByRole("button", { name: /^Rosie Hartley/ }),
@@ -1342,7 +1337,7 @@ test("a shared tree brings its photos, and a photo added by another tab arrives 
   page,
   context,
 }) => {
-  await choosePhotoForRose(page, await bigPhoto(page));
+  await choosePhotoForRose(page, await photoFromPhoneCamera(page));
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Share" }).click();
   const link = await page
@@ -1358,7 +1353,7 @@ test("a shared tree brings its photos, and a photo added by another tab arrives 
   await other.getByRole("button", { name: "Edit details" }).click();
   const chooser = other.waitForEvent("filechooser");
   await other.getByRole("button", { name: "Choose photo…" }).click();
-  await (await chooser).setFiles(await bigPhoto(other));
+  await (await chooser).setFiles(await photoFromPhoneCamera(other));
   await expect(
     page.getByRole("button", { name: /^Albert Hartley/ }).locator("img"),
   ).toHaveAttribute("src", /^data:image\/jpeg;base64,/);

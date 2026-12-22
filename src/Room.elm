@@ -21,9 +21,7 @@ import Media exposing (Media)
 
 
 type Message
-    = -- Just joined, with the tree if this tab has one open. Everyone else
-      -- replies with theirs.
-      Greeting (Maybe Document)
+    = Joined (Maybe Document)
     | Copy Document
     | Photo Media.Path Media.DataUrl
 
@@ -45,7 +43,7 @@ encode message =
     in
     Encode.encode 0
         (case message of
-            Greeting document ->
+            Joined document ->
                 fields True document
 
             Copy document ->
@@ -66,7 +64,7 @@ decode =
             , Decode.map2
                 (\greeting document ->
                     if greeting then
-                        Just (Greeting document)
+                        Just (Joined document)
 
                     else
                         Maybe.map Copy document

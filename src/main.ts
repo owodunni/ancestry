@@ -19,7 +19,7 @@ import { Elm } from "./Main.elm";
 import { forgetUnusedMedia, loadMedia, storeMedia } from "./mediaStore.ts";
 import { resizePhoto } from "./photos.ts";
 import {
-  connect,
+  keepConnected,
   joinRoom,
   newRoom,
   roomIn,
@@ -108,7 +108,7 @@ addEventListener("pointerdown", (event) => {
 let connection: Connection | null = null;
 
 function enter(room: Room): void {
-  connection = connect(
+  connection = keepConnected(
     room,
     () => {
       app.ports.joinedRoom.send(room.link);
@@ -227,7 +227,6 @@ if (googleKeys !== null) {
   connectDrive(googleKeys);
 }
 
-// Following a link to another room in this tab opens that room.
 addEventListener("hashchange", () => {
   location.reload();
 });

@@ -1,7 +1,4 @@
-module OpenFile exposing (Draft, Focus, LinkForm, OpenFile, OpenPanel, Panel(..), closePanel, emptyLinkForm, exportName, howManyHidden, lowerPanel, mapPanZoom, markSaved, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranch, unlessDragged, withDocument, withMedia)
-
-{-| The open tree with how it is shown, and every change to it.
--}
+module OpenFile exposing (Draft, Focus, LinkForm, OpenFile, OpenPanel, Panel(..), closePanel, emptyLinkForm, exportName, howManyHidden, lowerPanel, mapPanZoom, markSaved, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unlessDragged, withDocument, withMedia)
 
 import Branch exposing (Branch(..))
 import Camera
@@ -18,9 +15,6 @@ import Sheet
 import Tree exposing (Lineage, PersonId, Tree)
 
 
-{-| A tree imported from a file, kept under the file's name so that exporting
-it writes a file of the same name, as a `.gdz` file with its photos.
--}
 type alias OpenFile =
     { name : String
     , document : Document
@@ -61,8 +55,6 @@ type Panel
     | TreePanel
 
 
-{-| Shows only part of the tree; the file keeps the whole of it.
--}
 type alias Focus =
     { on : PersonId
     , lineage : Lineage
@@ -169,10 +161,10 @@ forgetWhoIsGone file =
         fits { other, relative } =
             (Maybe.map stillThere other /= Just False)
                 && (case relative of
-                        Child (Just family) ->
+                        ChildIn family ->
                             List.any (\f -> f.id == family) file.tree.families
 
-                        HalfSibling parent ->
+                        HalfSiblingThrough parent ->
                             stillThere parent
 
                         _ ->
@@ -286,10 +278,8 @@ lowerPanel file =
             file
 
 
-{-| Keeps the card the toggle belongs to where it is on the screen.
--}
-toggleBranch : Branch -> OpenFile -> OpenFile
-toggleBranch branch file =
+toggleBranchKeepingCardInPlace : Branch -> OpenFile -> OpenFile
+toggleBranchKeepingCardInPlace branch file =
     let
         toggled : OpenFile
         toggled =
@@ -396,8 +386,6 @@ howManyHidden file =
                 Just (String.fromInt count ++ " hidden")
 
 
-{-| "trad.ged" is exported as "trad.gdz".
--}
 exportName : String -> String
 exportName name =
     (case List.reverse (String.indexes "." name) of

@@ -69,7 +69,7 @@
   }
 }
 
-/* The chart's cards. Chart.sizeOf works out each card's height from the
+/* The chart's cards. Chart.Card.sizeOf works out each card's height from the
    padding and line heights here: change both together. */
 @layer components {
   /* Lines and short names shrink less than the cards, so the shape of the
@@ -142,8 +142,6 @@
     stroke: var(--color-surname-6);
   }
 
-  /* Each card carries a ribbon down its left edge in the colour of the
-     family the person was born into. */
   .house-1 {
     --house: var(--color-surname-1);
   }
@@ -175,7 +173,6 @@
     @apply border-line;
   }
 
-  /* A double gold frame, like a portrait on a gallery wall. */
   .card--featured {
     @apply border-gold bg-card-featured;
     box-shadow:
@@ -246,7 +243,6 @@
     @apply border-solid border-ink text-ink;
   }
 
-  /* Says what the card does, so nobody has to guess that it is a button. */
   .card-placeholder-action {
     @apply mt-2 border-t border-dashed border-line pt-2 text-sm font-semibold text-gold;
   }
@@ -256,7 +252,6 @@
     @apply border-solid underline;
   }
 
-  /* A slow breath draws the eye to the one thing to do. */
   @media (prefers-reduced-motion: no-preference) {
     .card-placeholder:not(:hover, :focus-visible) {
       animation: beckon 2.4s ease-in-out infinite;
