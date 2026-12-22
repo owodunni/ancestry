@@ -1,7 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { collectErrors, hartley, importFile, treeJsonIn } from "./helpers.ts";
+import {
+  collectErrors,
+  exportTo,
+  hartley,
+  importFile,
+  importFrom,
+  treeJsonIn,
+} from "./helpers.ts";
 
 // Stand-ins for Google: its two scripts, and the files API behind them.
 const signInScript = `
@@ -129,11 +136,6 @@ async function openWithGoogle(page: Page): Promise<Uploaded> {
   return uploaded;
 }
 
-async function chooseDrive(page: Page, action: string): Promise<void> {
-  await page.getByRole("button", { name: action }).click();
-  await page.getByRole("button", { name: "Google Drive" }).click();
-}
-
 function driveStatus(page: Page): Locator {
   return page.getByRole("status").filter({ hasText: "Google Drive" });
 }
@@ -142,7 +144,7 @@ test("imports a tree picked from Google Drive", async ({ page }) => {
   const errors = collectErrors(page);
   await openWithGoogle(page);
 
-  await chooseDrive(page, "Import…");
+  await importFrom(page, "Google Drive");
   await expect(driveStatus(page)).toHaveText("Opening from Google Drive…");
   await expect(page.locator("#fake-picker")).toHaveAttribute(
     "data-set-up",
@@ -166,7 +168,7 @@ test("changing your mind in the Google Drive picker leaves everything as it was"
   page,
 }) => {
   await openWithGoogle(page);
-  await chooseDrive(page, "Import…");
+  await importFrom(page, "Google Drive");
   await page.getByRole("button", { name: "Cancel" }).click();
 
   await expect(driveStatus(page)).toBeHidden();
@@ -181,7 +183,7 @@ test("exports the tree to Google Drive, and links to it there", async ({
   const uploaded = await openWithGoogle(page);
   await importFile(page, hartley);
 
-  await chooseDrive(page, "Export…");
+  await exportTo(page, "Google Drive");
   await expect(driveStatus(page)).toHaveText(
     "Saved hartley.ancestry to Google Drive.",
   );
@@ -211,7 +213,7 @@ test("a blocked sign-in window says what to do about it", async ({ page }) => {
   await page.evaluate(() =>
     Object.assign(window, { signInFails: "popup_failed_to_open" }),
   );
-  await chooseDrive(page, "Export…");
+  await exportTo(page, "Google Drive");
   await expect(page.getByRole("alert")).toContainText("Allow pop-ups");
 });
 
@@ -222,7 +224,7 @@ test("a file Google Drive will not take says so", async ({ page }) => {
     (route) => route.fulfill({ status: 403, headers: fromAnyOrigin }),
   );
   await importFile(page, hartley);
-  await chooseDrive(page, "Export…");
+  await exportTo(page, "Google Drive");
   await expect(page.getByRole("alert")).toHaveText(
     "hartley.ancestry could not be saved to Google Drive.",
   );

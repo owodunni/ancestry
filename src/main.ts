@@ -158,14 +158,17 @@ app.ports.copyToClipboard.subscribe((text) => {
   });
 });
 
-// Elm cannot open a dialog as modal. It draws on the next frame, before this
-// does, so the dialog has its new contents by then.
+// Elm cannot open a dialog as modal. It closes at once, because nothing
+// behind an open one can take the focus. It opens on the next frame, after
+// Elm has drawn what is in it.
 app.ports.showDialog.subscribe((shown) => {
+  const dialog = document.querySelector("dialog");
+  if (!shown) {
+    dialog?.close();
+    return;
+  }
   requestAnimationFrame(() => {
-    const dialog = document.querySelector("dialog");
-    if (!shown) {
-      dialog?.close();
-    } else if (dialog?.open === true) {
+    if (dialog?.open === true) {
       dialog.querySelector<HTMLElement>("[autofocus]")?.focus();
     } else {
       dialog?.showModal();

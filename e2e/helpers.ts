@@ -35,19 +35,44 @@ export function collectErrors(page: Page): string[] {
   return errors;
 }
 
+type Place = "This device" | "Google Drive";
+
+/** From the File menu, or on a phone the sheet that stands in for it. */
+async function chooseFile(
+  page: Page,
+  action: "Import" | "Export",
+  place: Place,
+): Promise<void> {
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.getByRole("button", { name: `${action}…` }).click();
+    await page.getByRole("button", { name: place }).click();
+  } else {
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: `${action} ` }).click();
+    await page.getByRole("menuitem", { name: place }).click();
+  }
+}
+
+export async function importFrom(page: Page, place: Place): Promise<void> {
+  await chooseFile(page, "Import", place);
+}
+
+export async function exportTo(page: Page, place: Place): Promise<void> {
+  await chooseFile(page, "Export", place);
+}
+
 export async function importFile(
   page: Page,
   file: string | Upload,
 ): Promise<void> {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import…" }).click();
-  await page.getByRole("button", { name: "This device" }).click();
+  await importFrom(page, "This device");
   await (await chooser).setFiles(file);
 }
 
 export async function exportToDevice(page: Page): Promise<Download> {
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export…" }).click();
-  await page.getByRole("button", { name: "This device" }).click();
+  await exportTo(page, "This device");
   return download;
 }
