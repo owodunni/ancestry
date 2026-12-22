@@ -884,6 +884,60 @@ test("a new tree from the File menu asks before unsaved changes are lost", async
   await expect(page.getByLabel("Given names")).toBeFocused();
 });
 
+test("importing asks before unsaved changes are lost", async ({ page }) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  const other = {
+    name: "moss.ged",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("0 HEAD\n0 @1@ INDI\n1 NAME Ann /Moss/\n0 TRLR"),
+  };
+
+  await importFile(page, other);
+  const question = page.getByRole("dialog", { name: "Open moss.ged?" });
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Rose Hartley/ })).toHaveClass(
+    /card--featured/,
+  );
+
+  await importFile(page, other);
+  await question.getByRole("button", { name: "Open it" }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Ann Moss/ })).toBeVisible();
+  await expect(page.locator(".card")).toHaveCount(1);
+});
+
+test("on a phone a new tree starts from the menu, asking before unsaved changes are lost", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 667 });
+  await page.goto("./");
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "New…" }).click();
+  await expect(page.getByLabel("Given names")).toBeFocused();
+  await page
+    .getByRole("complementary", { name: "Selected person" })
+    .getByRole("button", { name: "Close" })
+    .click();
+
+  await page.getByRole("button", { name: "Menu" }).click();
+  for (const name of ["New…", "Import…", "Export…", "Share"]) {
+    const tile = page.getByRole("dialog").getByRole("button", { name });
+    expect(
+      await tile.evaluate(({ scrollWidth, clientWidth }) => ({
+        fits: scrollWidth <= clientWidth,
+      })),
+    ).toEqual({ fits: true });
+  }
+  await page.getByRole("button", { name: "New…" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Start a new tree?" }),
+  ).toBeVisible();
+});
+
 /** A picture as a phone camera might take it: bigger than a card needs. */
 async function bigPhoto(page: Page): Promise<Upload> {
   const dataUrl = await page.evaluate(() => {
