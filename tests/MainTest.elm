@@ -552,6 +552,46 @@ suite =
                 [ pruned, step (Select "lily") pruned, step (AddRelative "margaret" (Child (Just "margaret-raymond"))) pruned ]
                     |> List.map count
                     |> Expect.equal [ 15 - 2 - 4, 15 - 2, 15 - 2 + 1 ]
+        , Test.test "choosing or adding someone outside the focus shows the whole tree but for what else is hidden" <|
+            \() ->
+                let
+                    focused : Model
+                    focused =
+                        opened
+                            |> step (FocusOn "margaret" Ancestors)
+                            |> step (ToggleBranch (AncestorsOf "albert"))
+
+                    withoutAlbertsAncestors : Model
+                    withoutAlbertsAncestors =
+                        opened |> step (ToggleBranch (AncestorsOf "albert"))
+
+                    focusAndCards : Model -> ( Maybe Main.Focus, Int )
+                    focusAndCards model =
+                        ( model.file |> Maybe.andThen .focus, List.length (cardIds model) )
+                in
+                Expect.all
+                    [ \_ -> focused |> step (Select "samuel") |> focusAndCards |> Expect.equal (focusAndCards withoutAlbertsAncestors)
+                    , \_ -> focused |> step (AddRelative "margaret" (Child (Just "margaret-raymond"))) |> focusAndCards |> Expect.equal (focusAndCards withoutAlbertsAncestors |> Tuple.mapSecond ((+) 1))
+                    , \_ -> focused |> step (Select "albert") |> focusAndCards |> Expect.equal (focusAndCards focused)
+                    ]
+                    ()
+        , Test.test "the header counts the generations of the whole tree, whatever is shown of it" <|
+            \() ->
+                [ opened, step (FocusOn "margaret" Ancestors) opened, step (ToggleBranch (DescendantsOf "margaret-raymond")) opened ]
+                    |> List.map (Main.view >> Query.fromHtml >> Query.has [ Selector.text "5 generations · " ])
+                    |> List.map always
+                    |> (\checks -> Expect.all checks ())
+        , Test.test "a focus on someone unnamed says so" <|
+            \() ->
+                let
+                    unnamed : Model
+                    unnamed =
+                        opened |> step (AddRelative "margaret" Spouse)
+                in
+                unnamed.file
+                    |> Maybe.andThen Main.selectedPerson
+                    |> Maybe.map (\id -> unnamed |> step (FocusOn id Ancestors) |> Main.view |> Query.fromHtml |> Query.has [ Selector.text "Unnamed’s ancestors" ])
+                    |> Maybe.withDefault (Expect.fail "nobody was added")
         , Test.test "hiding the branch with the selected person closes their panel" <|
             \() ->
                 opened
@@ -852,6 +892,14 @@ editing =
                     |> reload
                     |> step (MediaLoaded (Encode.object [ ( "media/johan.gif", Encode.string onePixelGif ) ]))
                     |> cardPhotoIs onePixelGif
+        , Test.test "a photo that failed is not held against the next person" <|
+            \() ->
+                editingJohan
+                    |> step (PhotoResized { person = "johan", photo = Nothing })
+                    |> step (Select "albert")
+                    |> Main.view
+                    |> Query.fromHtml
+                    |> Query.hasNot [ Selector.text "That file is not a photo this browser can open." ]
         , Test.test "after a reload that lost the photos, choosing the same photo again shows it" <|
             \() ->
                 editingJohan

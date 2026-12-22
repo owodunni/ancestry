@@ -280,7 +280,10 @@ suite =
                     |> .boxes
                     |> Expect.equal Dict.empty
         , Test.describe "in any tree"
-            [ Test.fuzz Fuzzers.tree "everyone gets a place, inside the chart" <|
+            [ Test.fuzz Fuzzers.tree "there is a band for each generation of the largest family" <|
+                \tree ->
+                    List.length (layoutOf tree).bands |> Expect.equal (Layout.generationCount tree)
+            , Test.fuzz Fuzzers.tree "everyone gets a place, inside the chart" <|
                 \tree ->
                     layoutOf tree
                         |> Expect.all
