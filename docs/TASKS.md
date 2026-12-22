@@ -101,6 +101,9 @@ than the current layout (62–69k px).
       The menu, and where to import from or export to, open as a sheet from
       the bottom. Adding a person,
       undo and redo are icons in the toolbar over the chart, with zoom.
+- [x] On a phone, choosing someone shows their name in a sheet peeking up
+      from the bottom, the chart still in view; pull it up or tap it for
+      their details, down to put it away.
 - [x] Highlight the selected person's direct line; fade the rest.
 - [ ] Highlight a surname or people needing research; fade the rest.
 - [ ] Line style for children born outside marriage.

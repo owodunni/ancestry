@@ -119,6 +119,7 @@ type alias OpenFile =
     , moving : Bool
     , pressedPointers : Dict Int Point
     , dragDistance : Float
+    , sheetRaised : Bool
     }
 
 
@@ -596,7 +597,7 @@ updateModel msg model =
             )
 
         Edit editing ->
-            ( mapFile (\file -> { file | editing = editing, draft = Nothing }) model
+            ( mapFile (\file -> { file | editing = editing, draft = Nothing, sheetRaised = True }) model
             , case ( editing, model.file |> Maybe.andThen .openPanel ) of
                 ( True, Just TreePanel ) ->
                     focusField treeNameLabel
@@ -609,12 +610,23 @@ updateModel msg model =
             )
 
         SheetMsg sheetMsg ->
-            ( case Sheet.update sheetMsg model.sheetPull of
-                Sheet.Closed ->
-                    closeTopSheet model
+            let
+                ( direction, pull ) =
+                    Sheet.update (heightOfTopSheet model) sheetMsg model.sheetPull
 
-                Sheet.Pulled pull ->
+                pulled : Model
+                pulled =
                     { model | sheetPull = pull }
+            in
+            ( case direction of
+                Just Sheet.Up ->
+                    mapFile (\file -> { file | sheetRaised = True }) pulled
+
+                Just Sheet.Down ->
+                    lowerTopSheet pulled
+
+                Nothing ->
+                    pulled
             , Cmd.none
             )
 
@@ -1058,6 +1070,7 @@ openFile name ( document, media ) =
     , moving = False
     , pressedPointers = Dict.empty
     , dragDistance = 0
+    , sheetRaised = False
     }
 
 
@@ -1121,18 +1134,51 @@ closeMenuAndDialog model =
     { model | openMenu = Nothing, openDialog = Nothing, sheetPull = Nothing }
 
 
-closeTopSheet : Model -> Model
-closeTopSheet model =
+heightOfTopSheet : Model -> Sheet.Height
+heightOfTopSheet model =
     if model.openDialog == Nothing then
-        mapFile closePanel { model | sheetPull = Nothing }
+        model.file |> Maybe.map panelHeight |> Maybe.withDefault Sheet.Raised
+
+    else
+        Sheet.Raised
+
+
+{-| On a phone someone's panel first shows only their name, leaving the chart
+in view. Beside the chart on a wide screen it is always whole.
+-}
+panelHeight : OpenFile -> Sheet.Height
+panelHeight file =
+    if file.editing then
+        Sheet.FillingTheScreen
+
+    else if selectedPerson file /= Nothing && not file.sheetRaised then
+        Sheet.Peeking
+
+    else
+        Sheet.Raised
+
+
+lowerTopSheet : Model -> Model
+lowerTopSheet model =
+    if model.openDialog == Nothing then
+        mapFile lowerPanel model
 
     else
         closeMenuAndDialog model
 
 
+lowerPanel : OpenFile -> OpenFile
+lowerPanel file =
+    if selectedPerson file == Nothing || panelHeight file == Sheet.Peeking then
+        closePanel file
+
+    else
+        { file | sheetRaised = False, editing = False, draft = Nothing }
+
+
 closePanel : OpenFile -> OpenFile
-closePanel =
-    showPanel Nothing False
+closePanel file =
+    showPanel Nothing False { file | sheetRaised = False }
 
 
 showPanel : Maybe Panel -> Bool -> OpenFile -> OpenFile
@@ -1953,9 +1999,9 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
         selected =
             selectedPerson file
 
-        panel : String -> List (Html Msg) -> Html Msg
-        panel label =
-            Sheet.panel { label = label, editing = editing, pull = sheetPull, onSheet = SheetMsg }
+        panel : { label : String, title : String, lowerLabel : String } -> List (Html Msg) -> Html Msg
+        panel { label, title, lowerLabel } =
+            Sheet.panel { label = label, title = title, lowerLabel = lowerLabel, height = panelHeight file, pull = sheetPull, onSheet = SheetMsg }
     in
     Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
         [ Html.div [ Attr.class "relative flex max-h-full min-h-0 min-w-0 flex-[999_1_560px]" ]
@@ -1986,7 +2032,7 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
 
               else
                 Html.text ""
-            , viewToolbar { coveredOnPhone = file.openPanel /= Nothing } history camera.zoom
+            , viewToolbar (Maybe.map (\_ -> panelHeight file) file.openPanel) history camera.zoom
             , case List.filterMap identity [ Maybe.andThen (whoseLineage treeWithPhotos) focus, howManyHidden file ] of
                 [] ->
                     Html.text ""
@@ -1996,7 +2042,7 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
             ]
         , case file.openPanel of
             Just TreePanel ->
-                panel "About this tree"
+                panel { label = "About this tree", title = file.tree.name, lowerLabel = "Close" }
                     (if editing then
                         viewTreeEditor draft treeWithPhotos
 
@@ -2007,26 +2053,31 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
             Just (PersonPanel id) ->
                 Tree.person id treeWithPhotos
                     |> Maybe.map
-                        (if editing then
-                            viewPersonEditor treeWithPhotos photoProblem draft linkForm
+                        (\p ->
+                            panel { label = "Selected person", title = fullName p, lowerLabel = "Hide details" }
+                                (if editing then
+                                    viewPersonEditor treeWithPhotos photoProblem draft linkForm p
 
-                         else
-                            viewPersonPanel treeWithPhotos focus
+                                 else
+                                    viewPersonPanel treeWithPhotos focus p
+                                )
                         )
-                    |> viewMaybe (panel "Selected person")
+                    |> Maybe.withDefault (Html.text "")
 
             Nothing ->
                 Html.text ""
         ]
 
 
-viewToolbar : { coveredOnPhone : Bool } -> History -> Float -> Html Msg
-viewToolbar { coveredOnPhone } history zoom =
+viewToolbar : Maybe Sheet.Height -> History -> Float -> Html Msg
+viewToolbar panelOnPhone history zoom =
     Html.div
         [ Attr.id "chart-toolbar"
         , Attr.classList
-            [ ( "absolute bottom-4 left-4 flex items-center divide-x divide-rule rounded-lg border border-rule bg-card font-sans text-[15px] shadow-sm print:hidden", True )
-            , ( "max-md:hidden", coveredOnPhone )
+            [ ( "absolute left-4 flex items-center divide-x divide-rule rounded-lg border border-rule bg-card font-sans text-[15px] shadow-sm print:hidden", True )
+            , ( "bottom-4", panelOnPhone /= Just Sheet.Peeking )
+            , ( "bottom-4 max-md:bottom-24", panelOnPhone == Just Sheet.Peeking )
+            , ( "max-md:hidden", List.member panelOnPhone [ Just Sheet.Raised, Just Sheet.FillingTheScreen ] )
             ]
         ]
         [ iconButton [ Events.onClick AddPerson, Attr.attribute "aria-label" "Add person" ] [ icon "M10 4v12M4 10h12" ]
@@ -2148,7 +2199,7 @@ viewPersonPanel tree focus p =
                 []
          )
             ++ [ Html.div [ Attr.class "text-ink-soft" ]
-                    [ Html.h2 [ Attr.class "mb-1 font-serif text-[28px]/tight font-bold text-ink" ] [ Html.text (fullName p) ]
+                    [ Html.h2 [ Attr.class "mb-1 font-serif text-[28px]/tight font-bold text-ink max-md:hidden" ] [ Html.text (fullName p) ]
                     , Html.p [] [ Html.text (Chart.lifespan p) ]
                     , Html.p []
                         [ Html.text
@@ -2235,7 +2286,7 @@ viewTreePanel { name, tree } =
         about =
             tree.about
     in
-    [ Html.h2 [ Attr.class "font-serif text-[28px]/tight font-bold" ] [ Html.text tree.name ]
+    [ Html.h2 [ Attr.class "font-serif text-[28px]/tight font-bold max-md:hidden" ] [ Html.text tree.name ]
     , textButton [ Events.onClick (Edit True) ] "Edit details"
     , textSection (TreeDetail.label TreeDetail.Description) about.description
     , factList

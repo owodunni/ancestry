@@ -304,8 +304,8 @@ suite =
             \() ->
                 Main.view (step (Select "rose") opened)
                     |> Query.fromHtml
-                    |> Query.find [ Selector.tag "h2" ]
-                    |> Query.has [ Selector.text "Rose Hartley" ]
+                    |> Query.findAll [ Selector.tag "h2" ]
+                    |> Query.each (Query.has [ Selector.text "Rose Hartley" ])
         , Test.test "the feature checkbox features the selected person" <|
             \() ->
                 Main.view (step (Select "rose") opened)
@@ -398,34 +398,65 @@ suite =
                     |> .file
                     |> Maybe.andThen Main.selectedPerson
                     |> Expect.equal (Just "thomas")
-        , Test.fuzz (Fuzz.floatRange -200 300) "pulling the sheet down far enough closes it, and a shorter pull springs back" <|
+        , Test.test "on a phone someone's sheet first peeks up with only their name" <|
+            \() ->
+                Expect.all
+                    [ step (Select "rose") >> sidePanel >> Query.has [ Selector.class "sheet--peeking", Selector.text "Rose Hartley" ]
+                    , step (Select "rose") >> sidePanel >> labelledButton "Show details" >> Query.has [ Selector.tag "button" ]
+                    , step (Select "rose") >> step (SheetMsg Sheet.TapHandle) >> sidePanel >> Query.hasNot [ Selector.class "sheet--peeking" ]
+                    , step (Select "rose") >> step (Edit True) >> sidePanel >> Query.hasNot [ Selector.class "sheet--peeking" ]
+                    , step ToggleTreePanel >> sidePanel >> Query.hasNot [ Selector.class "sheet--peeking" ]
+                    ]
+                    opened
+        , Test.fuzz (Fuzz.floatRange -300 300) "a peeking sheet is raised by pulling it up and closed by pulling it down, and a shorter pull springs back" <|
             \pulledBy ->
                 opened
                     |> step (Select "rose")
-                    |> step (SheetMsg (Sheet.Grab 500))
-                    |> step (SheetMsg (Sheet.PullTo (500 + pulledBy)))
-                    |> step (SheetMsg Sheet.LetGo)
-                    |> .file
-                    |> Maybe.andThen Main.selectedPerson
+                    |> pullSheet pulledBy
+                    |> sheetState
                     |> Expect.equal
-                        (if pulledBy >= 80 then
+                        (if pulledBy <= -30 then
+                            Just ( "rose", True )
+
+                         else if pulledBy >= 30 then
                             Nothing
 
                          else
-                            Just "rose"
+                            Just ( "rose", False )
                         )
-        , Test.test "tapping the sheet's handle closes it, but the click that ends a short pull does not" <|
-            \() ->
-                [ opened |> step (Select "rose") |> step (SheetMsg Sheet.TapHandle)
-                , opened
+        , Test.fuzz (Fuzz.floatRange -300 300) "a raised sheet is lowered by pulling it down, and a shorter pull springs back" <|
+            \pulledBy ->
+                opened
                     |> step (Select "rose")
-                    |> step (SheetMsg (Sheet.Grab 500))
-                    |> step (SheetMsg (Sheet.PullTo 540))
-                    |> step (SheetMsg Sheet.LetGo)
                     |> step (SheetMsg Sheet.TapHandle)
+                    |> pullSheet pulledBy
+                    |> sheetState
+                    |> Expect.equal (Just ( "rose", pulledBy < 80 ))
+        , Test.test "tapping the sheet's handle raises and lowers it, but the click that ends a pull does not" <|
+            \() ->
+                [ [ SheetMsg Sheet.TapHandle ]
+                , [ SheetMsg Sheet.TapHandle, SheetMsg Sheet.TapHandle ]
+                , [ SheetMsg (Sheet.Grab 500), SheetMsg (Sheet.PullTo 480), SheetMsg Sheet.LetGo, SheetMsg Sheet.TapHandle ]
+                , [ SheetMsg (Sheet.Grab 500), SheetMsg (Sheet.PullTo 400), SheetMsg Sheet.LetGo, SheetMsg Sheet.TapHandle ]
+                , [ SheetMsg Sheet.TapHandle, SheetMsg (Sheet.Grab 500), SheetMsg (Sheet.PullTo 600), SheetMsg Sheet.LetGo, SheetMsg Sheet.TapHandle ]
                 ]
-                    |> List.map (.file >> Maybe.andThen Main.selectedPerson)
-                    |> Expect.equal [ Nothing, Just "rose" ]
+                    |> List.map (List.foldl step (step (Select "rose") opened) >> sheetState)
+                    |> Expect.equal [ Just ( "rose", True ), Just ( "rose", False ), Just ( "rose", False ), Just ( "rose", True ), Just ( "rose", False ) ]
+        , Test.test "pulling down the editor stops editing, and pulling down the tree's details closes them" <|
+            \() ->
+                [ opened |> step (Select "rose") |> step (Edit True), step ToggleTreePanel opened ]
+                    |> List.map (pullSheet 100 >> .file >> Maybe.map (\file -> ( file.openPanel /= Nothing, file.editing )))
+                    |> Expect.equal [ Just ( True, False ), Just ( False, False ) ]
+        , Test.test "choosing someone else from raised details keeps them raised, but details once closed peek again" <|
+            \() ->
+                let
+                    raised : Model
+                    raised =
+                        opened |> step (Select "rose") |> step (SheetMsg Sheet.TapHandle)
+                in
+                [ raised |> step (Select "thomas"), raised |> step (Select "rose") |> step (Select "rose") ]
+                    |> List.map sheetState
+                    |> Expect.equal [ Just ( "thomas", True ), Just ( "rose", False ) ]
         , Test.test "selecting someone fades everyone off their direct line" <|
             \() ->
                 Main.view (step (Select "margaret") opened)
@@ -1420,6 +1451,23 @@ emptyBytes =
 origin : Camera.Point
 origin =
     { x = 0, y = 0 }
+
+
+sidePanel : Model -> Query.Single Msg
+sidePanel =
+    Main.view >> Query.fromHtml >> Query.find [ Selector.tag "aside" ]
+
+
+pullSheet : Float -> Model -> Model
+pullSheet pulledBy =
+    step (SheetMsg (Sheet.Grab 500)) >> step (SheetMsg (Sheet.PullTo (500 + pulledBy))) >> step (SheetMsg Sheet.LetGo)
+
+
+{-| Whose sheet is open, and whether it is raised.
+-}
+sheetState : Model -> Maybe ( PersonId, Bool )
+sheetState =
+    .file >> Maybe.andThen (\file -> Main.selectedPerson file |> Maybe.map (\id -> ( id, file.sheetRaised )))
 
 
 cardIds : Model -> List PersonId

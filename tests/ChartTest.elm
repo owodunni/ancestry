@@ -81,6 +81,15 @@ suite =
                         [ Query.findAll [ Selector.class "marriage" ] >> Query.count (Expect.equal 4)
                         , Query.find [ Selector.class "marriage", Selector.attribute (Attr.attribute "aria-label" "Married 1889") ] >> Query.has [ Selector.text "1889" ]
                         ]
+        , Test.test "with someone selected, only marriages into their direct line are shown" <|
+            \() ->
+                Chart.view { config | selected = Just "ingrid" }
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.class "marriage" ]
+                    |> Expect.all
+                        [ Query.count (Expect.equal 3)
+                        , Query.each (Query.hasNot [ Selector.text "1889" ])
+                        ]
         , Test.test "a divorce ends the years of the marriage" <|
             \() ->
                 Chart.view { config | tree = withMarriages { date = Just (Date.fromYear 1950), place = Just "Leeds", note = Nothing, divorce = Divorced Nothing } }

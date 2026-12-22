@@ -88,6 +88,15 @@
     @apply pointer-events-none;
   }
 
+  /* Only the handle and the title above the edge of the screen. */
+  .sheet {
+    --sheet-peek: 5rem;
+  }
+
+  .sheet--peeking {
+    @apply max-md:translate-y-[calc(100%-var(--sheet-peek))];
+  }
+
   .bands {
     @apply pointer-events-none absolute inset-0;
   }
@@ -223,7 +232,6 @@
     @apply absolute bottom-full h-[22px] border-l-2 border-line content-[''];
   }
 
-  .marriage.is-faded,
   .card.is-faded,
   .connector.is-faded {
     opacity: 0.25;
@@ -300,8 +308,13 @@
     @apply hidden;
   }
 
+  /* Larger, but two still fit one above the other between rows. */
   .chart--names .branch-toggle {
-    scale: 1.5;
+    scale: 1.25;
+  }
+
+  .chart--names .branch-toggle--below.is-hiding::before {
+    height: calc(22px / 1.25);
   }
 
   .chart--shape .branch-toggle {
