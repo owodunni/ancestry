@@ -1,7 +1,7 @@
-module Sheet exposing (Msg(..), Outcome(..), Pull, dialog, panel, update)
+module Sheet exposing (Direction(..), Height(..), Msg(..), Pull, dialog, panel, update)
 
 {-| Contents that slide up from the bottom of a phone's screen, and are pulled
-down to close.
+up for more of them and down for less.
 -}
 
 import Html exposing (Html)
@@ -25,74 +25,123 @@ type Msg
     | TapHandle
 
 
-type Outcome
-    = Closed
-    | Pulled (Maybe Pull)
+type Height
+    = Peeking
+    | Raised
+    | FillingTheScreen
 
 
-update : Msg -> Maybe Pull -> Outcome
-update msg pull =
+type Direction
+    = Up
+    | Down
+
+
+{-| The pull is kept once let go, so that the click ending it is not taken for
+a tap.
+-}
+update : Height -> Msg -> Maybe Pull -> ( Maybe Direction, Maybe Pull )
+update height msg pull =
     case msg of
         Grab y ->
-            Pulled (Just { from = y, to = y, held = True })
+            ( Nothing, Just { from = y, to = y, held = True } )
 
         PullTo y ->
-            Pulled
-                (Maybe.map
-                    (\current ->
-                        if current.held then
-                            { current | to = y }
+            ( Nothing
+            , Maybe.map
+                (\current ->
+                    if current.held then
+                        { current | to = y }
 
-                        else
-                            current
-                    )
-                    pull
+                    else
+                        current
                 )
+                pull
+            )
 
         LetGo ->
-            if distance pull >= distanceToClose then
-                Closed
+            ( if height == Peeking && distanceDown pull <= -distanceFromPeeking then
+                Just Up
 
-            else
-                Pulled (Maybe.map (\current -> { current | held = False }) pull)
+              else if distanceDown pull >= distanceToLower height then
+                Just Down
+
+              else
+                Nothing
+            , Maybe.map (\current -> { current | held = False }) pull
+            )
 
         TapHandle ->
-            if distance pull > Ui.maxClickWobble then
-                Pulled Nothing
+            if abs (distanceDown pull) > Ui.maxClickWobble then
+                ( Nothing, Nothing )
+
+            else if height == Peeking then
+                ( Just Up, Nothing )
 
             else
-                Closed
+                ( Just Down, Nothing )
 
 
-distance : Maybe Pull -> Float
-distance =
-    Maybe.map (\pull -> max 0 (pull.to - pull.from)) >> Maybe.withDefault 0
+distanceDown : Maybe Pull -> Float
+distanceDown =
+    Maybe.map (\pull -> pull.to - pull.from) >> Maybe.withDefault 0
 
 
-distanceToClose : Float
-distanceToClose =
-    80
+distanceToLower : Height -> Float
+distanceToLower height =
+    if height == Peeking then
+        distanceFromPeeking
+
+    else
+        80
 
 
-{-| Beside the chart on a wide screen; on a phone, a sheet over the chart,
-filling the screen while editing to leave room above the keyboard.
+{-| Short, as only a little of the sheet is above the edge of the screen.
 -}
-panel : { label : String, editing : Bool, pull : Maybe Pull, onSheet : Msg -> msg } -> List (Html msg) -> Html msg
-panel { label, editing, pull, onSheet } contents =
+distanceFromPeeking : Float
+distanceFromPeeking =
+    30
+
+
+{-| Beside the chart on a wide screen; on a phone, a sheet over the chart. It
+peeks up from the bottom with only its title until raised, and fills the
+screen while editing to leave room above the keyboard.
+-}
+panel : { label : String, title : String, lowerLabel : String, height : Height, pull : Maybe Pull, onSheet : Msg -> msg } -> List (Html msg) -> Html msg
+panel { label, title, lowerLabel, height, pull, onSheet } contents =
     Html.aside
         [ Attr.class "sheet fixed inset-x-0 bottom-0 z-10 flex flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] shadow-[0_-4px_24px_rgb(0_0_0/0.15)] md:static md:z-auto md:max-h-full md:max-w-[420px] md:flex-[1_1_340px] md:rounded-none md:border-t-0 md:border-l md:shadow-none print:hidden"
         , Attr.class
-            (if editing then
-                "max-md:top-0 max-md:rounded-none max-md:border-t-0"
+            (case height of
+                Peeking ->
+                    "sheet--peeking max-md:max-h-[80dvh]"
 
-             else
-                "max-md:max-h-[80dvh]"
+                Raised ->
+                    "max-md:max-h-[80dvh]"
+
+                FillingTheScreen ->
+                    "max-md:top-0 max-md:rounded-none max-md:border-t-0"
             )
-        , followingThePull pull
+        , followingThePull height pull
         , Attr.attribute "aria-label" label
         ]
         [ handle onSheet
-        , Html.div [ Attr.class "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-7 pb-7 md:pt-7" ] contents
+            (if height == Peeking then
+                "Show details"
+
+             else
+                lowerLabel
+            )
+            (if height == FillingTheScreen then
+                []
+
+             else
+                [ Html.h2 [ Attr.class "truncate px-7 pb-3 text-center font-serif text-2xl/8 font-bold" ] [ Html.text title ] ]
+            )
+        , Html.div
+            [ Attr.class "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-7 pb-7 transition-[visibility] md:pt-7"
+            , Attr.classList [ ( "max-md:invisible", height == Peeking && not (isHeld pull) ) ]
+            ]
+            contents
         ]
 
 
@@ -105,13 +154,13 @@ dialog { pull, onSheet, onClose } open =
         [ Attr.id dialogId
         , Attr.attribute "aria-labelledby" titleId
         , Attr.class "sheet-dialog mx-auto mt-auto mb-0 max-h-[80dvh] w-full max-w-none flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] text-ink shadow-lg backdrop:bg-black/40 open:flex md:m-auto md:max-w-md md:rounded-2xl md:border print:hidden"
-        , followingThePull pull
+        , followingThePull Raised pull
         , Events.on "close" (Decode.succeed onClose)
         , onBackdropClick onClose
         ]
         (case open of
             Just { title, contents } ->
-                [ handle onSheet
+                [ handle onSheet "Close" []
                 , Html.div [ Attr.class "min-h-0 overflow-y-auto overscroll-contain px-5 pb-7 md:p-6" ]
                     (Html.div [ Attr.class "mb-3 flex min-h-11 items-center justify-between" ]
                         [ Html.h2 [ Attr.id titleId, Attr.class "min-w-0 font-serif text-2xl/tight font-bold wrap-anywhere" ] [ Html.text title ]
@@ -154,17 +203,27 @@ onBackdropClick msg =
         )
 
 
-followingThePull : Maybe Pull -> Html.Attribute msg
-followingThePull pull =
-    if Maybe.map .held pull == Just True then
-        Attr.style "transform" ("translateY(" ++ String.fromFloat (distance pull) ++ "px)")
+isHeld : Maybe Pull -> Bool
+isHeld pull =
+    Maybe.map .held pull == Just True
 
-    else
+
+{-| A peeking sheet rises no further than its whole height.
+-}
+followingThePull : Height -> Maybe Pull -> Html.Attribute msg
+followingThePull height pull =
+    if not (isHeld pull) then
         Attr.class "transition-transform"
 
+    else if height == Peeking then
+        Attr.style "transform" ("translateY(max(var(--sheet-peek) - 100%, " ++ String.fromFloat (distanceDown pull) ++ "px))")
 
-handle : (Msg -> msg) -> Html msg
-handle onSheet =
+    else
+        Attr.style "transform" ("translateY(" ++ String.fromFloat (max 0 (distanceDown pull)) ++ "px)")
+
+
+handle : (Msg -> msg) -> String -> List (Html msg) -> Html msg
+handle onSheet label title =
     let
         onPointer : String -> Decode.Decoder Msg -> Html.Attribute msg
         onPointer event =
@@ -174,14 +233,19 @@ handle onSheet =
         clientY =
             Decode.field "clientY" Decode.float
     in
-    Html.button
-        [ Attr.type_ "button"
-        , Attr.class "sheet-handle flex h-8 w-full shrink-0 cursor-grab touch-none items-center justify-center md:hidden"
-        , Attr.attribute "aria-label" "Close"
+    Html.div
+        [ Attr.class "sheet-handle shrink-0 cursor-grab touch-none select-none md:hidden"
         , onPointer "pointerdown" (Decode.map Grab clientY)
         , onPointer "pointermove" (Decode.map PullTo clientY)
         , onPointer "pointerup" (Decode.succeed LetGo)
         , onPointer "pointercancel" (Decode.succeed LetGo)
         , Events.onClick (onSheet TapHandle)
         ]
-        [ Html.span [ Attr.class "h-1.5 w-10 rounded-full bg-rule" ] [] ]
+        (Html.button
+            [ Attr.type_ "button"
+            , Attr.class "flex h-8 w-full cursor-grab items-center justify-center"
+            , Attr.attribute "aria-label" label
+            ]
+            [ Html.span [ Attr.class "h-1.5 w-10 rounded-full bg-rule" ] [] ]
+            :: title
+        )

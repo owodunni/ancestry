@@ -202,7 +202,7 @@ viewConnectors isFaded layout =
                         (String.join " "
                             [ "connector"
                             , colourOf connector
-                            , if joinsTheLine isFaded connector.people then
+                            , if List.length (List.filter (not << isFaded) connector.people) >= 2 then
                                 ""
 
                               else
@@ -216,14 +216,12 @@ viewConnectors isFaded layout =
         )
 
 
-joinsTheLine : (PersonId -> Bool) -> List PersonId -> Bool
-joinsTheLine isFaded people =
-    List.length (List.filter (not << isFaded) people) >= 2
-
-
+{-| Left out rather than faded when neither partner is on the direct line, as
+the line behind would show through its text.
+-}
 viewMarriage : (PersonId -> Bool) -> Dict PersonId Box -> Family -> Maybe (Html msg)
 viewMarriage isFaded boxes family =
-    if family.marriage == Tree.unknownMarriage || List.length (List.filter (\p -> Dict.member p boxes) family.partners) < 2 then
+    if family.marriage == Tree.unknownMarriage || List.all isFaded family.partners || List.length (List.filter (\p -> Dict.member p boxes) family.partners) < 2 then
         Nothing
 
     else
@@ -231,7 +229,7 @@ viewMarriage isFaded boxes family =
             |> Maybe.map
                 (\( x, y ) ->
                     Html.span
-                        [ Attr.classList [ ( "marriage", True ), ( "is-faded", not (joinsTheLine isFaded family.partners) ) ]
+                        [ Attr.class "marriage"
                         , Attr.style "left" (px x)
                         , Attr.style "top" (px y)
                         , Attr.attribute "role" "img"

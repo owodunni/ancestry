@@ -740,7 +740,17 @@ test("adds someone with no relatives yet to an open tree", async ({ page }) => {
   ).toBeFocused();
 });
 
-test("on a phone the person opens as a sheet over the chart, their editor fills the screen, and both pull down to close", async ({
+async function pull(page: Page, handle: Locator, by: number): Promise<void> {
+  const box = await screenBoxOf(handle);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + by, { steps: 10 });
+  await page.mouse.up();
+}
+
+test("on a phone someone's name peeks up from the bottom, pulls up to their details, and their editor fills the screen", async ({
   page,
 }) => {
   const phone = { width: 390, height: 667 };
@@ -752,52 +762,60 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
   await page.getByRole("button", { name: /^Rose Hartley/ }).click();
 
   const sheet = page.getByRole("complementary", { name: "Selected person" });
-  const viewing = await screenBoxOf(sheet);
-  expect(viewing.height).toBeLessThanOrEqual(phone.height * 0.8);
-  expect(viewing.y + viewing.height).toBeCloseTo(phone.height);
-  await page.mouse.move(195, viewing.y + viewing.height / 2);
-  await page.mouse.wheel(0, 400);
-  const contents = sheet.locator("> div");
-  await expect
-    .poll(() => contents.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(0);
+  const edit = page.getByRole("button", { name: "Edit details" });
+  const top = async (): Promise<number> => (await screenBoxOf(sheet)).y;
+  await expect(
+    sheet.getByRole("heading", { name: "Rose Hartley" }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect.poll(top).toBeCloseTo(phone.height - 80);
+  await expect(edit).toBeHidden();
+  const toolbar = await screenBoxOf(page.locator("#chart-toolbar"));
+  expect(toolbar.y + toolbar.height).toBeLessThan(phone.height - 80);
   expect(
     await page.evaluate(() => document.scrollingElement?.scrollHeight),
   ).toBe(phone.height);
 
-  await page.getByRole("button", { name: "Edit details" }).click();
+  const name = sheet.getByRole("heading", { name: "Rose Hartley" });
+  await pull(page, name, -150);
+  await expect(edit).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = await screenBoxOf(sheet);
+      return Math.round(box.y + box.height);
+    })
+    .toBe(phone.height);
+  const details = await screenBoxOf(sheet);
+  expect(details.height).toBeLessThanOrEqual(phone.height * 0.8);
+  await expect(zoom).toBeHidden();
+  await page.mouse.move(195, details.y + details.height / 2);
+  await page.mouse.wheel(0, 400);
+  const contents = sheet.locator("> div").last();
+  await expect
+    .poll(() => contents.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+
+  await edit.click();
   await expect
     .poll(() => sheet.boundingBox())
-    .toEqual({
-      x: 0,
-      y: 0,
-      width: 390,
-      height: phone.height,
-    });
+    .toEqual({ x: 0, y: 0, width: 390, height: phone.height });
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await expect(zoom).toBeHidden();
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 
-  const handle = await screenBoxOf(
-    sheet.getByRole("button", { name: "Close" }),
-  );
-  const grab = {
-    x: handle.x + handle.width / 2,
-    y: handle.y + handle.height / 2,
-  };
-  await page.mouse.move(grab.x, grab.y);
-  await page.mouse.down();
-  await page.mouse.move(grab.x, grab.y + 30, { steps: 5 });
-  await page.mouse.up();
+  const handle = sheet.getByRole("button", { name: "Hide details" });
+  await pull(page, handle, 30);
   await expect(sheet).toHaveCSS("transform", "none");
+  await expect(handle).toBeVisible();
 
-  await page.mouse.move(grab.x, grab.y);
-  await page.mouse.down();
-  await page.mouse.move(grab.x, grab.y + 150, { steps: 10 });
-  await page.mouse.up();
-  await expect(sheet).toBeHidden();
+  await pull(page, handle, 150);
+  await expect.poll(top).toBeCloseTo(phone.height - 80);
   await expect(zoom).toBeVisible();
+  const peekingAccessibility = await new AxeBuilder({ page }).analyze();
+  expect(peekingAccessibility.violations).toEqual([]);
+
+  await pull(page, name, 50);
+  await expect(sheet).toBeHidden();
 });
 
 test("on a phone the header is one row, with a menu that opens as a sheet from the bottom, and editing in the chart's toolbar", async ({
@@ -945,7 +963,7 @@ test("on a phone a new tree starts from the menu", async ({ page }) => {
   await expect(page.getByLabel("Given names")).toBeFocused();
   await page
     .getByRole("complementary", { name: "Selected person" })
-    .getByRole("button", { name: "Close" })
+    .getByRole("button", { name: "Hide details" })
     .click();
 
   await page.getByRole("button", { name: "Menu" }).click();
