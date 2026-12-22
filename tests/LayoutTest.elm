@@ -8,6 +8,7 @@ import Fuzz exposing (Fuzzer)
 import Fuzzers
 import Layout exposing (Box, Layout, Segment, SiblingBar)
 import Sample
+import Set
 import Test exposing (Test)
 import Tree exposing (Person, PersonId, Tree)
 
@@ -196,10 +197,56 @@ suite =
                 in
                 Expect.all
                     [ inRowOrder >> List.head >> Expect.equal (Just [ "ann", "henry", "beth", "cath" ])
-                    , \_ -> lineEnds |> Expect.equal [ ( left "henry" + 75, left "cath" + 25 ) ]
+                    , \_ -> lineEnds |> Expect.equal [ ( left "henry" + 50, left "cath" + 50 ) ]
                     , \_ -> Dict.get "cath" result.boxes |> Maybe.map (\cath -> cath.x - left "beth" - 100) |> Expect.equal (Just 40)
                     ]
                     result
+        , Test.test "a third partner's marriage line runs straight on into the line to their children" <|
+            \() ->
+                (Layout.layout (\_ -> { width = 100, height = 50 }) (marriedTo [ "ann", "beth", "cath" ])).connectors
+                    |> List.filter (\connector -> List.member "cath" connector.family)
+                    |> List.concatMap .segments
+                    |> List.filter .horizontal
+                    |> List.map .y
+                    |> (\heights -> ( List.length heights, Set.size (Set.fromList heights) ))
+                    |> Expect.equal ( 2, 1 )
+        , Test.test "a third partner's marriage line runs above the lines to the other half siblings" <|
+            \() ->
+                let
+                    barHeight : String -> Maybe Float
+                    barHeight partner =
+                        (Layout.layout (\_ -> { width = 100, height = 50 }) (marriedTo [ "ann", "beth", "cath" ])).connectors
+                            |> List.filter (\connector -> List.member (childOf partner) connector.people)
+                            |> List.concatMap .segments
+                            |> List.filter .horizontal
+                            |> List.head
+                            |> Maybe.map .y
+                in
+                Maybe.map2 (<) (barHeight "cath") (barHeight "beth")
+                    |> Expect.equal (Just True)
+        , Test.test "a line to a third partner leaves room for children of someone alone" <|
+            \() ->
+                let
+                    henrys : Tree
+                    henrys =
+                        marriedTo [ "ann", "beth", "cath" ]
+
+                    result : Layout
+                    result =
+                        Layout.layout (\_ -> { width = 100, height = 50 })
+                            { henrys
+                                | people = Dict.insert "alone" (birthUnknown "alone") henrys.people
+                                , families = Sample.familyWithUnknownMarriage "alone" [ "henry" ] [ "alone" ] :: henrys.families
+                            }
+
+                    leavesHenryAt : List PersonId -> List Float
+                    leavesHenryAt family =
+                        List.map2 (\stem henry -> stem.x - henry.x)
+                            (result.connectors |> List.filter (\connector -> connector.family == family) |> List.concatMap (.segments >> List.take 1) |> List.take 1)
+                            (Dict.get "henry" result.boxes |> Maybe.map List.singleton |> Maybe.withDefault [])
+                in
+                [ leavesHenryAt [ "henry" ], leavesHenryAt [ "henry", "cath" ] ]
+                    |> Expect.equal [ [ 50 ], [ 75 ] ]
         , Test.test "joined partners are as tall as the taller of them" <|
             \() ->
                 Layout.layout

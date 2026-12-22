@@ -4,8 +4,8 @@ module Branch exposing (Branch(..), Toggle, hideAll, toggles, withoutThoseHiding
 family someone came from, or a couple's descendants.
 -}
 
-import Dict exposing (Dict)
-import Layout exposing (Box)
+import Dict
+import Layout exposing (Layout)
 import Set exposing (Set)
 import Tree exposing (Family, FamilyId, Person, PersonId, Tree)
 
@@ -95,8 +95,8 @@ type alias Toggle =
 {-| One above each partner with parents, and one below each couple with
 children: siblings without a family of their own have nobody to keep.
 -}
-toggles : { whole : Tree, hidden : List Branch, boxes : Dict PersonId Box } -> List Toggle
-toggles { whole, hidden, boxes } =
+toggles : { whole : Tree, hidden : List Branch, layout : Layout } -> List Toggle
+toggles { whole, hidden, layout } =
     let
         partners : Set PersonId
         partners =
@@ -104,7 +104,7 @@ toggles { whole, hidden, boxes } =
 
         isShown : PersonId -> Bool
         isShown id =
-            Dict.member id boxes
+            Dict.member id layout.boxes
 
         toggle : Branch -> List PersonId -> String -> ( Float, Float ) -> Maybe Toggle
         toggle branch beyond name ( x, y ) =
@@ -124,7 +124,7 @@ toggles { whole, hidden, boxes } =
         aboveChild : Family -> PersonId -> Maybe Toggle
         aboveChild family child =
             if Set.member child partners && not (List.isEmpty family.partners) then
-                Dict.get child boxes
+                Dict.get child layout.boxes
                     |> Maybe.andThen (\box -> toggle (AncestorsOf child) family.partners (namesOf [ child ]) ( box.x + box.width / 2, box.y ))
 
             else
@@ -136,7 +136,7 @@ toggles { whole, hidden, boxes } =
                 Nothing
 
             else
-                Layout.descentStart boxes family
+                Layout.descentStart layout family
                     |> Maybe.andThen (toggle (DescendantsOf family.id) family.children (namesOf family.partners))
     in
     List.concatMap (\family -> List.filterMap identity (belowPartners family :: List.map (aboveChild family) family.children)) whole.families

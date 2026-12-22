@@ -104,7 +104,7 @@ togglesOf hidden tree =
     Branch.toggles
         { whole = tree
         , hidden = hidden
-        , boxes = (Layout.layout (\_ -> { width = 100, height = 50 }) (Branch.hideAll hidden tree)).boxes
+        , layout = Layout.layout (\_ -> { width = 100, height = 50 }) (Branch.hideAll hidden tree)
         }
 
 

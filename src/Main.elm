@@ -1055,7 +1055,7 @@ openFile name ( document, media ) =
     , layout = layout
     , focus = Nothing
     , hiddenBranches = []
-    , branchToggles = Branch.toggles { whole = tree, hidden = [], boxes = layout.boxes }
+    , branchToggles = Branch.toggles { whole = tree, hidden = [], layout = layout }
     , openPanel = Nothing
     , editing = False
     , draft = Nothing
@@ -1199,7 +1199,7 @@ relayout file =
     in
     { file
         | layout = layout
-        , branchToggles = Branch.toggles { whole = focused, hidden = file.hiddenBranches, boxes = layout.boxes }
+        , branchToggles = Branch.toggles { whole = focused, hidden = file.hiddenBranches, layout = layout }
     }
 
 

@@ -126,7 +126,7 @@ viewDrawing onSelect onToggleBranch tree layout branchToggles selected =
     in
     Html.div [ Attr.class "absolute inset-0" ]
         (viewConnectors isFaded layout
-            :: List.filterMap (viewMarriage isFaded layout.boxes) tree.families
+            :: List.filterMap (viewMarriage isFaded layout) tree.families
             ++ (tree.people
                     |> Dict.values
                     |> List.filterMap
@@ -219,13 +219,13 @@ viewConnectors isFaded layout =
 {-| Left out rather than faded when neither partner is on the direct line, as
 the line behind would show through its text.
 -}
-viewMarriage : (PersonId -> Bool) -> Dict PersonId Box -> Family -> Maybe (Html msg)
-viewMarriage isFaded boxes family =
-    if family.marriage == Tree.unknownMarriage || List.all isFaded family.partners || List.length (List.filter (\p -> Dict.member p boxes) family.partners) < 2 then
+viewMarriage : (PersonId -> Bool) -> Layout -> Family -> Maybe (Html msg)
+viewMarriage isFaded layout family =
+    if family.marriage == Tree.unknownMarriage || List.all isFaded family.partners || List.length (List.filter (\p -> Dict.member p layout.boxes) family.partners) < 2 then
         Nothing
 
     else
-        Layout.descentStart boxes family
+        Layout.descentStart layout family
             |> Maybe.map
                 (\( x, y ) ->
                     Html.span
