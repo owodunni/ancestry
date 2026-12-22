@@ -71,6 +71,7 @@ viewToolbar panelOnPhone history layoutStyle zoom =
         layoutButton style label path =
             iconButton
                 [ Events.onClick (UseLayout style)
+                , Attr.class "max-md:rounded-[7px]"
                 , Attr.classList [ ( "bg-ink text-paper", style == layoutStyle ) ]
                 , Attr.attribute "aria-label" label
                 , Attr.title label
@@ -94,7 +95,7 @@ viewToolbar panelOnPhone history layoutStyle zoom =
             , iconButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-label" "Redo", Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ]
                 [ icon "M12 4l4 4-4 4M16 8H8a4 4 0 0 0 0 8h3" ]
             ]
-        , Html.div [ Attr.class "flex max-md:hidden", Attr.attribute "role" "group", Attr.attribute "aria-label" "Layout" ]
+        , Html.div [ Attr.class "flex max-md:absolute max-md:bottom-full max-md:-left-px max-md:mb-2 max-md:rounded-lg max-md:border max-md:border-rule max-md:bg-card max-md:shadow-sm", Attr.attribute "role" "group", Attr.attribute "aria-label" "Layout" ]
             [ layoutButton Rows "Rows by birth year" "M3 4h6v4H3zM11 4h6v4h-6zM3 12h4v4H3zM8 12h4v4H8zM13 12h4v4h-4z"
             , layoutButton Hourglass "Hourglass (prototype)" "M4 3h12l-6 7 6 7H4l6-7z"
             , layoutButton SidewaysHourglass "Sideways hourglass (prototype)" "M3 4v12l7-6 7 6V4l-7 6z"
