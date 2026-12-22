@@ -248,14 +248,87 @@ suite =
                 Gedcom.parse "hello"
                     |> Result.toMaybe
                     |> Expect.equal Nothing
-        , Test.test "reads a file's bytes as one character each, ready for ANSEL" <|
+        , Test.test "reads the bytes of an ANSEL file as one character each" <|
             \() ->
                 [ 0x53, 0x74, 0x72, 0xE8, 0x6F, 0x6D ]
                     |> List.map Bytes.Encode.unsignedInt8
                     |> Bytes.Encode.sequence
                     |> Bytes.Encode.encode
-                    |> Gedcom.latin1
+                    |> Gedcom.textOfFile
                     |> Expect.equal "Strèom"
+        , Test.fuzz Fuzz.string "reads a UTF-8 file as it was written, whatever it starts with" <|
+            \text ->
+                Bytes.Encode.string ("\u{FEFF}" ++ text)
+                    |> Bytes.Encode.encode
+                    |> Gedcom.textOfFile
+                    |> Expect.equal text
+        , Test.test "a doubled @ is one, everywhere in older files and at the start in GEDCOM 7" <|
+            \() ->
+                [ "5.5.1", "7.0" ]
+                    |> List.map
+                        (\version ->
+                            Gedcom.parse ("0 HEAD\n1 GEDC\n2 VERS " ++ version ++ "\n0 @I1@ INDI\n1 NOTE @@home\n2 CONT a@@b")
+                                |> Result.toMaybe
+                                |> Maybe.andThen (Tree.person "@I1@")
+                                |> Maybe.andThen .story
+                        )
+                    |> Expect.equal [ Just "@home\na@b", Just "@home\na@@b" ]
+        , Test.test "a second name may say what someone was called once married" <|
+            \() ->
+                personWith [ "1 NAME Ellen /Byrne/", "2 GIVN Ellen", "2 SURN Byrne", "1 NAME Ellen /Hartley/", "2 TYPE married" ]
+                    |> Maybe.map (\p -> ( ( p.given, p.surname, p.birthSurname ), p.unreadGedcom ))
+                    |> Expect.equal (Just ( ( "Ellen", "Hartley", "Byrne" ), Nothing ))
+        , Test.test "a source with more to it than words is left as it was written" <|
+            \() ->
+                personWith [ "1 SOUR @VOID@", "2 PAGE Family Bible", "1 SOUR Letter", "2 QUAY 3" ]
+                    |> Maybe.map (\p -> ( p.sources, p.sourceNotes, p.unreadGedcom ))
+                    |> Expect.equal (Just ( 2, Just "Family Bible", Just "1 SOUR Letter\n2 QUAY 3" ))
+        , Test.test "a photo is the first picture that is on the web or came with the file" <|
+            \() ->
+                Gedcom.parseWithFiles (\name -> Dict.get name (Dict.fromList [ ( "ann.jpg", "media/1/ann.jpg" ), ( "media/1/ann.jpg", "media/1/ann.jpg" ) ]))
+                    (String.join "\n"
+                        [ "0 HEAD"
+                        , "0 @I1@ INDI"
+                        , "1 OBJE"
+                        , "2 FILE will.pdf"
+                        , "1 OBJE"
+                        , "2 FORM jpg"
+                        , "2 FILE ann.jpg"
+                        , "0 @I2@ INDI"
+                        , "1 OBJE @O1@"
+                        , "0 @I3@ INDI"
+                        , "1 OBJE"
+                        , "2 FILE C:\\lost.jpg"
+                        , "0 @O1@ OBJE"
+                        , "1 FILE https://example.org/bo.png"
+                        , "2 FORM png"
+                        ]
+                    )
+                    |> Result.map (\tree -> ( Dict.values tree.people |> List.map (\p -> ( p.photoUrl, p.unreadGedcom )), tree.about.unreadGedcom ))
+                    |> Expect.equal
+                        (Ok
+                            ( [ ( Just "media/1/ann.jpg", Just "1 OBJE\n2 FILE will.pdf" )
+                              , ( Just "https://example.org/bo.png", Nothing )
+                              , ( Nothing, Just "1 OBJE\n2 FILE C:\\lost.jpg" )
+                              ]
+                            , Nothing
+                            )
+                        )
+        , Test.test "the record of a photo is read, wherever the photo is listed, unless something else points to it" <|
+            \() ->
+                [ [], [ "0 @S1@ SOUR", "1 OBJE @O2@" ] ]
+                    |> List.map
+                        (\others ->
+                            ([ "0 HEAD", "0 @I1@ INDI", "1 OBJE @O1@", "1 OBJE @O2@", "0 @O1@ OBJE", "1 FILE will.pdf", "0 @O2@ OBJE", "1 FILE https://example.org/bo.png" ] ++ others)
+                                |> String.join "\n"
+                                |> Gedcom.parse
+                                |> Result.toMaybe
+                                |> Maybe.andThen (.about >> .unreadGedcom)
+                        )
+                    |> Expect.equal
+                        [ Just "0 @O1@ OBJE\n1 FILE will.pdf"
+                        , Just "0 @O1@ OBJE\n1 FILE will.pdf\n0 @O2@ OBJE\n1 FILE https://example.org/bo.png\n0 @S1@ SOUR\n1 OBJE @O2@"
+                        ]
         , Test.fuzz (Fuzz.triple gedcomName gedcomName writtenDateAndYear) "any name and birth date is read, however the date is written" <|
             \( given, surname, ( written, year ) ) ->
                 String.join "\n"

@@ -14,14 +14,14 @@ export interface Upload {
   buffer: Buffer;
 }
 
-// Export always writes tree.json first, deflated.
-export function treeJsonIn(archive: Buffer): unknown {
+// Export always writes gedcom.ged first, deflated.
+export function gedcomIn(archive: Buffer): string[] {
   const nameLength = archive.readUInt16LE(26);
-  expect(archive.toString("utf8", 30, 30 + nameLength)).toBe("tree.json");
+  expect(archive.toString("utf8", 30, 30 + nameLength)).toBe("gedcom.ged");
   const contentStart = 30 + nameLength + archive.readUInt16LE(28);
-  return JSON.parse(
-    inflateRawSync(archive.subarray(contentStart)).toString("utf8"),
-  );
+  return inflateRawSync(archive.subarray(contentStart))
+    .toString("utf8")
+    .split("\n");
 }
 
 export function collectErrors(page: Page): string[] {

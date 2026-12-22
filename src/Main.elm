@@ -86,7 +86,7 @@ type OpenMenu
 
 
 {-| A tree imported from a file, kept under the file's name so that exporting
-it writes a file of the same name, as an `.ancestry` file with its photos.
+it writes a file of the same name, as a `.gdz` file with its photos.
 -}
 type alias OpenFile =
     { name : String
@@ -491,7 +491,7 @@ updateModel msg model =
             ( closeMenuAndDialog model, Cmd.none )
 
         ImportFromDevice ->
-            ( closeMenuAndDialog model, File.Select.file [ ".ged", Archive.extension ] Imported )
+            ( closeMenuAndDialog model, File.Select.file (".ged" :: Archive.extensions) Imported )
 
         ImportFromDrive ->
             ( closeMenuAndDialog { model | driveStatus = Drive.Opening }, Drive.openFromDrive () )
@@ -513,7 +513,7 @@ updateModel msg model =
               else
                 Task.perform (Read (File.name file))
                     (if isGedcom (File.name file) then
-                        Task.map Gedcom.latin1 (File.toBytes file)
+                        Task.map Gedcom.textOfFile (File.toBytes file)
 
                      else
                         File.toString file
@@ -1278,7 +1278,7 @@ export send file =
         |> Task.perform (send (exportName file.name))
 
 
-{-| "trad.ged" is exported as "trad.ancestry".
+{-| "trad.ged" is exported as "trad.gdz".
 -}
 exportName : String -> String
 exportName name =
@@ -1377,7 +1377,7 @@ reconcileWith theirs model =
             { model | file = Just (withDocument (Document.reconcile file.document theirs) file) }
 
         Nothing ->
-            { model | file = Just (openFile ((Document.toTree theirs).name ++ ".ancestry") ( theirs, Media.empty )) }
+            { model | file = Just (openFile ((Document.toTree theirs).name ++ Archive.extension) ( theirs, Media.empty )) }
 
 
 sendAllToRoom : List Room.Message -> Cmd msg
@@ -1745,15 +1745,15 @@ type alias Place =
 
 importPlaces : Model -> List Place
 importPlaces model =
-    [ onThisDevice ImportFromDevice "A .ged or .ancestry file"
-    , onGoogleDrive model ImportFromDrive "A .ged or .ancestry file in your Drive"
+    [ onThisDevice ImportFromDevice "A .ged or .gdz file"
+    , onGoogleDrive model ImportFromDrive "A .ged or .gdz file in your Drive"
     ]
 
 
 exportPlaces : Model -> List Place
 exportPlaces model =
-    [ onThisDevice ExportToDevice "Download an .ancestry file"
-    , onGoogleDrive model ExportToDrive "A new .ancestry file in your Drive"
+    [ onThisDevice ExportToDevice "Download a .gdz file"
+    , onGoogleDrive model ExportToDrive "A new .gdz file in your Drive"
     ]
 
 

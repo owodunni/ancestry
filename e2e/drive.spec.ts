@@ -7,7 +7,7 @@ import {
   hartley,
   importFile,
   importFrom,
-  treeJsonIn,
+  gedcomIn,
 } from "./helpers.ts";
 
 const fakeSignInScript = `
@@ -125,7 +125,7 @@ async function openWithGoogle(page: Page): Promise<Uploaded> {
       await route.fulfill({
         headers: fromAnyOrigin,
         json: {
-          name: "hartley.ancestry",
+          name: "hartley.gdz",
           webViewLink: "https://drive.google.com/file/d/new/view",
         },
       });
@@ -184,19 +184,20 @@ test("exports the tree to Google Drive, and links to it there", async ({
 
   await exportTo(page, "Google Drive");
   await expect(driveStatus(page)).toHaveText(
-    "Saved hartley.ancestry to Google Drive.",
+    "Saved hartley.gdz to Google Drive.",
   );
-  await expect(
-    page.getByRole("link", { name: "hartley.ancestry" }),
-  ).toHaveAttribute("href", "https://drive.google.com/file/d/new/view");
+  await expect(page.getByRole("link", { name: "hartley.gdz" })).toHaveAttribute(
+    "href",
+    "https://drive.google.com/file/d/new/view",
+  );
 
   expect(uploaded.metadata).toEqual({
-    name: "hartley.ancestry",
-    mimeType: "application/zip",
+    name: "hartley.gdz",
+    mimeType: "application/vnd.familysearch.gedcom+zip",
   });
   expect(uploaded.authorization).toBe("Bearer a-token");
-  expect(treeJsonIn(uploaded.content ?? Buffer.alloc(0))).toEqual(
-    JSON.parse(await readFile(hartley, "utf8")),
+  expect(gedcomIn(uploaded.content ?? Buffer.alloc(0))).toContain(
+    "1 NAME Rose /Hartley/",
   );
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
@@ -225,6 +226,6 @@ test("a file Google Drive will not take says so", async ({ page }) => {
   await importFile(page, hartley);
   await exportTo(page, "Google Drive");
   await expect(page.getByRole("alert")).toHaveText(
-    "hartley.ancestry could not be saved to Google Drive.",
+    "hartley.gdz could not be saved to Google Drive.",
   );
 });

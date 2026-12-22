@@ -16,11 +16,11 @@
             "elm/json": "1.1.4",
             "elm/random": "1.0.0",
             "elm/svg": "1.0.1",
-            "elm/time": "1.0.0"
+            "elm/time": "1.0.0",
+            "elm/url": "1.0.0"
         },
         "indirect": {
             "elm/parser": "1.1.0",
-            "elm/url": "1.0.0",
             "elm/virtual-dom": "1.0.6",
             "folkertdev/elm-flate": "2.0.6",
             "justinmimbs/date": "4.1.0",
