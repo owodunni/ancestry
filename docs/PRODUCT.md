@@ -28,7 +28,8 @@ frame and hang on a wall.
 6. **Editable.** Add, edit and remove people, relationships, events and
    sources directly on the tree, with undo.
 7. **Many formats.** Open and save the common genealogy formats without losing
-   data we do not understand:
+   data we do not understand. We save in the standard format, GEDCOM 7 in a
+   GEDZIP with the photos, so that a tree opens in other programs too:
    - GEDCOM 5.5.1 and GEDCOM 7 (including GEDZIP)
    - GEDCOM X (JSON and XML)
    - Gramps XML

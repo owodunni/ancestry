@@ -9,7 +9,7 @@ import {
   importFile,
   importFrom,
   makeUnsavedChange,
-  treeJsonIn,
+  gedcomIn,
   type Upload,
 } from "./helpers.ts";
 
@@ -53,14 +53,20 @@ test("starts with an outlined card in place of a tree, and nothing to export", a
   expect(errors).toEqual([]);
 });
 
-test("the import picker offers GEDCOM and .ancestry files only", async ({
+test("the import picker offers GEDCOM files, alone or zipped with photos", async ({
   page,
 }) => {
   await page.goto("./");
   const chooser = page.waitForEvent("filechooser");
   await importFrom(page, "This device");
   const accepted = await (await chooser).element().getAttribute("accept");
-  expect(accepted?.split(",")).toEqual([".ged", ".ancestry"]);
+  expect(accepted?.split(",")).toEqual([
+    ".ged",
+    ".gdz",
+    ".gedzip",
+    ".zip",
+    ".ancestry",
+  ]);
 });
 
 test("imports a family from a file without errors or accessibility problems", async ({
@@ -164,7 +170,7 @@ test("selecting someone highlights their line, and focus shows only it", async (
   await expect(page.getByText("Margaret Okafor’s ancestors")).toBeHidden();
 });
 
-test("exports the tree, with its changes and their versions, to a file of the same name", async ({
+test("exports the tree, with its changes, to a file of the same name that opens again", async ({
   page,
 }) => {
   await page.goto("./");
@@ -173,26 +179,30 @@ test("exports the tree, with its changes and their versions, to a file of the sa
 
   const saved = await exportToDevice(page);
 
-  expect(saved.suggestedFilename()).toBe("hartley.ancestry");
-  const original = JSON.parse(await readFile(hartley, "utf8")) as {
-    people: { id: string; featured: boolean }[];
-  };
-  // Rose's change is recorded with its version, so this file can later be
-  // reconciled with another copy of it.
-  const expected = {
-    ...original,
-    people: original.people.map((person) =>
-      person.id === "rose"
-        ? {
-            ...person,
-            featured: true,
-            version: 2,
-            tieBreaker: expect.any(Number),
-          }
-        : person,
+  expect(saved.suggestedFilename()).toBe("hartley.gdz");
+  const archive = await readFile(await saved.path());
+  const gedcom = gedcomIn(archive);
+  expect(gedcom).toContain("2 VERS 7.0");
+  const rose = gedcom.slice(gedcom.indexOf("0 @ROSE@ INDI") + 1);
+  expect(
+    rose.slice(
+      0,
+      rose.findIndex((line) => line.startsWith("0")),
     ),
-  };
-  expect(treeJsonIn(await readFile(await saved.path()))).toEqual(expected);
+  ).toEqual(expect.arrayContaining(["1 NAME Rose /Hartley/", "1 _FEATURED Y"]));
+
+  await importFile(page, {
+    name: "copy.gdz",
+    mimeType: "application/octet-stream",
+    buffer: archive,
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The Hartley family",
+  );
+  await expect(page.locator(".card")).toHaveCount(15);
+  await expect(
+    page.getByRole("button", { name: /^Rose Hartley/ }),
+  ).toContainText("(featured)");
 });
 
 test("imports a family from a file dropped on the page", async ({ page }) => {
@@ -241,7 +251,7 @@ test("the theme switches to dark colours", async ({ page }) => {
   expect(accessibility.violations).toEqual([]);
 });
 
-test("imports a GEDCOM file and exports it as our own .ancestry file", async ({
+test("imports a GEDCOM file and exports it as a .gdz file", async ({
   page,
 }) => {
   await page.goto("./");
@@ -260,13 +270,10 @@ test("imports a GEDCOM file and exports it as our own .ancestry file", async ({
 
   const saved = await exportToDevice(page);
 
-  expect(saved.suggestedFilename()).toBe("trad.ancestry");
-  const exported = treeJsonIn(await readFile(await saved.path())) as {
-    format: string;
-    people: { surname: string }[];
-  };
-  expect(exported.format).toBe("ancestry");
-  expect(exported.people.map((person) => person.surname)).toEqual(["Ström"]);
+  expect(saved.suggestedFilename()).toBe("trad.gdz");
+  expect(gedcomIn(await readFile(await saved.path()))).toContain(
+    "1 NAME Nils /Ström/",
+  );
 });
 
 test("zooming out shows less on each card, down to the shape of the family", async ({
@@ -505,7 +512,7 @@ test("reloading the page keeps the tree and its unsaved changes", async ({
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
 
   const saved = await exportToDevice(page);
-  expect(saved.suggestedFilename()).toBe("hartley.ancestry");
+  expect(saved.suggestedFilename()).toBe("hartley.gdz");
   expect(errors).toEqual([]);
 });
 
@@ -695,7 +702,7 @@ test("starts a new tree with its first person, and grows it from there", async (
   expect(accessibility.violations).toEqual([]);
 
   const saved = await exportToDevice(page);
-  expect(saved.suggestedFilename()).toBe("family-tree.ancestry");
+  expect(saved.suggestedFilename()).toBe("family-tree.gdz");
   expect(errors).toEqual([]);
 });
 
@@ -964,7 +971,7 @@ async function expectRosesPhotoInPanel(page: Page): Promise<void> {
   ).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
 }
 
-test("uploads a photo, made smaller, and exports it with the tree as an .ancestry file that opens again", async ({
+test("uploads a photo, made smaller, and exports it with the tree as a .gdz file that opens again", async ({
   page,
 }) => {
   const errors = collectErrors(page);
@@ -982,11 +989,11 @@ test("uploads a photo, made smaller, and exports it with the tree as an .ancestr
   expect(accessibility.violations).toEqual([]);
 
   const saved = await exportToDevice(page);
-  expect(saved.suggestedFilename()).toBe("hartley.ancestry");
+  expect(saved.suggestedFilename()).toBe("hartley.gdz");
   const archive = await readFile(await saved.path());
 
   await importFile(page, {
-    name: "copy.ancestry",
+    name: "copy.gdz",
     mimeType: "application/octet-stream",
     buffer: archive,
   });

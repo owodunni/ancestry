@@ -697,7 +697,7 @@ suite =
                 in
                 Expect.all
                     [ Main.view >> Query.fromHtml >> Query.has [ Selector.text "Waiting for the shared tree" ]
-                    , step (ReceivedFromRoom (copyOf opened)) >> .file >> Maybe.map (\file -> ( file.name, Dict.size file.tree.people, file.unsaved )) >> Expect.equal (Just ( "The Hartley family.ancestry", 15, False ))
+                    , step (ReceivedFromRoom (copyOf opened)) >> .file >> Maybe.map (\file -> ( file.name, Dict.size file.tree.people, file.unsaved )) >> Expect.equal (Just ( "The Hartley family.gdz", 15, False ))
                     , step (ReceivedFromRoom "not a message") >> .file >> Expect.equal Nothing
                     ]
                     joining
@@ -771,21 +771,21 @@ editing =
                     |> step (ReceivedFromRoom (copyOf (editingJohan |> step (PhotoResized (resized "johan")))))
                     |> step (ReceivedFromRoom (Room.encode (Room.Photo "media/johan.gif" onePixelGif)))
                     |> cardPhotoIs onePixelGif
-        , Test.test "an .ancestry file opens with its photos" <|
+        , Test.test "a .gdz file opens with its photos" <|
             \() ->
                 Main.init
-                    |> step (ReadArchive "hartley.ancestry" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" onePixelGif Media.empty) (Sample.setPhoto "johan" "media/johan.gif" Sample.document)))
+                    |> step (ReadArchive "hartley.gdz" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" onePixelGif Media.empty) (Sample.setPhoto "johan" "media/johan.gif" Sample.document)))
                     |> cardPhotoIs onePixelGif
-        , Test.test "an .ancestry file that cannot be read says why" <|
+        , Test.test "a .gdz file that cannot be read says why" <|
             \() ->
                 Main.init
-                    |> step (ReadArchive "hartley.ancestry" emptyBytes)
+                    |> step (ReadArchive "hartley.gdz" emptyBytes)
                     |> alert
-                    |> Query.has [ Selector.text "hartley.ancestry: This is not an Ancestry file." ]
-        , Test.test "a tree is exported as .ancestry, named after the file it came from" <|
+                    |> Query.has [ Selector.text "hartley.gdz: This is not a zip file, or it is damaged." ]
+        , Test.test "a tree is exported as .gdz, named after the file it came from" <|
             \() ->
                 List.map Main.exportName [ "hartley.json", "trad.ged", "hartley.zip", "hartley.ancestry", "notes" ]
-                    |> Expect.equal [ "hartley.ancestry", "trad.ancestry", "hartley.ancestry", "hartley.ancestry", "notes.ancestry" ]
+                    |> Expect.equal [ "hartley.gdz", "trad.gdz", "hartley.gdz", "hartley.gdz", "notes.gdz" ]
         , Test.test "the panel opens the selected person for editing" <|
             \() ->
                 Main.view (step (Select "rose") opened)
@@ -1270,7 +1270,7 @@ googleDrive =
 
         saved : { name : String, link : String }
         saved =
-            { name = "hartley.ancestry", link = "https://drive.example/hartley" }
+            { name = "hartley.gdz", link = "https://drive.example/hartley" }
 
         unsaved : Model -> Maybe Bool
         unsaved =

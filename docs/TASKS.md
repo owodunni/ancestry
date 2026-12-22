@@ -120,25 +120,30 @@ than the current layout (62–69k px).
 - [x] Photos: "Choose photo…" in the editor. A photo is made smaller in
       the browser (longest side 512 px, JPEG) and named after its content
       (`media/<hash>.jpg`), which a person's `photoUrl` then holds
-      (`src/Media.elm`). Every tree exports as `<name>.ancestry`, a zip by
-      another name (as `.jar` is): `tree.json` plus the `media/` files
-      someone shows (`src/Format/Archive.elm`). A zip of the unzipped folder
-      opens again, as `.ancestry` or `.zip`; the import picker offers only
-      `.ged` and `.ancestry`. Photos outlive a reload in IndexedDB,
-      forgotten after a month unused.
+      (`src/Media.elm`). Photos outlive a reload in IndexedDB, forgotten
+      after a month unused.
+- [x] Every tree exports as a GEDZIP (`<name>.gdz`): a zip of `gedcom.ged`
+      in GEDCOM 7 and the `media/` files the tree refers to
+      (`src/Format/Archive.elm`). `.ged`, `.gdz`, `.gedzip` and `.zip` files
+      open, from other programs too, with their photos. So do `.ancestry`
+      files, our own format before this.
 - [ ] Source documents as files: scans, PDFs and other records kept in the
-      `.ancestry` file beside photos, once sources are records of their own.
+      `.gdz` file beside photos, once sources are records of their own.
 - [ ] Media for big trees: a small thumbnail for cards beside the full
       photo, so a chart of hundreds of photos stays light.
 - [x] Name a tree: clicking the title opens the details of the tree, to see
       and to edit: name, description, author and contact details, and the file
       it was imported from (`src/TreeDetail.elm`).
 - [ ] Save in place with the File System Access API.
-- [ ] GEDCOM 5.5.1 read and write. Still lost when reading: lines without a
-      level, lines nested too deep, and a second person with the same id. A
-      family with someone missing from the file imports, but its export does
-      not open again.
-- [ ] GEDCOM 7 and GEDZIP read and write.
+- [x] GEDCOM write, as GEDCOM 7 (`src/Format/GedcomWriter.elm`): lines kept
+      from an imported file go back where they were, put the way GEDCOM 7
+      has them. What GEDCOM has no tag for is in `src/Format/GedcomTags.elm`.
+- [ ] GEDCOM 5.5.1 read. Still lost: lines without a level, lines nested too
+      deep, and a second person with the same id, or a member of a family
+      who is missing from the file. Files in UTF-16 do not open.
+- [ ] GEDCOM 7 write: tags of older files that GEDCOM 7 dropped (`AFN`,
+      `RFN`, `RIN`) and values it has as fixed words (`ROLE`, `MEDI`,
+      `AGE`) are written as they were.
 - [ ] GEDCOM X (JSON, XML) read and write.
 - [ ] Gramps XML read and write.
 - [x] Native JSON, first cut (`src/Format/Json.elm`).
@@ -156,15 +161,17 @@ for merging copies of a file, and later for editing together.
       mark. Two copies reconcile element by element, the later change
       winning (`src/Document.elm`). Families have ids in the native JSON.
 - [x] Native JSON saves the document (format version 2), versions and
-      deleted elements included, so a saved file can be reconciled with
-      another copy of it. Imports start every element at version 1 with no
+      deleted elements included, so a tree kept for a reload or shared live can be
+      reconciled with another copy of it. Exported GEDCOM files hold the tree
+      without its versions. Imports start every element at version 1 with no
       tie-breaker, so two imports of the same file are the same document; version
       1 files still open.
 - [ ] Events, places and sources from the full data model as elements of
       their own.
 - [ ] Merge copies on save: saving in place or to Drive reads the stored
       copy and reconciles it with the open tree before writing, so changes
-      made elsewhere since it was opened are kept.
+      made elsewhere since it was opened are kept. GEDCOM files have no
+      versions, so compare both with the tree as it was opened.
 - [ ] Children ordered by fractional indices, so two people reordering
       siblings at once do not collide.
 - [x] Editing together, live: "Share" in the family header makes a link;
