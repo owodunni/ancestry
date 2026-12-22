@@ -40,7 +40,7 @@ view sheetPull ({ treeWithPhotos } as file) { about, height, draft, linkForm, ph
                             View.PersonEditor.view treeWithPhotos photoProblem draft linkForm p
 
                          else
-                            View.PersonPanel.view treeWithPhotos file.focus p
+                            View.PersonPanel.view treeWithPhotos file.focus file.layoutStyle p
                         )
                 )
                 (Tree.person id treeWithPhotos)

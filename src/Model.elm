@@ -10,7 +10,7 @@ import File exposing (File)
 import Json.Decode as Decode
 import MarriageDetail
 import Media exposing (Media)
-import OpenFile exposing (OpenFile)
+import OpenFile exposing (LayoutStyle, OpenFile)
 import PanZoom
 import PersonDetail exposing (Detail)
 import Random
@@ -18,6 +18,7 @@ import Session exposing (Session)
 import Sheet
 import Tree exposing (FamilyId, Lineage, PersonId, Sex)
 import TreeDetail
+import TreeLayout exposing (StubAction)
 
 
 type alias Model =
@@ -95,6 +96,11 @@ type Msg
     | FocusOn PersonId Lineage
     | ShowWholeTree
     | ToggleBranch Branch
+    | UseLayout LayoutStyle
+    | StubClicked StubAction
+    | CentreOn PersonId Dom.Viewport
+    | CentreHourglassOn PersonId
+    | FoldSideBranches
     | Relayout
     | ZoomBy Float
     | ZoomAround Float Point

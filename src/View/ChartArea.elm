@@ -9,11 +9,12 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Model exposing (Msg(..))
-import OpenFile exposing (Focus, OpenFile)
+import OpenFile exposing (Focus, LayoutStyle(..), OpenFile)
 import PanZoom
 import Sheet
 import Tree exposing (Lineage(..), Tree)
-import Ui exposing (icon, iconButton, textButton)
+import TreeLayout exposing (Direction(..))
+import Ui exposing (boolAttribute, icon, iconButton, textButton)
 import View.Controls as Controls
 
 
@@ -36,6 +37,8 @@ view ({ treeWithPhotos, history, layout, focus, panZoom } as file) =
                 , onSelect = Select
                 , branchToggles = file.branchToggles
                 , onToggleBranch = ToggleBranch
+                , stubs = file.stubs
+                , onStub = StubClicked
                 , camera = panZoom.camera
                 , settledZoom = panZoom.settledZoom
                 , moving = panZoom.moving
@@ -47,7 +50,7 @@ view ({ treeWithPhotos, history, layout, focus, panZoom } as file) =
 
           else
             Html.text ""
-        , viewToolbar (Maybe.map .height file.openPanel) history panZoom.camera.zoom
+        , viewToolbar (Maybe.map .height file.openPanel) history file.layoutStyle panZoom.camera.zoom
         , case List.filterMap identity [ Maybe.andThen (whoseLineage treeWithPhotos) focus, OpenFile.howManyHidden file ] of
             [] ->
                 Html.text ""
@@ -62,8 +65,20 @@ chartId =
     "chart"
 
 
-viewToolbar : Maybe Sheet.Height -> History -> Float -> Html Msg
-viewToolbar panelOnPhone history zoom =
+viewToolbar : Maybe Sheet.Height -> History -> LayoutStyle -> Float -> Html Msg
+viewToolbar panelOnPhone history layoutStyle zoom =
+    let
+        layoutButton : LayoutStyle -> String -> String -> Html Msg
+        layoutButton style label path =
+            iconButton
+                [ Events.onClick (UseLayout style)
+                , Attr.classList [ ( "bg-ink text-paper", style == layoutStyle ) ]
+                , Attr.attribute "aria-label" label
+                , Attr.title label
+                , Attr.attribute "aria-pressed" (boolAttribute (style == layoutStyle))
+                ]
+                [ icon path ]
+    in
     Html.div
         [ Attr.id "chart-toolbar"
         , Attr.classList
@@ -79,6 +94,11 @@ viewToolbar panelOnPhone history zoom =
                 [ icon "M8 4 4 8l4 4M4 8h8a4 4 0 0 1 0 8H9" ]
             , iconButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-label" "Redo", Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ]
                 [ icon "M12 4l4 4-4 4M16 8H8a4 4 0 0 0 0 8h3" ]
+            ]
+        , Html.div [ Attr.class "flex max-md:hidden", Attr.attribute "role" "group", Attr.attribute "aria-label" "Layout" ]
+            [ layoutButton Rows "Rows by birth year" "M3 4h6v4H3zM11 4h6v4h-6zM3 12h4v4H3zM8 12h4v4H8zM13 12h4v4h-4z"
+            , layoutButton (Hourglass Downwards) "Hourglass (prototype)" "M4 3h12l-6 7 6 7H4l6-7z"
+            , layoutButton (Hourglass Sideways) "Sideways hourglass (prototype)" "M3 4v12l7-6 7 6V4l-7 6z"
             ]
         , Html.div [ Attr.class "flex items-center", Attr.attribute "role" "group", Attr.attribute "aria-label" "Zoom" ]
             [ iconButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= Camera.minZoom), Attr.attribute "aria-label" "Zoom out" ] [ Html.text "−" ]

@@ -13,7 +13,7 @@ import Json.Encode as Encode
 import Main
 import Media
 import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..))
-import OpenFile exposing (Focus)
+import OpenFile exposing (Focus, LayoutStyle(..))
 import Page exposing (alert, attribute, button, cameraOf, card, cardIds, changed, copyOf, dialog, hartleyGedcom, isEditing, labelledButton, menuItem, opened, origin, page, pullSheet, reload, roomLink, sheetState, sidePanel, startWith, step, zoomOf)
 import Sample
 import Sheet
@@ -23,6 +23,7 @@ import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 import Time
 import Tree exposing (Lineage(..))
+import TreeLayout exposing (Direction(..), StubAction(..))
 
 
 suite : Test
@@ -299,14 +300,14 @@ suite =
                         [ labelledButton "Undo" >> Query.has [ Selector.disabled True ]
                         , labelledButton "Redo" >> Query.has [ Selector.disabled True ]
                         ]
-        , Test.test "the toolbar over the chart adds a person, undoes, redoes and zooms" <|
+        , Test.test "the toolbar over the chart adds a person, undoes, redoes, switches layout and zooms" <|
             \() ->
                 page opened
                     |> Query.find [ Selector.id "chart-toolbar" ]
                     |> Query.findAll [ Selector.tag "button" ]
                     |> Expect.all
                         (List.indexedMap (\index label -> Query.index index >> Query.has [ attribute "aria-label" label ])
-                            [ "Add person", "Undo", "Redo", "Zoom out", "Zoom in" ]
+                            [ "Add person", "Undo", "Redo", "Rows by birth year", "Hourglass (prototype)", "Sideways hourglass (prototype)", "Zoom out", "Zoom in" ]
                         )
         , Test.test "the toolbar undoes the last change" <|
             \() ->
@@ -494,6 +495,38 @@ suite =
                     , \_ -> page pruned |> labelledButton "Show descendants of Margaret and Raymond" |> Event.simulate Event.click |> Event.expect (ToggleBranch (DescendantsOf "margaret-raymond"))
                     , \_ -> pruned |> step (ToggleBranch (DescendantsOf "margaret-raymond")) |> cardIds |> Expect.equal (cardIds opened)
                     , \_ -> pruned |> step ShowWholeTree |> cardIds |> Expect.equal (cardIds opened)
+                    ]
+                    ()
+        , Test.test "the hourglass prototypes fold side branches into chips that unfold them" <|
+            \() ->
+                let
+                    count : Model -> Int
+                    count =
+                        cardIds >> List.length
+
+                    hourglass : Model
+                    hourglass =
+                        step (UseLayout (Hourglass Downwards)) opened
+                in
+                Expect.all
+                    [ \_ -> page opened |> labelledButton "Hourglass (prototype)" |> Event.simulate Event.click |> Event.expect (UseLayout (Hourglass Downwards))
+                    , \_ -> [ count hourglass, count (step (StubClicked (Unfold "thomas-ellen" 2)) hourglass) ] |> Expect.equal [ 11, 13 ]
+                    , \_ -> page hourglass |> labelledButton "Show 2 more" |> Event.simulate Event.click |> Event.expect (StubClicked (Unfold "thomas-ellen" 2))
+                    , \_ -> hourglass |> step (UseLayout (Hourglass Sideways)) |> count |> Expect.equal 11
+                    , \_ -> hourglass |> step (UseLayout Rows) |> count |> Expect.equal 15
+                    ]
+                    ()
+        , Test.test "in an hourglass, the panel centres it on someone else or folds what was unfolded" <|
+            \() ->
+                let
+                    showingThomas : Model
+                    showingThomas =
+                        step (UseLayout (Hourglass Downwards)) opened |> step (Select "thomas")
+                in
+                Expect.all
+                    [ \_ -> page showingThomas |> button "Centre the hourglass here" |> Event.simulate Event.click |> Event.expect (CentreHourglassOn "thomas")
+                    , \_ -> showingThomas |> step (CentreHourglassOn "thomas") |> cardIds |> List.member "william" |> Expect.equal True
+                    , \_ -> showingThomas |> step (StubClicked (Unfold "thomas-ellen" 2)) |> step FoldSideBranches |> cardIds |> List.length |> Expect.equal 11
                     ]
                     ()
         , Test.test "hiding a branch keeps the couple it hangs from where it is on the screen" <|
