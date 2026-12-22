@@ -1,0 +1,164 @@
+module Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto, UnopenedSession, hasUnsavedChanges, init, sessionOf)
+
+import Branch exposing (Branch)
+import Browser.Dom as Dom
+import Bytes exposing (Bytes)
+import Camera exposing (Point)
+import Document exposing (Document, Relative)
+import Drive
+import File exposing (File)
+import Json.Decode as Decode
+import MarriageDetail
+import Media exposing (Media)
+import OpenFile exposing (OpenFile)
+import PanZoom
+import PersonDetail exposing (Detail)
+import Random
+import Session exposing (Session)
+import Sheet
+import Tree exposing (FamilyId, Lineage, PersonId, Sex)
+import TreeDetail
+
+
+type alias Model =
+    { file : Maybe OpenFile
+    , importError : Maybe String
+    , openMenu : Maybe OpenMenu
+    , openDialog : Maybe Dialog
+    , sheetPull : Maybe Sheet.Pull
+    , unopenedSession : Maybe UnopenedSession
+    , seed : Random.Seed
+
+    -- The link to the shared tree this tab is editing with others.
+    , room : Maybe String
+    , driveStatus : Drive.Status
+    }
+
+
+type Msg
+    = ShowMenu OpenMenu String
+    | CloseMenu
+    | NewTree
+    | OpenDialog Dialog
+    | CloseDialog
+    | ImportFromDevice
+    | ImportFromDrive
+    | FileFromDrive File
+    | DriveStopped Drive.Status
+    | DismissDriveStatus
+    | Imported File
+    | OpenImported String ( Document, Media )
+    | Read String String
+    | ReadArchive String Bytes
+    | ExportToDevice
+    | ExportToDrive
+    | SignedInToDrive
+    | SendToDrive String Bytes
+    | ExportedToDrive Drive.SavedFile
+    | DownloadArchive String Bytes
+    | DownloadUnopenedSession
+    | DismissUnopenedSession
+    | Select PersonId
+    | SetFeatured PersonId Bool
+    | Edit Bool
+    | SheetMsg Sheet.Msg
+    | TypeInto String String
+    | SetPersonDetail PersonId Detail String
+    | SetLiving PersonId Bool
+    | ChoosePhoto PersonId
+    | PhotoChosen PersonId File
+    | ResizePhoto PersonId String
+    | PhotoResized ResizedPhoto
+    | RemovePhoto PersonId
+    | MediaLoaded Decode.Value
+    | SetSex PersonId (Maybe Sex)
+    | SetMarriageDetail FamilyId MarriageDetail.Detail String
+    | SetDivorced FamilyId Bool
+    | ToggleTreePanel
+    | ShowTreePanel
+    | RenameTree String
+    | SetTreeDetail TreeDetail.Detail String
+    | AddRelative PersonId Relative
+    | DeletePerson PersonId
+    | AddPerson
+    | StartNewTree
+    | ChooseLinkRelative Relative
+    | TypeLinkName String
+    | HighlightLinkSuggestion Int
+    | ChooseLinkPerson PersonId
+    | Link PersonId Relative PersonId
+    | Unlink FamilyId PersonId
+    | Undo
+    | Redo
+    | CopyLink String
+    | StopSharing
+    | JoinedRoom String
+    | ReceivedFromRoom String
+    | FocusOn PersonId Lineage
+    | ShowWholeTree
+    | ToggleBranch Branch
+    | Relayout
+    | ZoomBy Float
+    | ZoomAround Float Point
+    | StepZoomAround Float Point
+    | PanBy Float Float
+    | PointerDown PanZoom.Pointer
+    | PointerMove PanZoom.Pointer
+    | PointerUp Int
+    | ForgetDrag
+    | Settle Int
+    | ScrolledBy Float Float
+    | Fit
+    | Fitted Dom.Viewport
+    | NoOp
+
+
+type Dialog
+    = FileMenu
+    | ImportFrom
+    | ExportTo
+    | ShareLink
+    | ConfirmNewTree
+    | ConfirmImport String ( Document, Media )
+
+
+type OpenMenu
+    = MainMenu
+    | ImportSubmenu
+    | ExportSubmenu
+
+
+{-| Stays stored, to download, until the next tree opened replaces it.
+-}
+type alias UnopenedSession =
+    { text : String
+    , problem : Session.Unreadable
+    }
+
+
+type alias ResizedPhoto =
+    { person : PersonId, photo : Maybe { path : Media.Path, dataUrl : Media.DataUrl } }
+
+
+init : Model
+init =
+    { file = Nothing
+    , importError = Nothing
+    , openMenu = Nothing
+    , openDialog = Nothing
+    , sheetPull = Nothing
+    , unopenedSession = Nothing
+    , seed = Random.initialSeed 0
+    , room = Nothing
+    , driveStatus = Drive.NotSetUp
+    }
+
+
+sessionOf : Model -> Maybe Session
+sessionOf =
+    .file >> Maybe.map (\file -> { name = file.name, document = file.document, savedTree = file.savedTree })
+
+
+hasUnsavedChanges : Model -> Bool
+hasUnsavedChanges =
+    .file >> Maybe.map .unsaved >> Maybe.withDefault False

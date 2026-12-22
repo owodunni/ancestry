@@ -13,9 +13,11 @@ import Format.GedcomWriter as GedcomWriter
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
-import Main exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto)
+import Main
 import MarriageDetail exposing (Detail(..))
 import Media
+import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto)
+import OpenFile exposing (Focus, OpenFile)
 import PersonDetail exposing (Detail(..))
 import Room
 import Sample
@@ -35,17 +37,17 @@ suite =
     Test.describe "Main"
         [ Test.test "nothing is open at first: an outlined card in place of a tree, and nothing to export" <|
             \() ->
-                Main.view Main.init
+                Main.view Model.init
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Ancestry" ]
                         , Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 0)
                         , Query.find [ Selector.class "card-placeholder" ] >> Query.has [ Selector.text "John Doe", Selector.text "+ Start a new tree" ]
-                        , (\_ -> menuItem MainMenu "Export to" Main.init) >> Query.has [ Selector.disabled True ]
+                        , (\_ -> menuItem MainMenu "Export to" Model.init) >> Query.has [ Selector.disabled True ]
                         ]
         , Test.test "choosing the outlined card starts a new tree" <|
             \() ->
-                Main.view Main.init
+                Main.view Model.init
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "card-placeholder" ]
                     |> Event.simulate Event.click
@@ -55,12 +57,12 @@ suite =
                 let
                     started : Model
                     started =
-                        step StartNewTree Main.init
+                        step StartNewTree Model.init
                 in
                 Expect.all
                     [ Main.view >> Query.fromHtml >> Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 1)
                     , Main.view >> Query.fromHtml >> Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Our family" ]
-                    , .file >> Maybe.map (\file -> ( isEditing file, Main.selectedPerson file /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
+                    , .file >> Maybe.map (\file -> ( isEditing file, OpenFile.selectedPerson file /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
                     ]
                     started
         , Test.test "after a reload, the tree carries on as it was left, unsaved changes and all" <|
@@ -71,7 +73,7 @@ suite =
                         reload changed
                 in
                 Expect.all
-                    [ \_ -> Main.sessionOf reloaded |> Expect.equal (Main.sessionOf changed)
+                    [ \_ -> Model.sessionOf reloaded |> Expect.equal (Model.sessionOf changed)
                     , \_ -> reloaded.file |> Maybe.map .unsaved |> Expect.equal (Just True)
                     , \_ -> reload opened |> .file |> Maybe.map .unsaved |> Expect.equal (Just False)
                     , \_ -> startWith Nothing |> .file |> Expect.equal Nothing
@@ -102,7 +104,7 @@ suite =
                     |> Query.has [ Selector.text "newer version of Ancestry. Reload the page" ]
         , Test.test "undoing the first person leaves an empty tree whose outlined card adds one" <|
             \() ->
-                step StartNewTree Main.init
+                step StartNewTree Model.init
                     |> step Undo
                     |> step Relayout
                     |> Main.view
@@ -175,7 +177,7 @@ suite =
                     |> step (SheetMsg Sheet.LetGo)
                     |> Expect.all
                         [ .openDialog >> Expect.equal Nothing
-                        , .file >> Maybe.andThen Main.selectedPerson >> Expect.equal (Just "rose")
+                        , .file >> Maybe.andThen OpenFile.selectedPerson >> Expect.equal (Just "rose")
                         ]
         , Test.test "a dialog pulled down leaves the panel under it where it is" <|
             \() ->
@@ -198,7 +200,7 @@ suite =
         , googleDrive
         , Test.test "the page accepts files dragged onto it" <|
             \() ->
-                Main.view Main.init
+                Main.view Model.init
                     |> Query.fromHtml
                     |> Event.simulate (Event.custom "dragover" (Encode.object []))
                     |> Event.expectPreventDefault
@@ -231,8 +233,8 @@ suite =
                 in
                 Expect.all
                     [ \() -> importOther opened |> treeName |> Expect.equal (Just "Another family")
-                    , \() -> importOther changed |> Main.sessionOf |> Expect.equal (Main.sessionOf changed)
-                    , \() -> importOther changed |> step CloseDialog |> Main.sessionOf |> Expect.equal (Main.sessionOf changed)
+                    , \() -> importOther changed |> Model.sessionOf |> Expect.equal (Model.sessionOf changed)
+                    , \() -> importOther changed |> step CloseDialog |> Model.sessionOf |> Expect.equal (Model.sessionOf changed)
                     , \() ->
                         importOther changed
                             |> dialog
@@ -249,20 +251,20 @@ suite =
                     ()
         , Test.test "our JSON is not a file to open" <|
             \() ->
-                Main.init
+                Model.init
                     |> step (Read "hartley.json" "{ \"format\": \"ancestry\" }")
                     |> .file
                     |> Expect.equal Nothing
         , Test.test "importing a good file clears the last import error" <|
             \() ->
-                Main.init
+                Model.init
                     |> step (Read "notes.txt" "hello")
                     |> step (Read "hartley.ged" hartleyGedcom)
                     |> .importError
                     |> Expect.equal Nothing
         , Test.test "a GEDCOM file opens" <|
             \() ->
-                Main.init
+                Model.init
                     |> step (Read "trad.ged" "0 HEAD\n1 FILE trad.ged\n0 @1@ INDI\n1 NAME Ann /Moss/\n0 TRLR")
                     |> Main.view
                     |> Query.fromHtml
@@ -396,7 +398,7 @@ suite =
                     |> step (Select "rose")
                     |> step (Select "thomas")
                     |> .file
-                    |> Maybe.andThen Main.selectedPerson
+                    |> Maybe.andThen OpenFile.selectedPerson
                     |> Expect.equal (Just "thomas")
         , Test.test "on a phone someone's sheet first peeks up with only their name" <|
             \() ->
@@ -565,7 +567,7 @@ suite =
                     withoutAlbertsAncestors =
                         opened |> step (ToggleBranch (AncestorsOf "albert"))
 
-                    focusAndCards : Model -> ( Maybe Main.Focus, Int )
+                    focusAndCards : Model -> ( Maybe Focus, Int )
                     focusAndCards model =
                         ( model.file |> Maybe.andThen .focus, List.length (cardIds model) )
                 in
@@ -589,7 +591,7 @@ suite =
                         opened |> step (AddRelative "margaret" Spouse)
                 in
                 unnamed.file
-                    |> Maybe.andThen Main.selectedPerson
+                    |> Maybe.andThen OpenFile.selectedPerson
                     |> Maybe.map (\id -> unnamed |> step (FocusOn id Ancestors) |> Main.view |> Query.fromHtml |> Query.has [ Selector.text "Unnamed’s ancestors" ])
                     |> Maybe.withDefault (Expect.fail "nobody was added")
         , Test.test "hiding the branch with the selected person closes their panel" <|
@@ -598,7 +600,7 @@ suite =
                     |> step (Select "lily")
                     |> step (ToggleBranch (DescendantsOf "margaret-raymond"))
                     |> .file
-                    |> Maybe.andThen Main.selectedPerson
+                    |> Maybe.andThen OpenFile.selectedPerson
                     |> Expect.equal Nothing
         , Test.test "the panel lists the details but not photo or story" <|
             \() ->
@@ -659,7 +661,7 @@ suite =
                     |> Expect.equal [ Just 168, Just 168, Just 250 ]
         , Test.test "a tree opens at full size, then zooms to fit" <|
             \() ->
-                Main.update (Read "hartley.ged" hartleyGedcom) Main.init
+                Main.update (Read "hartley.ged" hartleyGedcom) Model.init
                     |> Tuple.first
                     |> zoomOf
                     |> Expect.equal (Just 1)
@@ -721,7 +723,7 @@ suite =
                             |> step (Select "rose")
                 in
                 [ dragged, dragged |> step ForgetDrag |> step (Select "rose") ]
-                    |> List.map (.file >> Maybe.andThen Main.selectedPerson)
+                    |> List.map (.file >> Maybe.andThen OpenFile.selectedPerson)
                     |> Expect.equal [ Nothing, Just "rose" ]
         , Test.test "a click that wobbles a little still selects" <|
             \() ->
@@ -731,7 +733,7 @@ suite =
                     |> step (PointerUp 1)
                     |> step (Select "rose")
                     |> .file
-                    |> Maybe.andThen Main.selectedPerson
+                    |> Maybe.andThen OpenFile.selectedPerson
                     |> Expect.equal (Just "rose")
         , Test.test "when focus scrolls the view, the camera moves instead" <|
             \() ->
@@ -793,7 +795,7 @@ suite =
                         step (OpenDialog ShareLink) opened
                 in
                 Expect.all
-                    [ \_ -> Main.view Main.init |> Query.fromHtml |> button "Share" |> Query.has [ Selector.disabled True ]
+                    [ \_ -> Main.view Model.init |> Query.fromHtml |> button "Share" |> Query.has [ Selector.disabled True ]
                     , \_ -> Main.view opened |> Query.fromHtml |> button "Share" |> Event.simulate Event.click |> Event.expect (OpenDialog ShareLink)
                     , \_ -> dialog sharing |> Query.has [ Selector.text "Making a link…" ]
                     , \_ ->
@@ -916,18 +918,18 @@ editing =
                     |> cardPhotoIs onePixelGif
         , Test.test "a .gdz file opens with its photos" <|
             \() ->
-                Main.init
+                Model.init
                     |> step (ReadArchive "hartley.gdz" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" onePixelGif Media.empty) (Sample.setPhoto "johan" "media/johan.gif" Sample.document)))
                     |> cardPhotoIs onePixelGif
         , Test.test "a .gdz file that cannot be read says why" <|
             \() ->
-                Main.init
+                Model.init
                     |> step (ReadArchive "hartley.gdz" emptyBytes)
                     |> alert
                     |> Query.has [ Selector.text "hartley.gdz: This is not a zip file, or it is damaged." ]
         , Test.test "a tree is exported as .gdz, named after the file it came from" <|
             \() ->
-                List.map Main.exportName [ "Hartley.GDZ", "trad.ged", "hartley.zip", "notes" ]
+                List.map OpenFile.exportName [ "Hartley.GDZ", "trad.ged", "hartley.zip", "notes" ]
                     |> Expect.equal [ "Hartley.gdz", "trad.gdz", "hartley.gdz", "notes.gdz" ]
         , Test.test "the panel opens the selected person for editing" <|
             \() ->
@@ -1035,7 +1037,7 @@ editing =
                 in
                 Expect.all
                     [ \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
-                    , \_ -> added.file |> Maybe.map (\file -> ( isEditing file, Main.selectedPerson file /= Just "rose" && Main.selectedPerson file /= Nothing )) |> Expect.equal (Just ( True, True ))
+                    , \_ -> added.file |> Maybe.map (\file -> ( isEditing file, OpenFile.selectedPerson file /= Just "rose" && OpenFile.selectedPerson file /= Nothing )) |> Expect.equal (Just ( True, True ))
                     ]
                     ()
         , Test.test "deleting someone takes their card away and closes the panel" <|
@@ -1176,7 +1178,7 @@ editing =
                     |> step (AddRelative "rose" Spouse)
                     |> step Undo
                     |> .file
-                    |> Maybe.map (\file -> ( Main.selectedPerson file, isEditing file ))
+                    |> Maybe.map (\file -> ( OpenFile.selectedPerson file, isEditing file ))
                     |> Expect.equal (Just ( Nothing, False ))
         , Test.test "undoing past a focused person's arrival shows the whole tree again" <|
             \() ->
@@ -1186,7 +1188,7 @@ editing =
                         step (AddRelative "rose" Spouse) editingRose
                 in
                 added.file
-                    |> Maybe.andThen Main.selectedPerson
+                    |> Maybe.andThen OpenFile.selectedPerson
                     |> Maybe.map (\newcomer -> added |> step (FocusOn newcomer Both) |> step Undo |> .file |> Maybe.andThen .focus)
                     |> Expect.equal (Just Nothing)
         , Test.test "a number field takes any text, so a half-typed number is not read as empty" <|
@@ -1288,7 +1290,7 @@ treeDetails =
                 editingTree
                     |> step (Select "rose")
                     |> .file
-                    |> Maybe.map (\file -> ( Main.selectedPerson file, isEditing file ))
+                    |> Maybe.map (\file -> ( OpenFile.selectedPerson file, isEditing file ))
                     |> Expect.equal (Just ( Just "rose", False ))
         ]
 
@@ -1333,7 +1335,7 @@ fileMenu =
                     |> Expect.equal [ Ok (ShowMenu MainMenu "menu-item-new-tree…"), Ok CloseMenu ]
         , Test.test "imports with or without a tree open, and exports an open one" <|
             \() ->
-                [ menuItem ImportSubmenu "This device" Main.init
+                [ menuItem ImportSubmenu "This device" Model.init
                 , menuItem ImportSubmenu "This device" opened
                 , menuItem ExportSubmenu "This device" opened
                 ]
@@ -1374,20 +1376,20 @@ fileMenu =
                         )
         , Test.test "does not open what is off when the pointer passes over it" <|
             \() ->
-                menuItem MainMenu "Export to" Main.init
+                menuItem MainMenu "Export to" Model.init
                     |> Event.simulate (Event.custom "mouseenter" (Encode.object []))
                     |> Event.toResult
                     |> Expect.err
         , Test.test "the arrow keys pass over what is off" <|
             \() ->
-                menuItem MainMenu "Import from" Main.init
+                menuItem MainMenu "Import from" Model.init
                     |> Event.simulate (press "ArrowDown")
                     |> Event.expect (ShowMenu MainMenu "menu-item-new-tree…")
         , Test.test "asks before a new tree replaces unsaved changes, and only then" <|
             \() ->
                 Expect.all
                     [ \() -> step NewTree changed |> .openDialog |> Expect.equal (Just ConfirmNewTree)
-                    , \() -> step NewTree changed |> Main.sessionOf |> Expect.equal (Main.sessionOf changed)
+                    , \() -> step NewTree changed |> Model.sessionOf |> Expect.equal (Model.sessionOf changed)
                     , \() -> step NewTree changed |> dialog |> button "Start a new tree" |> Event.simulate Event.click |> Event.expect StartNewTree
                     , \() -> step NewTree changed |> step StartNewTree |> .openDialog |> Expect.equal Nothing
                     , \() -> step NewTree opened |> Main.view |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 1)
@@ -1516,10 +1518,10 @@ pullSheet pulledBy =
 -}
 sheetState : Model -> Maybe ( PersonId, Bool )
 sheetState =
-    .file >> Maybe.andThen (\file -> Maybe.map2 Tuple.pair (Main.selectedPerson file) (Maybe.map (\panel -> panel.height /= Sheet.Peeking) file.openPanel))
+    .file >> Maybe.andThen (\file -> Maybe.map2 Tuple.pair (OpenFile.selectedPerson file) (Maybe.map (\panel -> panel.height /= Sheet.Peeking) file.openPanel))
 
 
-isEditing : Main.OpenFile -> Bool
+isEditing : OpenFile -> Bool
 isEditing =
     .openPanel >> Maybe.map .height >> (==) (Just Sheet.FillingTheScreen)
 
@@ -1558,7 +1560,7 @@ changed =
 
 reload : Model -> Model
 reload =
-    Main.sessionOf >> Maybe.map Session.encode >> startWith
+    Model.sessionOf >> Maybe.map Session.encode >> startWith
 
 
 startWith : Maybe String -> Model

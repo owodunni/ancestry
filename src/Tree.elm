@@ -22,6 +22,7 @@ module Tree exposing
     , familiesOf
     , firstKnown
     , focus
+    , fullName
     , joinKnown
     , joinsSomeone
     , keepOnly
@@ -132,6 +133,16 @@ unnamed id =
     , featured = False
     , unreadGedcom = Nothing
     }
+
+
+fullName : Person -> String
+fullName p =
+    case String.trim (p.given ++ " " ++ p.surname) of
+        "" ->
+            "Unnamed"
+
+        name ->
+            name
 
 
 {-| Children were christened soon after birth, so the christening tells the
