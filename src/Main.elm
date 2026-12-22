@@ -1,13 +1,13 @@
-port module Main exposing (Dialog(..), Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, OpenMenu(..), Panel, Pointer, ResizedPhoto, UnopenedSession, exportName, init, main, selectedPerson, sessionOf, start, update, view)
+port module Main exposing (Dialog(..), Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, OpenMenu(..), OpenPanel, Panel, ResizedPhoto, UnopenedSession, exportName, init, main, selectedPerson, sessionOf, start, update, view)
 
 import Branch exposing (Branch(..))
 import Browser
 import Browser.Dom as Dom
 import Browser.Events
 import Bytes exposing (Bytes)
-import Camera exposing (Camera, Point)
+import Camera exposing (Point)
 import Chart
-import Dict exposing (Dict)
+import Dict
 import Document exposing (Document, LinkProblem(..), Relative(..))
 import Drive
 import File exposing (File)
@@ -28,6 +28,7 @@ import MarriageDetail
 import Media exposing (Media)
 import Menu
 import NameSearch
+import PanZoom exposing (PanZoom)
 import PersonDetail exposing (Detail(..))
 import Process
 import Random
@@ -102,25 +103,24 @@ type alias OpenFile =
     , focus : Maybe Focus
     , hiddenBranches : List Branch
     , branchToggles : List Branch.Toggle
-    , openPanel : Maybe Panel
-    , editing : Bool
-
-    -- What is typed in a field until it is left, so that a redraw meanwhile keeps it.
-    , draft : Maybe Draft
-    , linkForm : LinkForm
-    , photoProblem : Maybe String
+    , openPanel : Maybe OpenPanel
 
     -- As last imported or exported, to tell whether there are changes to lose.
     , savedTree : Tree
     , unsaved : Bool
     , treeOnItsWayToDrive : Maybe Tree
-    , camera : Camera
-    , settledZoom : Float
-    , cameraMoves : Int
-    , moving : Bool
-    , pressedPointers : Dict Int Point
-    , dragDistance : Float
-    , sheetRaised : Bool
+    , panZoom : PanZoom
+    }
+
+
+type alias OpenPanel =
+    { about : Panel
+    , height : Sheet.Height
+
+    -- What is typed in a field until it is left, so that a redraw meanwhile keeps it.
+    , draft : Maybe Draft
+    , linkForm : LinkForm
+    , photoProblem : Maybe String
     }
 
 
@@ -131,14 +131,11 @@ type Panel
 
 selectedPerson : OpenFile -> Maybe PersonId
 selectedPerson file =
-    case file.openPanel of
+    case Maybe.map .about file.openPanel of
         Just (PersonPanel id) ->
             Just id
 
-        Just TreePanel ->
-            Nothing
-
-        Nothing ->
+        _ ->
             Nothing
 
 
@@ -176,12 +173,6 @@ type alias LinkForm =
 emptyLinkForm : LinkForm
 emptyLinkForm =
     { relative = Spouse, typedName = "", highlightedSuggestion = 0, other = Nothing, problem = Nothing }
-
-
-type alias Pointer =
-    { id : Int
-    , at : Point
-    }
 
 
 init : Model
@@ -318,8 +309,8 @@ type Msg
     | ZoomAround Float Point
     | StepZoomAround Float Point
     | PanBy Float Float
-    | PointerDown Pointer
-    | PointerMove Pointer
+    | PointerDown PanZoom.Pointer
+    | PointerMove PanZoom.Pointer
     | PointerUp Int
     | ForgetDrag
     | Settle Int
@@ -578,20 +569,7 @@ updateModel msg model =
             let
                 selected : Model
                 selected =
-                    mapFile
-                        (\file ->
-                            if file.dragDistance > Ui.maxClickWobble then
-                                file
-
-                            else if selectedPerson file == Just id then
-                                closePanel file
-
-                            else
-                                file
-                                    |> reveal id
-                                    |> showPanel (Just (PersonPanel id)) (file.editing && selectedPerson file /= Nothing)
-                        )
-                        model
+                    mapFile (unlessDragged (select id)) model
             in
             ( selected, zoomToFitIfFocusChanged model selected )
 
@@ -601,13 +579,25 @@ updateModel msg model =
             )
 
         Edit editing ->
-            ( mapFile (\file -> { file | editing = editing, draft = Nothing, sheetRaised = True }) model
-            , case ( editing, model.file |> Maybe.andThen .openPanel ) of
+            ( mapPanel
+                (\panel ->
+                    { panel
+                        | draft = Nothing
+                        , height =
+                            if editing then
+                                Sheet.FillingTheScreen
+
+                            else
+                                Sheet.Raised
+                    }
+                )
+                model
+            , case ( editing, model.file |> Maybe.andThen .openPanel |> Maybe.map .about ) of
                 ( True, Just TreePanel ) ->
                     focusField treeNameLabel
 
                 ( True, _ ) ->
-                    focusField (PersonDetail.field Given).label
+                    focusGivenNames
 
                 ( False, _ ) ->
                     Cmd.none
@@ -624,7 +614,7 @@ updateModel msg model =
             in
             ( case direction of
                 Just Sheet.Up ->
-                    mapFile (\file -> { file | sheetRaised = True }) pulled
+                    mapPanel (\panel -> { panel | height = Sheet.Raised }) pulled
 
                 Just Sheet.Down ->
                     lowerTopSheet pulled
@@ -639,7 +629,7 @@ updateModel msg model =
             )
 
         TypeInto field text ->
-            ( mapFile (\file -> { file | draft = Just (Draft field text) }) model, Cmd.none )
+            changePanel (\panel -> { panel | draft = Just (Draft field text) }) model
 
         SetPersonDetail id detail typed ->
             ( editPerson id ((PersonDetail.field detail).set typed) model |> forgetDraft
@@ -662,12 +652,12 @@ updateModel msg model =
             case photo of
                 Just { path, dataUrl } ->
                     model
-                        |> mapFile (\file -> { file | photoProblem = Nothing })
+                        |> mapPanel (\panel -> { panel | photoProblem = Nothing })
                         |> editPerson person (\p -> { p | photoUrl = Just path })
                         |> addPhoto path dataUrl
 
                 Nothing ->
-                    ( mapFile (\file -> { file | photoProblem = Just "That file is not a photo this browser can open." }) model, Cmd.none )
+                    changePanel (\panel -> { panel | photoProblem = Just "That file is not a photo this browser can open." }) model
 
         RemovePhoto id ->
             ( editPerson id (\p -> { p | photoUrl = Nothing }) model, relayoutAfterRepaint )
@@ -678,7 +668,7 @@ updateModel msg model =
                 loaded =
                     Decode.decodeValue (Decode.dict Decode.string) files |> Result.withDefault Media.empty
             in
-            ( mapFile (\file -> withMedia (Dict.union loaded file.media) file) model, Cmd.none )
+            changeFile (\file -> withMedia (Dict.union loaded file.media) file) model
 
         SetSex id sex ->
             ( editPerson id (\p -> { p | sex = sex }) model, Cmd.none )
@@ -692,20 +682,18 @@ updateModel msg model =
             ( editMarriage familyId (MarriageDetail.setDivorced divorced) model, Cmd.none )
 
         ToggleTreePanel ->
-            ( mapFile
+            changeFile
                 (\file ->
-                    if file.openPanel == Just TreePanel then
+                    if Maybe.map .about file.openPanel == Just TreePanel then
                         closePanel file
 
                     else
-                        showPanel (Just TreePanel) False file
+                        showPanel TreePanel Sheet.Raised file
                 )
                 model
-            , Cmd.none
-            )
 
         ShowTreePanel ->
-            ( mapFile (showPanel (Just TreePanel) False) { model | openMenu = Nothing }, Cmd.none )
+            changeFile (showPanel TreePanel Sheet.Raised) { model | openMenu = Nothing }
 
         RenameTree typed ->
             ( editAndRecord (\tieBreaker -> Document.rename tieBreaker typed) model |> forgetDraft
@@ -726,31 +714,26 @@ updateModel msg model =
                 added : Model
                 added =
                     { model | seed = seed }
-                        |> updateDocumentAndHistory
-                            (\tieBreaker before history ->
-                                Document.addRelative ids tieBreaker relative id before
-                                    |> Result.toMaybe
-                                    |> Maybe.map (\after -> ( after, History.record { before = before, after = after } history ))
-                            )
+                        |> recordChange (\tieBreaker -> Document.addRelative ids tieBreaker relative id >> Result.toMaybe)
                         |> mapFile (selectForEditing ids.person)
             in
-            ( added, Cmd.batch [ focusField (PersonDetail.field Given).label, zoomToFitIfFocusChanged model added ] )
+            ( added, Cmd.batch [ focusGivenNames, zoomToFitIfFocusChanged model added ] )
 
         AddPerson ->
-            ( addPerson model, Cmd.batch [ focusField (PersonDetail.field Given).label, zoomToFit ] )
+            ( addPerson model, Cmd.batch [ focusGivenNames, zoomToFit ] )
 
         StartNewTree ->
             leaveRoom (addPerson { model | file = Just (openFile "family-tree.gdz" ( Document.empty "Our family", Media.empty )), importError = Nothing })
-                |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, focusField (PersonDetail.field Given).label, zoomToFit ])
+                |> Tuple.mapSecond (\leaving -> Cmd.batch [ leaving, focusGivenNames, zoomToFit ])
 
         ChooseLinkRelative relative ->
-            ( mapLinkForm (\form -> { form | relative = relative, problem = Nothing }) model, Cmd.none )
+            changeLinkForm (\form -> { form | relative = relative, problem = Nothing }) model
 
         TypeLinkName typedName ->
-            ( mapLinkForm (\form -> { form | typedName = typedName, highlightedSuggestion = 0, other = Nothing, problem = Nothing }) model, Cmd.none )
+            changeLinkForm (\form -> { form | typedName = typedName, highlightedSuggestion = 0, other = Nothing, problem = Nothing }) model
 
         HighlightLinkSuggestion index ->
-            ( mapLinkForm (\form -> { form | highlightedSuggestion = index }) model, Cmd.none )
+            changeLinkForm (\form -> { form | highlightedSuggestion = index }) model
 
         ChooseLinkPerson other ->
             let
@@ -758,7 +741,7 @@ updateModel msg model =
                 otherName =
                     model.file |> Maybe.andThen (.tree >> Tree.person other) |> Maybe.map fullName
             in
-            ( mapLinkForm (\form -> { form | other = Just other, typedName = Maybe.withDefault form.typedName otherName, problem = Nothing }) model, Cmd.none )
+            changeLinkForm (\form -> { form | other = Just other, typedName = Maybe.withDefault form.typedName otherName, problem = Nothing }) model
 
         Link id relative other ->
             let
@@ -771,13 +754,14 @@ updateModel msg model =
             case model.file |> Maybe.map (.document >> Document.link tieBreaker familyIds.family relative id other) of
                 Just (Ok after) ->
                     ( { model | seed = seed }
-                        |> updateDocumentAndHistory (\_ before history -> Just ( after, History.record { before = before, after = after } history ))
-                        |> mapFile (\file -> relayout { file | linkForm = emptyLinkForm })
+                        |> recordChange (\_ _ -> Just after)
+                        |> mapPanel (\panel -> { panel | linkForm = emptyLinkForm })
+                        |> mapFile relayout
                     , Cmd.none
                     )
 
                 Just (Err problem) ->
-                    ( mapLinkForm (\form -> { form | relative = relative, other = Just other, problem = Just problem }) model, Cmd.none )
+                    changeLinkForm (\form -> { form | relative = relative, other = Just other, problem = Just problem }) model
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -845,20 +829,10 @@ updateModel msg model =
             refocus Nothing (mapFile (\file -> { file | hiddenBranches = [] }) model)
 
         ToggleBranch branch ->
-            ( mapFile
-                (\file ->
-                    if file.dragDistance > Ui.maxClickWobble then
-                        file
-
-                    else
-                        toggleBranch branch file
-                )
-                model
-            , Cmd.none
-            )
+            changeFile (unlessDragged (toggleBranch branch)) model
 
         Relayout ->
-            ( mapFile relayout model, Cmd.none )
+            changeFile relayout model
 
         ZoomBy factor ->
             ( model
@@ -870,113 +844,36 @@ updateModel msg model =
             )
 
         ZoomAround factor at ->
-            moveCameraThenSettle (Camera.zoomAround factor at) model
+            moveThenSettle (PanZoom.move (Camera.zoomAround factor at)) model
 
         StepZoomAround factor at ->
-            ( mapFile
-                (\file ->
-                    let
-                        camera : Camera
-                        camera =
-                            Camera.zoomAround factor at file.camera
-                    in
-                    { file | camera = camera, settledZoom = camera.zoom }
-                )
-                model
-            , Cmd.none
-            )
+            changeFile (mapPanZoom (PanZoom.jump (Camera.zoomAround factor at))) model
 
         PanBy dx dy ->
-            moveCameraThenSettle (Camera.panBy dx dy) model
+            moveThenSettle (PanZoom.move (Camera.panBy dx dy)) model
 
         PointerDown pointer ->
-            ( mapFile
-                (\file ->
-                    { file
-                        | pressedPointers = Dict.insert pointer.id pointer.at file.pressedPointers
-                        , dragDistance =
-                            if Dict.isEmpty file.pressedPointers then
-                                0
-
-                            else
-                                file.dragDistance
-                    }
-                )
-                model
-            , Cmd.none
-            )
+            changeFile (mapPanZoom (PanZoom.pointerDown pointer)) model
 
         PointerMove pointer ->
-            case model.file |> Maybe.andThen (\file -> Dict.get pointer.id file.pressedPointers |> Maybe.map (Tuple.pair file)) of
-                Just ( file, from ) ->
-                    let
-                        pressedAfterMove : Dict Int Point
-                        pressedAfterMove =
-                            Dict.insert pointer.id pointer.at file.pressedPointers
-
-                        follow : Camera -> Camera
-                        follow =
-                            case ( Dict.values file.pressedPointers, Dict.values pressedAfterMove ) of
-                                ( [ a, b ], [ a2, b2 ] ) ->
-                                    Camera.pinch { before = ( a, b ), after = ( a2, b2 ) }
-
-                                _ ->
-                                    Camera.panBy (pointer.at.x - from.x) (pointer.at.y - from.y)
-                    in
-                    moveCameraThenSettle follow
-                        { model
-                            | file =
-                                Just
-                                    { file
-                                        | pressedPointers = pressedAfterMove
-                                        , dragDistance = file.dragDistance + abs (pointer.at.x - from.x) + abs (pointer.at.y - from.y)
-                                    }
-                        }
-
-                Nothing ->
-                    ( model, Cmd.none )
+            moveThenSettle (PanZoom.pointerMove pointer) model
 
         PointerUp id ->
-            case model.file of
-                Just file ->
-                    ( { model | file = Just { file | pressedPointers = Dict.remove id file.pressedPointers } }
-                    , Cmd.batch
-                        [ settleAfterPause file.cameraMoves
-                        , afterTheClickEndingADrag ForgetDrag
-                        ]
-                    )
-
-                Nothing ->
-                    ( model, Cmd.none )
+            ( mapFile (mapPanZoom (PanZoom.pointerUp id)) model
+            , Cmd.batch
+                [ model.file |> Maybe.map (.panZoom >> settleAfterPause) |> Maybe.withDefault Cmd.none
+                , afterTheClickEndingADrag ForgetDrag
+                ]
+            )
 
         ForgetDrag ->
-            ( mapFile
-                (\file ->
-                    if Dict.isEmpty file.pressedPointers then
-                        { file | dragDistance = 0 }
-
-                    else
-                        file
-                )
-                model
-            , Cmd.none
-            )
+            changeFile (mapPanZoom PanZoom.forgetDrag) model
 
         Settle cameraMoves ->
-            ( mapFile
-                (\file ->
-                    if cameraMoves == file.cameraMoves && Dict.isEmpty file.pressedPointers then
-                        { file | settledZoom = file.camera.zoom, moving = False }
-
-                    else
-                        file
-                )
-                model
-            , Cmd.none
-            )
+            changeFile (mapPanZoom (PanZoom.settle cameraMoves)) model
 
         ScrolledBy dx dy ->
-            ( mapFile (\file -> { file | camera = Camera.panBy -dx -dy file.camera }) model
+            ( mapFile (mapPanZoom (\panZoom -> { panZoom | camera = Camera.panBy -dx -dy panZoom.camera })) model
             , Dom.setViewportOf chartId 0 0 |> Task.attempt (\_ -> NoOp)
             )
 
@@ -984,19 +881,18 @@ updateModel msg model =
             ( model, zoomToFit )
 
         Fitted { viewport } ->
-            ( mapFile
+            changeFile
                 (\file ->
-                    let
-                        camera : Camera
-                        camera =
-                            Camera.fit { width = viewport.width, height = viewport.height }
-                                { width = file.layout.width, height = file.layout.height }
-                    in
-                    { file | camera = camera, settledZoom = camera.zoom }
+                    mapPanZoom
+                        (PanZoom.jump
+                            (\_ ->
+                                Camera.fit { width = viewport.width, height = viewport.height }
+                                    { width = file.layout.width, height = file.layout.height }
+                            )
+                        )
+                        file
                 )
                 model
-            , Cmd.none
-            )
 
         NoOp ->
             ( model, Cmd.none )
@@ -1067,20 +963,10 @@ openFile name ( document, media ) =
     , hiddenBranches = []
     , branchToggles = Branch.toggles { whole = tree, hidden = [], layout = layout }
     , openPanel = Nothing
-    , editing = False
-    , draft = Nothing
-    , linkForm = emptyLinkForm
-    , photoProblem = Nothing
     , savedTree = tree
     , unsaved = False
     , treeOnItsWayToDrive = Nothing
-    , camera = Camera.initial
-    , settledZoom = Camera.initial.zoom
-    , cameraMoves = 0
-    , moving = False
-    , pressedPointers = Dict.empty
-    , dragDistance = 0
-    , sheetRaised = False
+    , panZoom = PanZoom.initial
     }
 
 
@@ -1095,29 +981,69 @@ addPerson model =
         |> mapFile (selectForEditing ids.person)
 
 
+select : PersonId -> OpenFile -> OpenFile
+select id file =
+    if selectedPerson file == Just id then
+        closePanel file
+
+    else
+        file
+            |> reveal id
+            |> showPanel (PersonPanel id)
+                (if selectedPerson file == Nothing then
+                    Sheet.Peeking
+
+                 else
+                    Maybe.map .height file.openPanel |> Maybe.withDefault Sheet.Peeking
+                )
+
+
 selectForEditing : PersonId -> OpenFile -> OpenFile
 selectForEditing id file =
     if Dict.member id file.tree.people then
-        relayout (reveal id (showPanel (Just (PersonPanel id)) True file))
+        relayout (reveal id (showPanel (PersonPanel id) Sheet.FillingTheScreen file))
 
     else
         file
 
 
-moveCameraThenSettle : (Camera -> Camera) -> Model -> ( Model, Cmd Msg )
-moveCameraThenSettle move model =
+unlessDragged : (OpenFile -> OpenFile) -> OpenFile -> OpenFile
+unlessDragged onClick file =
+    if PanZoom.wasDragged file.panZoom then
+        file
+
+    else
+        onClick file
+
+
+focusGivenNames : Cmd Msg
+focusGivenNames =
+    focusField (PersonDetail.field Given).label
+
+
+moveThenSettle : (PanZoom -> PanZoom) -> Model -> ( Model, Cmd Msg )
+moveThenSettle change model =
     case model.file of
         Just file ->
-            ( { model | file = Just { file | camera = move file.camera, cameraMoves = file.cameraMoves + 1, moving = True } }
-            , settleAfterPause (file.cameraMoves + 1)
+            let
+                panZoom : PanZoom
+                panZoom =
+                    change file.panZoom
+            in
+            ( { model | file = Just { file | panZoom = panZoom } }
+            , if panZoom.cameraMoves == file.panZoom.cameraMoves then
+                Cmd.none
+
+              else
+                settleAfterPause panZoom
             )
 
         Nothing ->
             ( model, Cmd.none )
 
 
-settleAfterPause : Int -> Cmd Msg
-settleAfterPause cameraMoves =
+settleAfterPause : PanZoom -> Cmd Msg
+settleAfterPause { cameraMoves } =
     Process.sleep 150 |> Task.perform (\_ -> Settle cameraMoves)
 
 
@@ -1130,12 +1056,12 @@ afterTheClickEndingADrag msg =
 
 forgetDraft : Model -> Model
 forgetDraft =
-    mapFile (\file -> { file | draft = Nothing })
+    mapPanel (\panel -> { panel | draft = Nothing })
 
 
-mapLinkForm : (LinkForm -> LinkForm) -> Model -> Model
-mapLinkForm change =
-    mapFile (\file -> { file | linkForm = change file.linkForm })
+changeLinkForm : (LinkForm -> LinkForm) -> Model -> ( Model, Cmd Msg )
+changeLinkForm change =
+    changePanel (\panel -> { panel | linkForm = change panel.linkForm })
 
 
 closeMenuAndDialog : Model -> Model
@@ -1146,22 +1072,7 @@ closeMenuAndDialog model =
 heightOfTopSheet : Model -> Sheet.Height
 heightOfTopSheet model =
     if model.openDialog == Nothing then
-        model.file |> Maybe.map panelHeight |> Maybe.withDefault Sheet.Raised
-
-    else
-        Sheet.Raised
-
-
-{-| On a phone someone's panel first shows only their name, leaving the chart
-in view. Beside the chart on a wide screen it is always whole.
--}
-panelHeight : OpenFile -> Sheet.Height
-panelHeight file =
-    if file.editing then
-        Sheet.FillingTheScreen
-
-    else if selectedPerson file /= Nothing && not file.sheetRaised then
-        Sheet.Peeking
+        model.file |> Maybe.andThen .openPanel |> Maybe.map .height |> Maybe.withDefault Sheet.Raised
 
     else
         Sheet.Raised
@@ -1178,21 +1089,26 @@ lowerTopSheet model =
 
 lowerPanel : OpenFile -> OpenFile
 lowerPanel file =
-    if selectedPerson file == Nothing || panelHeight file == Sheet.Peeking then
-        closePanel file
+    case file.openPanel of
+        Just panel ->
+            if panel.about == TreePanel || panel.height == Sheet.Peeking then
+                closePanel file
 
-    else
-        { file | sheetRaised = False, editing = False, draft = Nothing }
+            else
+                { file | openPanel = Just { panel | height = Sheet.Peeking, draft = Nothing } }
+
+        Nothing ->
+            file
 
 
 closePanel : OpenFile -> OpenFile
 closePanel file =
-    showPanel Nothing False { file | sheetRaised = False }
+    { file | openPanel = Nothing }
 
 
-showPanel : Maybe Panel -> Bool -> OpenFile -> OpenFile
-showPanel shown editing file =
-    { file | openPanel = shown, editing = editing, draft = Nothing, linkForm = emptyLinkForm, photoProblem = Nothing }
+showPanel : Panel -> Sheet.Height -> OpenFile -> OpenFile
+showPanel about height file =
+    { file | openPanel = Just { about = about, height = height, draft = Nothing, linkForm = emptyLinkForm, photoProblem = Nothing } }
 
 
 relayout : OpenFile -> OpenFile
@@ -1268,7 +1184,8 @@ toggleBranch branch file =
             Maybe.map (\id -> Dict.member id file.layout.boxes && not (Dict.member id toggled.layout.boxes)) (selectedPerson file)
                 |> Maybe.withDefault False
     in
-    { toggled | camera = Camera.panBy (-dx * file.camera.zoom) (-dy * file.camera.zoom) file.camera }
+    toggled
+        |> mapPanZoom (\panZoom -> { panZoom | camera = Camera.panBy (-dx * panZoom.camera.zoom) (-dy * panZoom.camera.zoom) panZoom.camera })
         |> (if selectedIsHidden then
                 closePanel
 
@@ -1370,11 +1287,11 @@ panOrZoomOnWheel =
 panOrPinchOnPointers : List (Html.Attribute Msg)
 panOrPinchOnPointers =
     let
-        pointer : Decode.Decoder Pointer
+        pointer : Decode.Decoder PanZoom.Pointer
         pointer =
-            Decode.map2 Pointer (Decode.field "pointerId" Decode.int) pointInView
+            Decode.map2 PanZoom.Pointer (Decode.field "pointerId" Decode.int) pointInView
 
-        primaryButton : Decode.Decoder Pointer
+        primaryButton : Decode.Decoder PanZoom.Pointer
         primaryButton =
             Decode.field "button" Decode.int
                 |> Decode.andThen
@@ -1488,8 +1405,8 @@ editMarriage familyId change =
 
 editAndRecord : (Document.TieBreaker -> Document -> Document) -> Model -> Model
 editAndRecord change =
-    updateDocumentAndHistory
-        (\tieBreaker before history ->
+    recordChange
+        (\tieBreaker before ->
             let
                 after : Document
                 after =
@@ -1499,7 +1416,16 @@ editAndRecord change =
                 Nothing
 
             else
-                Just ( after, History.record { before = before, after = after } history )
+                Just after
+        )
+
+
+recordChange : (Document.TieBreaker -> Document -> Maybe Document) -> Model -> Model
+recordChange change =
+    updateDocumentAndHistory
+        (\tieBreaker before history ->
+            change tieBreaker before
+                |> Maybe.map (\after -> ( after, History.record { before = before, after = after } history ))
         )
 
 
@@ -1513,7 +1439,7 @@ updateDocumentAndHistory change model =
         (\file ->
             case change tieBreaker file.document file.history of
                 Just ( document, history ) ->
-                    withDocument document { file | history = history, draft = Nothing }
+                    withDocument document { file | history = history, openPanel = Maybe.map (\panel -> { panel | draft = Nothing }) file.openPanel }
 
                 Nothing ->
                     file
@@ -1574,44 +1500,40 @@ forgetWhoIsGone file =
         stillThere id =
             Dict.member id file.tree.people
 
-        openPanel : Maybe Panel
-        openPanel =
-            keepIf
-                (\shown ->
-                    case shown of
-                        PersonPanel id ->
-                            stillThere id
+        isAboutSomeoneThere : OpenPanel -> Bool
+        isAboutSomeoneThere { about } =
+            case about of
+                PersonPanel id ->
+                    stillThere id
 
-                        TreePanel ->
-                            True
-                )
-                file.openPanel
+                TreePanel ->
+                    True
 
-        linkFormGone : Bool
-        linkFormGone =
-            Maybe.map stillThere file.linkForm.other
-                == Just False
-                || (case file.linkForm.relative of
+        fits : LinkForm -> Bool
+        fits { other, relative } =
+            (Maybe.map stillThere other /= Just False)
+                && (case relative of
                         Child (Just family) ->
-                            not (List.any (\f -> f.id == family) file.tree.families)
+                            List.any (\f -> f.id == family) file.tree.families
 
                         HalfSibling parent ->
-                            not (stillThere parent)
+                            stillThere parent
 
                         _ ->
-                            False
+                            True
                    )
-    in
-    { file
-        | openPanel = openPanel
-        , editing = file.editing && openPanel /= Nothing
-        , focus = keepIf (.on >> stillThere) file.focus
-        , linkForm =
-            if linkFormGone then
-                emptyLinkForm
+
+        withFittingLinkForm : OpenPanel -> OpenPanel
+        withFittingLinkForm panel =
+            if fits panel.linkForm then
+                panel
 
             else
-                file.linkForm
+                { panel | linkForm = emptyLinkForm }
+    in
+    { file
+        | openPanel = file.openPanel |> keepIf isAboutSomeoneThere |> Maybe.map withFittingLinkForm
+        , focus = keepIf (.on >> stillThere) file.focus
     }
 
 
@@ -1635,6 +1557,26 @@ relayoutAfterRepaint =
 mapFile : (OpenFile -> OpenFile) -> Model -> Model
 mapFile f model =
     { model | file = Maybe.map f model.file }
+
+
+changeFile : (OpenFile -> OpenFile) -> Model -> ( Model, Cmd Msg )
+changeFile f model =
+    ( mapFile f model, Cmd.none )
+
+
+mapPanel : (OpenPanel -> OpenPanel) -> Model -> Model
+mapPanel f =
+    mapFile (\file -> { file | openPanel = Maybe.map f file.openPanel })
+
+
+changePanel : (OpenPanel -> OpenPanel) -> Model -> ( Model, Cmd Msg )
+changePanel f model =
+    ( mapPanel f model, Cmd.none )
+
+
+mapPanZoom : (PanZoom -> PanZoom) -> OpenFile -> OpenFile
+mapPanZoom f file =
+    { file | panZoom = f file.panZoom }
 
 
 
@@ -1853,7 +1795,7 @@ viewTitle file =
         [ Attr.type_ "button"
         , Attr.class "block max-w-full truncate text-left decoration-rule underline-offset-4 hover:underline"
         , Attr.title "About this tree"
-        , Attr.attribute "aria-expanded" (boolAttribute (file.openPanel == Just TreePanel))
+        , Attr.attribute "aria-expanded" (boolAttribute (Maybe.map .about file.openPanel == Just TreePanel))
         , Events.onClick ToggleTreePanel
         ]
         [ Html.text file.tree.name ]
@@ -2020,16 +1962,7 @@ droppedFile =
 
 
 viewTree : Maybe Sheet.Pull -> OpenFile -> Html Msg
-viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, editing, draft, linkForm, camera, settledZoom, moving } as file) =
-    let
-        selected : Maybe PersonId
-        selected =
-            selectedPerson file
-
-        panel : { label : String, title : String, lowerLabel : String } -> List (Html Msg) -> Html Msg
-        panel { label, title, lowerLabel } =
-            Sheet.panel { label = label, title = title, lowerLabel = lowerLabel, height = panelHeight file, pull = sheetPull, onSheet = SheetMsg }
-    in
+viewTree sheetPull ({ treeWithPhotos, history, layout, focus, panZoom } as file) =
     Html.main_ [ Attr.class "flex min-h-0 flex-1 flex-wrap" ]
         [ Html.div [ Attr.class "relative flex max-h-full min-h-0 min-w-0 flex-[999_1_560px]" ]
             [ Html.section
@@ -2044,13 +1977,13 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
                 [ Chart.view
                     { tree = treeWithPhotos
                     , layout = layout
-                    , selected = selected
+                    , selected = selectedPerson file
                     , onSelect = Select
                     , branchToggles = file.branchToggles
                     , onToggleBranch = ToggleBranch
-                    , camera = camera
-                    , settledZoom = settledZoom
-                    , moving = moving
+                    , camera = panZoom.camera
+                    , settledZoom = panZoom.settledZoom
+                    , moving = panZoom.moving
                     }
                 ]
             , if Dict.isEmpty treeWithPhotos.people then
@@ -2059,7 +1992,7 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
 
               else
                 Html.text ""
-            , viewToolbar (Maybe.map (\_ -> panelHeight file) file.openPanel) history camera.zoom
+            , viewToolbar (Maybe.map .height file.openPanel) history panZoom.camera.zoom
             , case List.filterMap identity [ Maybe.andThen (whoseLineage treeWithPhotos) focus, howManyHidden file ] of
                 [] ->
                     Html.text ""
@@ -2067,33 +2000,43 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
                 partsShown ->
                     viewPartShown (String.join " · " partsShown)
             ]
-        , case file.openPanel of
-            Just TreePanel ->
-                panel { label = "About this tree", title = file.tree.name, lowerLabel = "Close" }
-                    (if editing then
-                        viewTreeEditor draft treeWithPhotos
-
-                     else
-                        viewTreePanel file
-                    )
-
-            Just (PersonPanel id) ->
-                Tree.person id treeWithPhotos
-                    |> Maybe.map
-                        (\p ->
-                            panel { label = "Selected person", title = fullName p, lowerLabel = "Hide details" }
-                                (if editing then
-                                    viewPersonEditor treeWithPhotos photoProblem draft linkForm p
-
-                                 else
-                                    viewPersonPanel treeWithPhotos focus p
-                                )
-                        )
-                    |> Maybe.withDefault (Html.text "")
-
-            Nothing ->
-                Html.text ""
+        , viewMaybe (viewPanel sheetPull file) file.openPanel
         ]
+
+
+viewPanel : Maybe Sheet.Pull -> OpenFile -> OpenPanel -> Html Msg
+viewPanel sheetPull ({ treeWithPhotos } as file) { about, height, draft, linkForm, photoProblem } =
+    let
+        sheet : { label : String, title : String, lowerLabel : String } -> List (Html Msg) -> Html Msg
+        sheet { label, title, lowerLabel } =
+            Sheet.panel { label = label, title = title, lowerLabel = lowerLabel, height = height, pull = sheetPull, onSheet = SheetMsg }
+
+        editing : Bool
+        editing =
+            height == Sheet.FillingTheScreen
+    in
+    case about of
+        TreePanel ->
+            sheet { label = "About this tree", title = file.tree.name, lowerLabel = "Close" }
+                (if editing then
+                    viewTreeEditor draft treeWithPhotos
+
+                 else
+                    viewTreePanel file
+                )
+
+        PersonPanel id ->
+            viewMaybe
+                (\p ->
+                    sheet { label = "Selected person", title = fullName p, lowerLabel = "Hide details" }
+                        (if editing then
+                            viewPersonEditor treeWithPhotos photoProblem draft linkForm p
+
+                         else
+                            viewPersonPanel treeWithPhotos file.focus p
+                        )
+                )
+                (Tree.person id treeWithPhotos)
 
 
 viewToolbar : Maybe Sheet.Height -> History -> Float -> Html Msg

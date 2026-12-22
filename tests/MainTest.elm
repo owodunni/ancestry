@@ -60,7 +60,7 @@ suite =
                 Expect.all
                     [ Main.view >> Query.fromHtml >> Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 1)
                     , Main.view >> Query.fromHtml >> Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Our family" ]
-                    , .file >> Maybe.map (\file -> ( file.editing, Main.selectedPerson file /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
+                    , .file >> Maybe.map (\file -> ( isEditing file, Main.selectedPerson file /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
                     ]
                     started
         , Test.test "after a reload, the tree carries on as it was left, unsaved changes and all" <|
@@ -122,7 +122,7 @@ suite =
                 Expect.all
                     [ \_ -> Main.view opened |> Query.fromHtml |> labelledButton "Add person" |> Event.simulate Event.click |> Event.expect AddPerson
                     , \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
-                    , \_ -> added.file |> Maybe.map (\file -> ( file.focus, file.editing )) |> Expect.equal (Just ( Nothing, True ))
+                    , \_ -> added.file |> Maybe.map (\file -> ( file.focus, isEditing file )) |> Expect.equal (Just ( Nothing, True ))
                     ]
                     ()
         , fileMenu
@@ -445,7 +445,7 @@ suite =
         , Test.test "pulling down the editor stops editing, and pulling down the tree's details closes them" <|
             \() ->
                 [ opened |> step (Select "rose") |> step (Edit True), step ToggleTreePanel opened ]
-                    |> List.map (pullSheet 100 >> .file >> Maybe.map (\file -> ( file.openPanel /= Nothing, file.editing )))
+                    |> List.map (pullSheet 100 >> .file >> Maybe.map (\file -> ( file.openPanel /= Nothing, isEditing file )))
                     |> Expect.equal [ Just ( True, False ), Just ( False, False ) ]
         , Test.test "choosing someone else from raised details keeps them raised, but details once closed peek again" <|
             \() ->
@@ -673,7 +673,7 @@ suite =
                             |> step (ZoomAround 0.5 origin)
                 in
                 [ pinched, step (Settle 1) pinched, step (Settle 2) pinched ]
-                    |> List.map (.file >> Maybe.map (\file -> ( file.camera.zoom, file.settledZoom, file.moving )))
+                    |> List.map (.file >> Maybe.map (\file -> ( file.panZoom.camera.zoom, file.panZoom.settledZoom, file.panZoom.moving )))
                     |> Expect.equal
                         [ Just ( 0.25, 1, True )
                         , Just ( 0.25, 1, True )
@@ -684,7 +684,7 @@ suite =
                 opened
                     |> step (StepZoomAround 0.5 origin)
                     |> .file
-                    |> Maybe.map (\file -> ( file.camera.zoom, file.settledZoom ))
+                    |> Maybe.map (\file -> ( file.panZoom.camera.zoom, file.panZoom.settledZoom ))
                     |> Expect.equal (Just ( 0.5, 0.5 ))
         , Test.test "dragging pans the chart by as much as the pointer moved" <|
             \() ->
@@ -1035,7 +1035,7 @@ editing =
                 in
                 Expect.all
                     [ \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
-                    , \_ -> added.file |> Maybe.map (\file -> ( file.editing, Main.selectedPerson file /= Just "rose" && Main.selectedPerson file /= Nothing )) |> Expect.equal (Just ( True, True ))
+                    , \_ -> added.file |> Maybe.map (\file -> ( isEditing file, Main.selectedPerson file /= Just "rose" && Main.selectedPerson file /= Nothing )) |> Expect.equal (Just ( True, True ))
                     ]
                     ()
         , Test.test "deleting someone takes their card away and closes the panel" <|
@@ -1135,6 +1135,7 @@ editing =
                     |> step (ChooseLinkPerson "johan")
                     |> step (TypeLinkName "Johan Lindq")
                     |> .file
+                    |> Maybe.andThen .openPanel
                     |> Maybe.map (.linkForm >> .other)
                     |> Expect.equal (Just Nothing)
         , Test.test "a name nobody has says so" <|
@@ -1175,7 +1176,7 @@ editing =
                     |> step (AddRelative "rose" Spouse)
                     |> step Undo
                     |> .file
-                    |> Maybe.map (\file -> ( Main.selectedPerson file, file.editing ))
+                    |> Maybe.map (\file -> ( Main.selectedPerson file, isEditing file ))
                     |> Expect.equal (Just ( Nothing, False ))
         , Test.test "undoing past a focused person's arrival shows the whole tree again" <|
             \() ->
@@ -1287,7 +1288,7 @@ treeDetails =
                 editingTree
                     |> step (Select "rose")
                     |> .file
-                    |> Maybe.map (\file -> ( Main.selectedPerson file, file.editing ))
+                    |> Maybe.map (\file -> ( Main.selectedPerson file, isEditing file ))
                     |> Expect.equal (Just ( Just "rose", False ))
         ]
 
@@ -1515,7 +1516,12 @@ pullSheet pulledBy =
 -}
 sheetState : Model -> Maybe ( PersonId, Bool )
 sheetState =
-    .file >> Maybe.andThen (\file -> Main.selectedPerson file |> Maybe.map (\id -> ( id, file.sheetRaised )))
+    .file >> Maybe.andThen (\file -> Maybe.map2 Tuple.pair (Main.selectedPerson file) (Maybe.map (\panel -> panel.height /= Sheet.Peeking) file.openPanel))
+
+
+isEditing : Main.OpenFile -> Bool
+isEditing =
+    .openPanel >> Maybe.map .height >> (==) (Just Sheet.FillingTheScreen)
 
 
 cardIds : Model -> List PersonId
@@ -1530,7 +1536,7 @@ zoomOf =
 
 cameraOf : Model -> Maybe Camera
 cameraOf =
-    .file >> Maybe.map .camera
+    .file >> Maybe.map (.panZoom >> .camera)
 
 
 {-| The sample tree, as if opened from a file.
