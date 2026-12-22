@@ -22,7 +22,6 @@ function commitMetaTag(): Plugin {
   };
 }
 
-// Without both keys the site is built with Google Drive turned off.
 function googleKeysMetaTags(): Plugin {
   let keys: Record<string, string> = {};
   return {

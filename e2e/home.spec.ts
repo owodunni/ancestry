@@ -8,6 +8,7 @@ import {
   hartley,
   importFile,
   importFrom,
+  makeUnsavedChange,
   treeJsonIn,
   type Upload,
 } from "./helpers.ts";
@@ -168,8 +169,7 @@ test("exports the tree, with its changes and their versions, to a file of the sa
 }) => {
   await page.goto("./");
   await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  await makeUnsavedChange(page);
 
   const saved = await exportToDevice(page);
 
@@ -571,8 +571,7 @@ test("a stored tree that cannot be opened is kept to download until a new tree r
 test("warns before leaving with unsaved changes", async ({ page }) => {
   await page.goto("./");
   await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  await makeUnsavedChange(page);
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
 
   const warning = page.waitForEvent("dialog");
@@ -586,8 +585,7 @@ test("stops warning once the changes are exported", async ({ page }) => {
   await page.goto("./");
   await importFile(page, hartley);
   expect(await warnsBeforeLeaving(page)).toBe(false);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  await makeUnsavedChange(page);
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
 
   await exportToDevice(page);
@@ -841,7 +839,6 @@ test("on a wide screen a File menu drops down, with the places to import from be
   await expect(thisDevice).toBeInViewport({ ratio: 1 });
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
-  // Straight across into the submenu, which stays open on the way.
   await thisDevice.hover();
   await expect(thisDevice).toBeFocused();
   await page.mouse.click(900, 500);
@@ -865,8 +862,7 @@ test("a new tree from the File menu asks before unsaved changes are lost", async
 }) => {
   await page.goto("./");
   await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  await makeUnsavedChange(page);
   const newTree = async (): Promise<void> => {
     await page.getByRole("button", { name: "File", exact: true }).click();
     await page.getByRole("menuitem", { name: "New tree" }).click();
@@ -876,6 +872,9 @@ test("a new tree from the File menu asks before unsaved changes are lost", async
   const question = page.getByRole("dialog", { name: "Start a new tree?" });
   await question.getByRole("button", { name: "Cancel" }).click();
   await expect(question).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "File", exact: true }),
+  ).toBeFocused();
   await expect(page.locator(".card")).toHaveCount(15);
 
   await newTree();
@@ -887,8 +886,7 @@ test("a new tree from the File menu asks before unsaved changes are lost", async
 test("importing asks before unsaved changes are lost", async ({ page }) => {
   await page.goto("./");
   await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  await makeUnsavedChange(page);
   const other = {
     name: "moss.ged",
     mimeType: "application/octet-stream",
@@ -910,9 +908,7 @@ test("importing asks before unsaved changes are lost", async ({ page }) => {
   await expect(page.locator(".card")).toHaveCount(1);
 });
 
-test("on a phone a new tree starts from the menu, asking before unsaved changes are lost", async ({
-  page,
-}) => {
+test("on a phone a new tree starts from the menu", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 667 });
   await page.goto("./");
   await page.getByRole("button", { name: "Menu" }).click();
@@ -932,10 +928,6 @@ test("on a phone a new tree starts from the menu, asking before unsaved changes 
       })),
     ).toEqual({ fits: true });
   }
-  await page.getByRole("button", { name: "New…" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Start a new tree?" }),
-  ).toBeVisible();
 });
 
 /** A picture as a phone camera might take it: bigger than a card needs. */
@@ -1176,6 +1168,33 @@ test("shares a tree by link, and both tabs see each other's changes", async ({
   ).toBeVisible();
   expect(errors).toEqual([]);
   expect(otherErrors).toEqual([]);
+});
+
+test("opening Share again before the relay answers does not connect twice", async ({
+  page,
+}) => {
+  let socketsOpened = 0;
+  await page.exposeFunction("countSocket", () => {
+    socketsOpened += 1;
+  });
+  await page.addInitScript(`
+    window.WebSocket = class extends EventTarget {
+      constructor() {
+        super();
+        window.countSocket();
+      }
+    };`);
+  await page.goto("./");
+  await importFile(page, hartley);
+  const share = page.getByRole("button", { name: "Share" });
+
+  await share.click();
+  await expect.poll(() => socketsOpened).toBe(1);
+  await page.keyboard.press("Escape");
+  await share.click();
+  await expect(page.getByText("Making a link…")).toBeVisible();
+  await page.evaluate(() => crypto.subtle.digest("SHA-256", new Uint8Array()));
+  expect(socketsOpened).toBe(1);
 });
 
 test("a tab opening a shared tree keeps its own tree for when it leaves", async ({

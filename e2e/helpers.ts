@@ -37,7 +37,6 @@ export function collectErrors(page: Page): string[] {
 
 type Place = "This device" | "Google Drive";
 
-/** From the File menu, or on a phone the sheet that stands in for it. */
 async function chooseFile(
   page: Page,
   action: "Import" | "Export",
@@ -75,4 +74,9 @@ export async function exportToDevice(page: Page): Promise<Download> {
   const download = page.waitForEvent("download");
   await exportTo(page, "This device");
   return download;
+}
+
+export async function makeUnsavedChange(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
 }

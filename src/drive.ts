@@ -1,6 +1,5 @@
-// Google Drive, straight from the browser: nothing passes through a server
-// of ours. The `drive.file` scope reaches only files picked in Google's own
-// Picker or made here, never the rest of someone's Drive.
+// Reaches only files picked in Google's own Picker or made here, never the
+// rest of someone's Drive.
 const scope = "https://www.googleapis.com/auth/drive.file";
 const signInScript = "https://accounts.google.com/gsi/client";
 const pickerScript = "https://apis.google.com/js/api.js";
@@ -18,11 +17,14 @@ export interface ExportedFile {
   readonly link: string;
 }
 
-/** A failure worded for the person at the screen. */
-export class DriveProblem extends Error {}
+export class ProblemToShow extends Error {}
 
-/** The keys the site was built with, if it was given any. */
-export function driveKeys(): DriveKeys | null {
+type ChangedMind = null;
+
+const driveUnreachable = (): ProblemToShow =>
+  new ProblemToShow("Google Drive could not be reached.");
+
+export function keysBuiltIntoPage(): DriveKeys | null {
   const clientId = metaContent("google-client-id");
   const apiKey = metaContent("google-api-key");
   return clientId === null || apiKey === null ? null : { clientId, apiKey };
@@ -51,7 +53,7 @@ function loadScript(url: string): Promise<void> {
     script.onerror = (): void => {
       scripts.delete(url);
       script.remove();
-      reject(new DriveProblem("Google Drive could not be reached."));
+      reject(driveUnreachable());
     };
     document.head.append(script);
   });
@@ -65,7 +67,7 @@ async function loadPicker(): Promise<void> {
     gapi.load("picker", {
       callback: resolve,
       onerror: () => {
-        reject(new DriveProblem("Google Drive could not be reached."));
+        reject(driveUnreachable());
       },
     });
   });
@@ -73,14 +75,15 @@ async function loadPicker(): Promise<void> {
 
 /** Browsers only let a click open the sign-in window if it opens at once, so
 the scripts have to be there before the click. */
-export async function prepareDrive(): Promise<void> {
+export async function loadDriveScripts(): Promise<void> {
   await Promise.all([loadScript(signInScript), loadPicker()]);
 }
 
 let token: { readonly value: string; readonly expiresAt: number } | null = null;
 
-/** Null when the person changed their mind. */
-export async function signIn({ clientId }: DriveKeys): Promise<string | null> {
+export async function signIn({
+  clientId,
+}: DriveKeys): Promise<string | ChangedMind> {
   if (token !== null && Date.now() < token.expiresAt) {
     return token.value;
   }
@@ -101,7 +104,7 @@ export async function signIn({ clientId }: DriveKeys): Promise<string | null> {
           } else if (response.error === "access_denied") {
             resolve(null);
           } else {
-            reject(new DriveProblem("Signing in to Google did not work."));
+            reject(new ProblemToShow("Signing in to Google did not work."));
           }
         },
         error_callback: ({ type }) => {
@@ -109,7 +112,7 @@ export async function signIn({ clientId }: DriveKeys): Promise<string | null> {
             resolve(null);
           } else {
             reject(
-              new DriveProblem(
+              new ProblemToShow(
                 "The Google sign-in window could not open. Allow pop-ups for this site and try again.",
               ),
             );
@@ -120,8 +123,7 @@ export async function signIn({ clientId }: DriveKeys): Promise<string | null> {
   });
 }
 
-/** Null when the person changed their mind. */
-export async function pickFile(keys: DriveKeys): Promise<File | null> {
+export async function pickFile(keys: DriveKeys): Promise<File | ChangedMind> {
   const signedIn = await signIn(keys);
   if (signedIn === null) {
     return null;
@@ -142,7 +144,8 @@ export async function pickFile(keys: DriveKeys): Promise<File | null> {
 function showPicker(
   { clientId, apiKey }: DriveKeys,
   signedIn: string,
-): Promise<{ id: string; name: string } | null> {
+): Promise<{ id: string; name: string } | ChangedMind> {
+  const [cloudProjectNumber = ""] = clientId.split("-");
   return new Promise((resolve, reject) => {
     new google.picker.PickerBuilder()
       .addView(
@@ -152,8 +155,7 @@ function showPicker(
       )
       .setOAuthToken(signedIn)
       .setDeveloperKey(apiKey)
-      // A client id starts with the number of the Cloud project it is in.
-      .setAppId(clientId.split("-")[0] ?? "")
+      .setAppId(cloudProjectNumber)
       .setCallback(({ action, docs }) => {
         const file = docs?.[0];
         if (action === "picked" && file !== undefined) {
@@ -161,7 +163,7 @@ function showPicker(
         } else if (action === "cancel") {
           resolve(null);
         } else if (action === "error") {
-          reject(new DriveProblem("Google Drive could not show its files."));
+          reject(new ProblemToShow("Google Drive could not show its files."));
         }
       })
       .build()
@@ -169,8 +171,7 @@ function showPicker(
   });
 }
 
-/** Makes a new file, leaving any other of the same name as it is. */
-export async function exportFile(
+export async function createFile(
   name: string,
   dataUrl: string,
 ): Promise<ExportedFile> {
@@ -188,7 +189,7 @@ export async function exportFile(
   );
   const session = started.headers.get("Location");
   if (session === null) {
-    throw new DriveProblem(failure);
+    throw new ProblemToShow(failure);
   }
   const saved = await request(
     session,
@@ -215,14 +216,14 @@ async function request(
       Authorization: `Bearer ${token?.value ?? ""}`,
     },
   }).catch(() => {
-    throw new DriveProblem(failure);
+    throw new ProblemToShow(failure);
   });
   if (response.status === 401) {
     token = null;
-    throw new DriveProblem("Google has signed you out. Try again to sign in.");
+    throw new ProblemToShow("Google has signed you out. Try again to sign in.");
   }
   if (!response.ok) {
-    throw new DriveProblem(failure);
+    throw new ProblemToShow(failure);
   }
   return response;
 }

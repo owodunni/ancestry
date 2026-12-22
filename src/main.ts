@@ -7,11 +7,11 @@ import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "./style.css";
 import {
-  DriveProblem,
-  driveKeys,
-  exportFile,
+  createFile,
+  keysBuiltIntoPage,
+  loadDriveScripts,
   pickFile,
-  prepareDrive,
+  ProblemToShow,
   signIn,
   type DriveKeys,
 } from "./drive.ts";
@@ -47,7 +47,7 @@ function unlessStorageFails<T>(use: () => T): T | null {
   }
 }
 
-const googleKeys = driveKeys();
+const googleKeys = keysBuiltIntoPage();
 
 const app = Elm.Main.init({
   node: document.getElementById("app"),
@@ -133,7 +133,13 @@ if (linkedRoom !== null) {
   void joinRoom(linkedRoom.id, linkedRoom.keyText).then(enter);
 }
 
+let sharing = linkedRoom !== null;
+
 app.ports.shareTree.subscribe(() => {
+  if (sharing) {
+    return;
+  }
+  sharing = true;
   void newRoom().then((room) => {
     history.replaceState(null, "", room.link);
     moveSessionTo(sessionKeyFor(room));
@@ -144,6 +150,7 @@ app.ports.shareTree.subscribe(() => {
 app.ports.stopSharing.subscribe(() => {
   connection?.close();
   connection = null;
+  sharing = false;
   history.replaceState(null, "", location.pathname + location.search);
   moveSessionTo(ownSessionKey);
 });
@@ -158,9 +165,8 @@ app.ports.copyToClipboard.subscribe((text) => {
   });
 });
 
-// Elm cannot open a dialog as modal. It closes at once, because nothing
-// behind an open one can take the focus. It opens on the next frame, after
-// Elm has drawn what is in it.
+// Closes at once: nothing behind an open modal can take the focus. Opens on
+// the next frame, once Elm has drawn what is in it.
 app.ports.showDialog.subscribe((shown) => {
   const dialog = document.querySelector("dialog");
   if (!shown) {
@@ -176,52 +182,50 @@ app.ports.showDialog.subscribe((shown) => {
   });
 });
 
-function withDrive(use: (keys: DriveKeys) => Promise<void>): void {
-  if (googleKeys !== null) {
-    use(googleKeys).catch((error: unknown) => {
-      app.ports.driveStopped.send(
-        error instanceof DriveProblem
-          ? error.message
-          : "Google Drive did not answer as expected.",
-      );
-    });
-  }
-}
+function connectDrive(keys: DriveKeys): void {
+  const answer = <T>(
+    asked: Promise<T | null>,
+    send: (value: T) => void,
+  ): void => {
+    asked
+      .then((value) => {
+        if (value === null) {
+          app.ports.driveStopped.send({ problem: null });
+        } else {
+          send(value);
+        }
+      })
+      .catch((error: unknown) => {
+        app.ports.driveStopped.send({
+          problem:
+            error instanceof ProblemToShow
+              ? error.message
+              : "Google Drive did not answer as expected.",
+        });
+      });
+  };
 
-app.ports.prepareDrive.subscribe(() => {
-  if (googleKeys !== null) {
-    void prepareDrive().catch(() => {
+  app.ports.loadDriveScripts.subscribe(() => {
+    loadDriveScripts().catch(() => {
       // Choosing Google Drive tries again, and says so if that fails too.
     });
-  }
-});
-
-app.ports.openFromDrive.subscribe(() => {
-  withDrive(async (keys) => {
-    const file = await pickFile(keys);
-    if (file === null) {
-      app.ports.driveStopped.send(null);
-    } else {
-      app.ports.fileFromDrive.send(file);
-    }
   });
-});
-
-app.ports.signInToDrive.subscribe(() => {
-  withDrive(async (keys) => {
-    if ((await signIn(keys)) === null) {
-      app.ports.driveStopped.send(null);
-    } else {
+  app.ports.openFromDrive.subscribe(() => {
+    answer(pickFile(keys), app.ports.fileFromDrive.send);
+  });
+  app.ports.signInToDrive.subscribe(() => {
+    answer(signIn(keys), () => {
       app.ports.signedInToDrive.send(null);
-    }
+    });
   });
-});
+  app.ports.exportToDrive.subscribe(({ name, dataUrl }) => {
+    answer(createFile(name, dataUrl), app.ports.exportedToDrive.send);
+  });
+}
 
-app.ports.exportToDrive.subscribe(({ name, dataUrl }) => {
-  withDrive(async () => {
-    app.ports.exportedToDrive.send(await exportFile(name, dataUrl));
-  });
-});
+if (googleKeys !== null) {
+  connectDrive(googleKeys);
+}
 
 // Following a link to another room in this tab opens that room.
 addEventListener("hashchange", () => {

@@ -40,7 +40,7 @@ declare module "*.elm" {
           readonly joinedRoom: { send: (link: string) => void };
           readonly receivedFromRoom: { send: (text: string) => void };
           readonly showDialog: Subscription<boolean>;
-          readonly prepareDrive: Subscription<null>;
+          readonly loadDriveScripts: Subscription<null>;
           readonly openFromDrive: Subscription<null>;
           readonly signInToDrive: Subscription<null>;
           readonly exportToDrive: Subscription<{
@@ -52,7 +52,9 @@ declare module "*.elm" {
           readonly exportedToDrive: {
             send: (file: { name: string; link: string }) => void;
           };
-          readonly driveStopped: { send: (problem: string | null) => void };
+          readonly driveStopped: {
+            send: (stopped: { problem: string | null }) => void;
+          };
         };
       };
     };

@@ -60,6 +60,10 @@
     @apply bg-paper font-serif text-ink;
   }
 
+  button {
+    @apply cursor-pointer disabled:cursor-default disabled:opacity-50;
+  }
+
   :focus-visible {
     @apply outline-3 outline-offset-2 outline-gold;
   }

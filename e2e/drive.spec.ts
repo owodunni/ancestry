@@ -10,8 +10,7 @@ import {
   treeJsonIn,
 } from "./helpers.ts";
 
-// Stand-ins for Google: its two scripts, and the files API behind them.
-const signInScript = `
+const fakeSignInScript = `
   window.google = {
     ...window.google,
     accounts: { oauth2: { initTokenClient: (config) => ({
@@ -24,7 +23,7 @@ const signInScript = `
     }) } },
   };`;
 
-const pickerScript = `
+const fakePickerScript = `
   class DocsView {
     setIncludeFolders() { return this; }
     setMode() { return this; }
@@ -92,10 +91,10 @@ async function openWithGoogle(page: Page): Promise<Uploaded> {
     },
   );
   await page.route("https://accounts.google.com/gsi/client", (route) =>
-    route.fulfill({ contentType: "text/javascript", body: signInScript }),
+    route.fulfill({ contentType: "text/javascript", body: fakeSignInScript }),
   );
   await page.route("https://apis.google.com/js/api.js", (route) =>
-    route.fulfill({ contentType: "text/javascript", body: pickerScript }),
+    route.fulfill({ contentType: "text/javascript", body: fakePickerScript }),
   );
   await page.route(
     "https://www.googleapis.com/drive/v3/files/file-1?alt=media*",
