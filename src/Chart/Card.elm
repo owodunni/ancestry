@@ -5,7 +5,8 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Knowledge exposing (Level(..))
-import Layout exposing (Box, Size)
+import Layout exposing (Size)
+import Layout.Lines exposing (Box)
 import Tree exposing (Death(..), Person, PersonId, Tree)
 import Ui exposing (px)
 

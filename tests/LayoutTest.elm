@@ -6,7 +6,9 @@ import Dict exposing (Dict)
 import Expect
 import Fuzz exposing (Fuzzer)
 import Fuzzers
-import Layout exposing (Box, Layout, Segment, SiblingBar)
+import Layout exposing (Layout)
+import Layout.Generations as Generations
+import Layout.Lines as Lines exposing (Box, Segment, SiblingBar)
 import Sample
 import Set
 import Test exposing (Test)
@@ -18,7 +20,7 @@ suite =
     Test.describe "Layout"
         [ Test.test "generations count down from the oldest, with partners side by side" <|
             \() ->
-                Layout.generations Sample.tree
+                Generations.generations Sample.tree
                     |> (\gens -> List.map (\id -> Dict.get id gens) [ "thomas", "maria", "ingrid", "raymond", "david", "lily" ])
                     |> Expect.equal [ Just 0, Just 0, Just 1, Just 2, Just 3, Just 4 ]
         , Test.test "nobody overlaps anybody" <|
@@ -78,7 +80,7 @@ suite =
                             ]
                         }
                 in
-                Layout.generations tree
+                Generations.generations tree
                     |> (\gens -> Maybe.map2 (<) (Dict.get "oldChild" gens) (Dict.get "new" gens))
                     |> Expect.equal (Just True)
         , Test.test "a family not joined to the rest sits below it" <|
@@ -271,7 +273,7 @@ suite =
                     |> Expect.equal []
         , Test.test "parents that list each other as children still finish" <|
             \() ->
-                Layout.generations loop
+                Generations.generations loop
                     |> Dict.size
                     |> Expect.equal 2
         , Test.test "an empty tree lays out to nothing" <|
@@ -388,7 +390,7 @@ stacked clearance bars =
     let
         tracks : Dict ( String, Int ) Int
         tracks =
-            Layout.lowestTracksKeepingClearance clearance bars
+            Lines.lowestTracksKeepingClearance clearance bars
     in
     List.filterMap (\bar -> Dict.get ( bar.family, bar.row ) tracks |> Maybe.map (Tuple.pair bar)) bars
 
