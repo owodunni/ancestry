@@ -23,6 +23,7 @@ type Msg
     | PullTo Float
     | LetGo
     | TapHandle
+    | ForgetPull
 
 
 type Height
@@ -79,6 +80,15 @@ update height msg pull =
 
             else
                 ( Just Down, Nothing )
+
+        ForgetPull ->
+            ( Nothing
+            , if isHeld pull then
+                pull
+
+              else
+                Nothing
+            )
 
 
 distanceDown : Maybe Pull -> Float

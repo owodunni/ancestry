@@ -818,6 +818,29 @@ test("on a phone someone's name peeks up from the bottom, pulls up to their deta
   await expect(sheet).toBeHidden();
 });
 
+test("on a phone the sheet's handle answers the keyboard after a swipe that ended without a click", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  const sheet = page.getByRole("complementary", { name: "Selected person" });
+  const showDetails = sheet.getByRole("button", { name: "Show details" });
+
+  for (const [event, clientY] of [
+    ["pointerdown", 600],
+    ["pointermove", 580],
+    ["pointerup", 580],
+  ] as const) {
+    await showDetails.dispatchEvent(event, { clientY });
+  }
+  await showDetails.press("Enter");
+  await expect(
+    sheet.getByRole("button", { name: "Edit details" }),
+  ).toBeVisible();
+});
+
 test("on a phone the header is one row, with a menu that opens as a sheet from the bottom, and editing in the chart's toolbar", async ({
   page,
 }) => {
@@ -1215,6 +1238,49 @@ test("shares a tree by link, and both tabs see each other's changes", async ({
   ).toBeVisible();
   expect(errors).toEqual([]);
   expect(otherErrors).toEqual([]);
+});
+
+test("someone added while a tab was offline shows in the others once it is back", async ({
+  page,
+  context,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: "Share" }).click();
+  const link = await page
+    .getByRole("textbox", { name: "Link to this tree" })
+    .inputValue();
+  await page.keyboard.press("Escape");
+
+  const other = await context.newPage();
+  let offline = false;
+  let goOffline = (): Promise<void> => Promise.resolve();
+  await other.routeWebSocket(/\/rooms\//, async (socket) => {
+    if (offline) {
+      await socket.close();
+      return;
+    }
+    socket.connectToServer();
+    goOffline = (): Promise<void> => {
+      offline = true;
+      return socket.close();
+    };
+  });
+  await other.goto(link);
+  await expect(other.locator(".card")).toHaveCount(15);
+
+  await goOffline();
+  await other.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await other.getByRole("button", { name: "Edit details" }).click();
+  await other
+    .getByRole("group", { name: "Add a relative" })
+    .getByRole("button", { name: "Child" })
+    .click();
+  await expect(other.locator(".card")).toHaveCount(16);
+  await expect(page.locator(".card")).toHaveCount(15);
+
+  offline = false;
+  await expect(page.locator(".card")).toHaveCount(16);
 });
 
 test("opening Share again before the relay answers does not connect twice", async ({

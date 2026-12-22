@@ -7,6 +7,7 @@ module Layout exposing
     , SiblingBar
     , Size
     , descentStart
+    , generationCount
     , generations
     , layout
     , lowestTracksKeepingClearance
@@ -126,6 +127,14 @@ layout sizeOf tree =
     separateFamiliesLargestFirst tree
         |> List.map (layoutFamily sizeOf)
         |> packFamiliesOnShelves
+
+
+generationCount : Tree -> Int
+generationCount =
+    separateFamiliesLargestFirst
+        >> List.head
+        >> Maybe.map (generations >> Dict.values >> Set.fromList >> Set.size)
+        >> Maybe.withDefault 0
 
 
 packFamiliesOnShelves : List Layout -> Layout

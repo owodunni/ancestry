@@ -98,6 +98,7 @@ type alias OpenFile =
     , tree : Tree
     , treeWithPhotos : Tree
     , layout : Layout
+    , generationCount : Int
     , focus : Maybe Focus
     , hiddenBranches : List Branch
     , branchToggles : List Branch.Toggle
@@ -574,22 +575,25 @@ updateModel msg model =
             ( { model | unopenedSession = Nothing }, Cmd.none )
 
         Select id ->
-            ( mapFile
-                (\file ->
-                    if file.dragDistance > Ui.maxClickWobble then
-                        file
+            let
+                selected : Model
+                selected =
+                    mapFile
+                        (\file ->
+                            if file.dragDistance > Ui.maxClickWobble then
+                                file
 
-                    else if selectedPerson file == Just id then
-                        closePanel file
+                            else if selectedPerson file == Just id then
+                                closePanel file
 
-                    else
-                        file
-                            |> reveal id
-                            |> showPanel (Just (PersonPanel id)) (file.editing && selectedPerson file /= Nothing)
-                )
-                model
-            , Cmd.none
-            )
+                            else
+                                file
+                                    |> reveal id
+                                    |> showPanel (Just (PersonPanel id)) (file.editing && selectedPerson file /= Nothing)
+                        )
+                        model
+            in
+            ( selected, zoomToFitIfFocusChanged model selected )
 
         SetFeatured id featured ->
             ( editPerson id (\p -> { p | featured = featured }) model
@@ -627,7 +631,11 @@ updateModel msg model =
 
                 Nothing ->
                     pulled
-            , Cmd.none
+            , if sheetMsg == Sheet.LetGo then
+                afterTheClickEndingADrag (SheetMsg Sheet.ForgetPull)
+
+              else
+                Cmd.none
             )
 
         TypeInto field text ->
@@ -726,7 +734,7 @@ updateModel msg model =
                             )
                         |> mapFile (selectForEditing ids.person)
             in
-            ( added, focusField (PersonDetail.label Given) )
+            ( added, Cmd.batch [ focusField (PersonDetail.label Given), zoomToFitIfFocusChanged model added ] )
 
         AddPerson ->
             ( addPerson model, Cmd.batch [ focusField (PersonDetail.label Given), zoomToFit ] )
@@ -808,23 +816,24 @@ updateModel msg model =
         ReceivedFromRoom text ->
             case Room.decode text of
                 Just (Room.Greeting theirs) ->
-                    ( Maybe.map (\document -> reconcileWith document model) theirs |> Maybe.withDefault model
-                    , model.file
-                        |> Maybe.map (\file -> sendAllToRoom (Room.Copy file.document :: Room.photos file.media))
-                        |> Maybe.withDefault Cmd.none
+                    let
+                        ( reconciled, showChanges ) =
+                            theirs |> Maybe.map (\document -> reconcileWith document model) |> Maybe.withDefault ( model, Cmd.none )
+                    in
+                    ( reconciled
+                    , Cmd.batch
+                        [ model.file
+                            |> Maybe.map (\file -> sendAllToRoom (Room.Copy file.document :: Room.photos file.media))
+                            |> Maybe.withDefault Cmd.none
+                        , showChanges
+                        ]
                     )
 
                 Just (Room.Photo path dataUrl) ->
                     addPhoto path dataUrl model
 
                 Just (Room.Copy theirs) ->
-                    ( reconcileWith theirs model
-                    , if model.file == Nothing then
-                        zoomToFit
-
-                      else
-                        relayoutAfterRepaint
-                    )
+                    reconcileWith theirs model
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -933,7 +942,7 @@ updateModel msg model =
                     ( { model | file = Just { file | pressedPointers = Dict.remove id file.pressedPointers } }
                     , Cmd.batch
                         [ settleAfterPause file.cameraMoves
-                        , forgetDragAfterItsClick
+                        , afterTheClickEndingADrag ForgetDrag
                         ]
                     )
 
@@ -1053,6 +1062,7 @@ openFile name ( document, media ) =
     , tree = tree
     , treeWithPhotos = Media.withPhotos media tree
     , layout = layout
+    , generationCount = Layout.generationCount tree
     , focus = Nothing
     , hiddenBranches = []
     , branchToggles = Branch.toggles { whole = tree, hidden = [], layout = layout }
@@ -1082,8 +1092,7 @@ addPerson model =
     in
     { model | seed = seed }
         |> editAndRecord (\tieBreaker -> Document.addPerson tieBreaker ids.person)
-        -- A focus on someone else would hide them.
-        |> mapFile (\file -> selectForEditing ids.person { file | focus = Nothing })
+        |> mapFile (selectForEditing ids.person)
 
 
 selectForEditing : PersonId -> OpenFile -> OpenFile
@@ -1114,9 +1123,9 @@ settleAfterPause cameraMoves =
 
 {-| A timeout runs after the click event that follows the pointerup, if any.
 -}
-forgetDragAfterItsClick : Cmd Msg
-forgetDragAfterItsClick =
-    Process.sleep 0 |> Task.perform (\_ -> ForgetDrag)
+afterTheClickEndingADrag : Msg -> Cmd Msg
+afterTheClickEndingADrag msg =
+    Process.sleep 0 |> Task.perform (\_ -> msg)
 
 
 forgetDraft : Model -> Model
@@ -1183,7 +1192,7 @@ closePanel file =
 
 showPanel : Maybe Panel -> Bool -> OpenFile -> OpenFile
 showPanel shown editing file =
-    { file | openPanel = shown, editing = editing, draft = Nothing, linkForm = emptyLinkForm }
+    { file | openPanel = shown, editing = editing, draft = Nothing, linkForm = emptyLinkForm, photoProblem = Nothing }
 
 
 relayout : OpenFile -> OpenFile
@@ -1199,6 +1208,7 @@ relayout file =
     in
     { file
         | layout = layout
+        , generationCount = Layout.generationCount file.tree
         , branchToggles = Branch.toggles { whole = focused, hidden = file.hiddenBranches, layout = layout }
     }
 
@@ -1270,15 +1280,32 @@ toggleBranch branch file =
 reveal : PersonId -> OpenFile -> OpenFile
 reveal id file =
     let
+        focusShowingThem : Maybe Focus
+        focusShowingThem =
+            if Dict.member id (focusedTree file).people then
+                file.focus
+
+            else
+                Nothing
+
         stillHidden : List Branch
         stillHidden =
-            Branch.withoutThoseHiding id (focusedTree file) file.hiddenBranches
+            Branch.withoutThoseHiding id (focusedTree { file | focus = focusShowingThem }) file.hiddenBranches
     in
-    if stillHidden == file.hiddenBranches then
+    if focusShowingThem == file.focus && stillHidden == file.hiddenBranches then
         file
 
     else
-        relayout { file | hiddenBranches = stillHidden }
+        relayout { file | focus = focusShowingThem, hiddenBranches = stillHidden }
+
+
+zoomToFitIfFocusChanged : Model -> Model -> Cmd Msg
+zoomToFitIfFocusChanged before after =
+    if Maybe.map .focus before.file == Maybe.map .focus after.file then
+        Cmd.none
+
+    else
+        zoomToFit
 
 
 zoomToFit : Cmd Msg
@@ -1507,14 +1534,14 @@ withDocument document file =
 {-| Their changes join ours without being undoable here: undo only reverts
 what was done in this tab.
 -}
-reconcileWith : Document -> Model -> Model
+reconcileWith : Document -> Model -> ( Model, Cmd Msg )
 reconcileWith theirs model =
     case model.file of
         Just file ->
-            { model | file = Just (withDocument (Document.reconcile file.document theirs) file) }
+            ( { model | file = Just (withDocument (Document.reconcile file.document theirs) file) }, relayoutAfterRepaint )
 
         Nothing ->
-            { model | file = Just (openFile ((Document.toTree theirs).name ++ Archive.extension) ( theirs, Media.empty )) }
+            ( { model | file = Just (openFile ((Document.toTree theirs).name ++ Archive.extension) ( theirs, Media.empty )) }, zoomToFit )
 
 
 sendAllToRoom : List Room.Message -> Cmd msg
@@ -2102,9 +2129,7 @@ whoseLineage tree { on, lineage } =
     Tree.person on tree
         |> Maybe.map
             (\p ->
-                p.given
-                    ++ " "
-                    ++ p.surname
+                fullName p
                     ++ "’s "
                     ++ (case lineage of
                             Ancestors ->
@@ -2142,16 +2167,12 @@ viewPartShown shown =
 
 
 generationsSurnamesAndSpan : OpenFile -> String
-generationsSurnamesAndSpan { tree, layout } =
+generationsSurnamesAndSpan { tree, generationCount } =
     if Dict.isEmpty tree.people then
         ""
 
     else
         let
-            generations : Int
-            generations =
-                List.length layout.bands
-
             earliest : String
             earliest =
                 Dict.values tree.people |> List.filterMap Tree.birthYear |> List.minimum |> Maybe.map String.fromInt |> Maybe.withDefault "?"
@@ -2160,7 +2181,7 @@ generationsSurnamesAndSpan { tree, layout } =
             surnames =
                 List.length (Tree.surnames tree)
         in
-        String.fromInt generations ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
+        String.fromInt generationCount ++ " generations · " ++ String.fromInt surnames ++ " surnames · " ++ earliest ++ " – today"
 
 
 viewPersonPanel : Tree -> Maybe Focus -> Person -> List (Html Msg)
