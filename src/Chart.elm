@@ -6,6 +6,7 @@ cards are joined, with their marriage hung below, and lines lead down to
 their children.
 -}
 
+import Branch exposing (Branch)
 import Camera exposing (Camera)
 import Date
 import Dict exposing (Dict)
@@ -30,6 +31,8 @@ type alias Config msg =
     , layout : Layout
     , selected : Maybe PersonId
     , onSelect : PersonId -> msg
+    , branchToggles : List Branch.Toggle
+    , onToggleBranch : Branch -> msg
     , camera : Camera
     , settledZoom : Float
     , moving : Bool
@@ -96,12 +99,12 @@ view config =
                 )
             ]
             -- Lazy so that panning and zooming leave the cards alone.
-            [ Html.Lazy.lazy4 viewDrawing config.onSelect config.tree config.layout config.selected ]
+            [ Html.Lazy.lazy6 viewDrawing config.onSelect config.onToggleBranch config.tree config.layout config.branchToggles config.selected ]
         ]
 
 
-viewDrawing : (PersonId -> msg) -> Tree -> Layout -> Maybe PersonId -> Html msg
-viewDrawing onSelect tree layout selected =
+viewDrawing : (PersonId -> msg) -> (Branch -> msg) -> Tree -> Layout -> List Branch.Toggle -> Maybe PersonId -> Html msg
+viewDrawing onSelect onToggleBranch tree layout branchToggles selected =
     let
         styles : Dict String ( String, String )
         styles =
@@ -132,6 +135,7 @@ viewDrawing onSelect tree layout selected =
                                 |> Maybe.map (viewCard onSelect tree selected (isFaded p.id) styles p)
                         )
                )
+            ++ List.map (viewBranchToggle onToggleBranch) branchToggles
         )
 
 
@@ -236,6 +240,42 @@ viewMarriage isFaded boxes family =
                         ]
                         [ weddingRings, Html.text (marriageYears family.marriage) ]
                 )
+
+
+viewBranchToggle : (Branch -> msg) -> Branch.Toggle -> Html msg
+viewBranchToggle onToggle toggle =
+    let
+        ( action, sign ) =
+            if toggle.hidden then
+                ( "Show", "M4 8h8M8 4v8" )
+
+            else
+                ( "Hide", "M4 8h8" )
+
+        ( relatives, place ) =
+            case toggle.branch of
+                Branch.AncestorsOf _ ->
+                    ( "ancestors", "branch-toggle--above" )
+
+                Branch.DescendantsOf _ ->
+                    ( "descendants", "branch-toggle--below" )
+
+        label : String
+        label =
+            action ++ " " ++ relatives ++ " of " ++ toggle.name
+    in
+    Html.button
+        [ Attr.type_ "button"
+        , Attr.classList [ ( "branch-toggle " ++ place, True ), ( "is-hiding", toggle.hidden ) ]
+        , Attr.style "left" (px toggle.x)
+        , Attr.style "top" (px toggle.y)
+        , Attr.attribute "aria-label" label
+        , Attr.title label
+        , Events.onClick (onToggle toggle.branch)
+        ]
+        [ Svg.svg [ SvgAttr.viewBox "0 0 16 16", SvgAttr.width "16", SvgAttr.height "16", Attr.attribute "aria-hidden" "true" ]
+            [ Svg.path [ SvgAttr.d sign, SvgAttr.fill "none", SvgAttr.stroke "currentColor", SvgAttr.strokeWidth "2" ] [] ]
+        ]
 
 
 weddingRings : Html msg

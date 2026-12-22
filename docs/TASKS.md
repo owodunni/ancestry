@@ -68,7 +68,7 @@ than the current layout (62–69k px).
 - [ ] Line routing: each family's line across at its own height between
       rows, small hops where lines cross, rounded corners.
 - [ ] Manual adjustments: pin a card, choose which house goes left or
-      right, collapse side branches; saved in the file, in tags of our own.
+      right; saved in the file, in tags of our own.
 - [ ] Reference: compare against elkjs's layered layout on a large real
       GEDCOM to judge the result.
 
@@ -83,6 +83,11 @@ than the current layout (62–69k px).
       wheel to pan, Ctrl+wheel or pinch to zoom around the pointer; cards
       change detail and text redraws sharp only once a gesture settles.
 - [x] Focus on a person; choose ancestors, descendants or both.
+- [x] Hide branches: a minus on the line above someone married hides the
+      family they came from, one below a couple hides their descendants, and
+      a plus shows them again (`src/Branch.elm`). Choosing someone hidden
+      shows their branch.
+- [ ] Remember hidden branches when the page is reloaded.
 - [ ] Visual style: palette, typography, ornaments, optional family shields
       (CK3-inspired, original art).
 - [x] Importance levels from how much is known (dates, places, occupation,

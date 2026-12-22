@@ -1,5 +1,6 @@
 port module Main exposing (Dialog(..), Draft, Flags, Focus, LinkForm, Model, Msg(..), OpenFile, OpenMenu(..), Panel, Pointer, ResizedPhoto, UnopenedSession, exportName, init, main, selectedPerson, sessionOf, start, update, view)
 
+import Branch exposing (Branch(..))
 import Browser
 import Browser.Dom as Dom
 import Browser.Events
@@ -98,6 +99,8 @@ type alias OpenFile =
     , treeWithPhotos : Tree
     , layout : Layout
     , focus : Maybe Focus
+    , hiddenBranches : List Branch
+    , branchToggles : List Branch.Toggle
     , openPanel : Maybe Panel
     , editing : Bool
 
@@ -307,6 +310,7 @@ type Msg
     | ReceivedFromRoom String
     | FocusOn PersonId Lineage
     | ShowWholeTree
+    | ToggleBranch Branch
     | Relayout
     | ZoomBy Float
     | ZoomAround Float Point
@@ -578,7 +582,9 @@ updateModel msg model =
                         closePanel file
 
                     else
-                        showPanel (Just (PersonPanel id)) (file.editing && selectedPerson file /= Nothing) file
+                        file
+                            |> reveal id
+                            |> showPanel (Just (PersonPanel id)) (file.editing && selectedPerson file /= Nothing)
                 )
                 model
             , Cmd.none
@@ -815,7 +821,20 @@ updateModel msg model =
             refocus (Just (Focus id lineage)) model
 
         ShowWholeTree ->
-            refocus Nothing model
+            refocus Nothing (mapFile (\file -> { file | hiddenBranches = [] }) model)
+
+        ToggleBranch branch ->
+            ( mapFile
+                (\file ->
+                    if file.dragDistance > Ui.maxClickWobble then
+                        file
+
+                    else
+                        toggleBranch branch file
+                )
+                model
+            , Cmd.none
+            )
 
         Relayout ->
             ( mapFile relayout model, Cmd.none )
@@ -1010,6 +1029,10 @@ openFile name ( document, media ) =
         tree : Tree
         tree =
             Document.toTree document
+
+        layout : Layout
+        layout =
+            layoutOf tree tree
     in
     { name = name
     , document = document
@@ -1017,8 +1040,10 @@ openFile name ( document, media ) =
     , history = History.empty
     , tree = tree
     , treeWithPhotos = Media.withPhotos media tree
-    , layout = layoutOf tree Nothing
+    , layout = layout
     , focus = Nothing
+    , hiddenBranches = []
+    , branchToggles = Branch.toggles { whole = tree, hidden = [], boxes = layout.boxes }
     , openPanel = Nothing
     , editing = False
     , draft = Nothing
@@ -1051,7 +1076,7 @@ addPerson model =
 selectForEditing : PersonId -> OpenFile -> OpenFile
 selectForEditing id file =
     if Dict.member id file.tree.people then
-        relayout (showPanel (Just (PersonPanel id)) True file)
+        relayout (reveal id (showPanel (Just (PersonPanel id)) True file))
 
     else
         file
@@ -1117,7 +1142,97 @@ showPanel shown editing file =
 
 relayout : OpenFile -> OpenFile
 relayout file =
-    { file | layout = layoutOf file.tree file.focus }
+    let
+        focused : Tree
+        focused =
+            focusedTree file
+
+        layout : Layout
+        layout =
+            layoutOf file.tree (Branch.hideAll file.hiddenBranches focused)
+    in
+    { file
+        | layout = layout
+        , branchToggles = Branch.toggles { whole = focused, hidden = file.hiddenBranches, boxes = layout.boxes }
+    }
+
+
+focusedTree : OpenFile -> Tree
+focusedTree { focus, tree } =
+    case focus of
+        Just { on, lineage } ->
+            Tree.focus lineage on tree
+
+        Nothing ->
+            tree
+
+
+{-| Keeps the card the toggle belongs to where it is on the screen.
+-}
+toggleBranch : Branch -> OpenFile -> OpenFile
+toggleBranch branch file =
+    let
+        toggled : OpenFile
+        toggled =
+            relayout
+                { file
+                    | hiddenBranches =
+                        if List.member branch file.hiddenBranches then
+                            List.filter ((/=) branch) file.hiddenBranches
+
+                        else
+                            file.hiddenBranches ++ [ branch ]
+                }
+
+        partners : List PersonId
+        partners =
+            case branch of
+                AncestorsOf id ->
+                    [ id ]
+
+                DescendantsOf familyId ->
+                    file.tree.families |> List.filter (\family -> family.id == familyId) |> List.concatMap .partners
+
+        cardMoved : Maybe ( Float, Float )
+        cardMoved =
+            partners
+                |> List.filterMap
+                    (\id ->
+                        Maybe.map2 (\before after -> ( after.x - before.x, after.y - before.y ))
+                            (Dict.get id file.layout.boxes)
+                            (Dict.get id toggled.layout.boxes)
+                    )
+                |> List.head
+
+        ( dx, dy ) =
+            Maybe.withDefault ( 0, 0 ) cardMoved
+
+        selectedIsHidden : Bool
+        selectedIsHidden =
+            Maybe.map (\id -> Dict.member id file.layout.boxes && not (Dict.member id toggled.layout.boxes)) (selectedPerson file)
+                |> Maybe.withDefault False
+    in
+    { toggled | camera = Camera.panBy (-dx * file.camera.zoom) (-dy * file.camera.zoom) file.camera }
+        |> (if selectedIsHidden then
+                closePanel
+
+            else
+                identity
+           )
+
+
+reveal : PersonId -> OpenFile -> OpenFile
+reveal id file =
+    let
+        stillHidden : List Branch
+        stillHidden =
+            Branch.withoutThoseHiding id (focusedTree file) file.hiddenBranches
+    in
+    if stillHidden == file.hiddenBranches then
+        file
+
+    else
+        relayout { file | hiddenBranches = stillHidden }
 
 
 zoomToFit : Cmd Msg
@@ -1236,18 +1351,11 @@ pointInView =
 
 
 {-| Cards are sized from the whole tree, so that a card shows the same facts
-whether or not the focus hides the people they mention.
+whether or not the people they mention are hidden.
 -}
-layoutOf : Tree -> Maybe Focus -> Layout
-layoutOf tree focus =
-    Layout.layout (Chart.sizeOf tree)
-        (case focus of
-            Just { on, lineage } ->
-                Tree.focus lineage on tree
-
-            Nothing ->
-                tree
-        )
+layoutOf : Tree -> Tree -> Layout
+layoutOf wholeTree =
+    Layout.layout (Chart.sizeOf wholeTree)
 
 
 refocus : Maybe Focus -> Model -> ( Model, Cmd Msg )
@@ -1865,6 +1973,8 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
                     , layout = layout
                     , selected = selected
                     , onSelect = Select
+                    , branchToggles = file.branchToggles
+                    , onToggleBranch = ToggleBranch
                     , camera = camera
                     , settledZoom = settledZoom
                     , moving = moving
@@ -1877,9 +1987,12 @@ viewTree sheetPull ({ treeWithPhotos, photoProblem, history, layout, focus, edit
               else
                 Html.text ""
             , viewToolbar { coveredOnPhone = file.openPanel /= Nothing } history camera.zoom
-            , focus
-                |> Maybe.andThen (\{ on, lineage } -> Tree.person on treeWithPhotos |> Maybe.map (viewFocus lineage))
-                |> viewMaybe identity
+            , case List.filterMap identity [ Maybe.andThen (whoseLineage treeWithPhotos) focus, howManyHidden file ] of
+                [] ->
+                    Html.text ""
+
+                partsShown ->
+                    viewPartShown (String.join " · " partsShown)
             ]
         , case file.openPanel of
             Just TreePanel ->
@@ -1933,23 +2046,46 @@ viewToolbar { coveredOnPhone } history zoom =
         ]
 
 
-viewFocus : Lineage -> Person -> Html Msg
-viewFocus lineage p =
-    let
-        shown : String
-        shown =
-            case lineage of
-                Ancestors ->
-                    "ancestors"
+whoseLineage : Tree -> Focus -> Maybe String
+whoseLineage tree { on, lineage } =
+    Tree.person on tree
+        |> Maybe.map
+            (\p ->
+                p.given
+                    ++ " "
+                    ++ p.surname
+                    ++ "’s "
+                    ++ (case lineage of
+                            Ancestors ->
+                                "ancestors"
 
-                Descendants ->
-                    "descendants"
+                            Descendants ->
+                                "descendants"
 
-                Both ->
-                    "ancestors and descendants"
-    in
+                            Both ->
+                                "ancestors and descendants"
+                       )
+            )
+
+
+howManyHidden : OpenFile -> Maybe String
+howManyHidden file =
+    if List.isEmpty file.hiddenBranches then
+        Nothing
+
+    else
+        case Dict.size (Dict.diff (focusedTree file).people file.layout.boxes) of
+            0 ->
+                Nothing
+
+            count ->
+                Just (String.fromInt count ++ " hidden")
+
+
+viewPartShown : String -> Html Msg
+viewPartShown shown =
     Html.div [ Attr.class "absolute top-4 left-4 flex items-center gap-3 rounded-lg border border-rule bg-card py-1 pr-1 pl-3.5 font-sans text-[15px] shadow-sm print:hidden" ]
-        [ Html.p [] [ Html.text (p.given ++ " " ++ p.surname ++ "’s " ++ shown) ]
+        [ Html.p [] [ Html.text shown ]
         , textButton [ Events.onClick ShowWholeTree ] "Show whole tree"
         ]
 

@@ -1,5 +1,6 @@
 module MainTest exposing (suite)
 
+import Branch exposing (Branch(..))
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Camera exposing (Camera)
@@ -470,6 +471,64 @@ suite =
                         [ Query.has [ Selector.text "Margaret Okafor’s descendants" ]
                         , button "Show whole tree" >> Event.simulate Event.click >> Event.expect ShowWholeTree
                         ]
+        , Test.test "a minus hides a couple's descendants and says how many, until its plus shows them again" <|
+            \() ->
+                let
+                    pruned : Model
+                    pruned =
+                        step (ToggleBranch (DescendantsOf "margaret-raymond")) opened
+                in
+                Expect.all
+                    [ \_ -> Main.view opened |> Query.fromHtml |> labelledButton "Hide descendants of Margaret and Raymond" |> Event.simulate Event.click |> Event.expect (ToggleBranch (DescendantsOf "margaret-raymond"))
+                    , \_ -> pruned |> cardIds |> List.filter (\id -> List.member id [ "grace", "samuel", "david", "lily", "raymond" ]) |> Expect.equal [ "raymond" ]
+                    , \_ -> Main.view pruned |> Query.fromHtml |> Query.has [ Selector.text "4 hidden" ]
+                    , \_ -> Main.view pruned |> Query.fromHtml |> labelledButton "Show descendants of Margaret and Raymond" |> Event.simulate Event.click |> Event.expect (ToggleBranch (DescendantsOf "margaret-raymond"))
+                    , \_ -> pruned |> step (ToggleBranch (DescendantsOf "margaret-raymond")) |> cardIds |> Expect.equal (cardIds opened)
+                    , \_ -> pruned |> step ShowWholeTree |> cardIds |> Expect.equal (cardIds opened)
+                    ]
+                    ()
+        , Test.test "hiding a branch keeps the couple it hangs from where it is on the screen" <|
+            \() ->
+                let
+                    onScreen : Model -> Maybe Camera.Point
+                    onScreen model =
+                        Maybe.map2 Camera.chartToView
+                            (cameraOf model)
+                            (model.file |> Maybe.andThen (.layout >> .boxes >> Dict.get "grace") |> Maybe.map (\box -> { x = box.x, y = box.y }))
+
+                    zoomed : Model
+                    zoomed =
+                        step (StepZoomAround 0.5 origin) opened
+                in
+                step (ToggleBranch (AncestorsOf "grace")) zoomed
+                    |> Expect.all
+                        [ onScreen >> Expect.equal (onScreen zoomed)
+                        , cardIds >> Expect.equal [ "david", "grace", "lily" ]
+                        ]
+        , Test.test "choosing someone hidden, or adding someone there, shows their branch again" <|
+            \() ->
+                let
+                    pruned : Model
+                    pruned =
+                        opened
+                            |> step (ToggleBranch (AncestorsOf "ingrid"))
+                            |> step (ToggleBranch (DescendantsOf "margaret-raymond"))
+
+                    count : Model -> Int
+                    count =
+                        cardIds >> List.length
+                in
+                [ pruned, step (Select "lily") pruned, step (AddRelative "margaret" (Child (Just "margaret-raymond"))) pruned ]
+                    |> List.map count
+                    |> Expect.equal [ 15 - 2 - 4, 15 - 2, 15 - 2 + 1 ]
+        , Test.test "hiding the branch with the selected person closes their panel" <|
+            \() ->
+                opened
+                    |> step (Select "lily")
+                    |> step (ToggleBranch (DescendantsOf "margaret-raymond"))
+                    |> .file
+                    |> Maybe.andThen Main.selectedPerson
+                    |> Expect.equal Nothing
         , Test.test "the panel lists the details but not photo or story" <|
             \() ->
                 Main.view (step (Select "johan") opened)
@@ -1361,6 +1420,11 @@ emptyBytes =
 origin : Camera.Point
 origin =
     { x = 0, y = 0 }
+
+
+cardIds : Model -> List PersonId
+cardIds =
+    .file >> Maybe.map (.layout >> .boxes >> Dict.keys) >> Maybe.withDefault []
 
 
 zoomOf : Model -> Maybe Float

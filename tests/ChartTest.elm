@@ -112,6 +112,8 @@ atZoom zoom =
     , layout = Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
     , selected = Nothing
     , onSelect = identity
+    , branchToggles = []
+    , onToggleBranch = \_ -> ""
     , camera = { x = 0, y = 0, zoom = zoom }
     , settledZoom = zoom
     , moving = False
