@@ -69,6 +69,12 @@ suite =
                         , "0 TRLR"
                         , ""
                         ]
+        , Test.test "leaves out characters GEDCOM 7 allows nowhere" <|
+            \() ->
+                written { tiny | people = Dict.fromList [ ( "tom", { tom | surname = "Hart\u{FFFE}\u{FFFF}\u{0001}ley" } ) ] }
+                    |> String.lines
+                    |> List.member "1 NAME Tom /Hartley/"
+                    |> Expect.equal True
         , Test.test "lines from an older file are put the way GEDCOM 7 has them" <|
             \() ->
                 rewritten
@@ -304,7 +310,7 @@ treeWithValidIds =
 
 tidy : String -> String
 tidy =
-    String.filter (\char -> Char.toCode char >= 0x20 && (Char.toCode char < 0x7F || Char.toCode char > 0x9F))
+    String.filter (\char -> Char.toCode char >= 0x20 && (Char.toCode char < 0x7F || Char.toCode char > 0x9F) && not (List.member (Char.toCode char) [ 0xFFFE, 0xFFFF ]))
         >> String.trim
 
 
