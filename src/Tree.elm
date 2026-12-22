@@ -328,7 +328,9 @@ focus lineage id tree =
     keepOnly (\member -> Set.member member kept) tree
 
 
-{-| Only these people, and the families that still join any of them.
+{-| Only these people, and the families that still join any of them. A parent
+alone keeps their family without its children, as it still shapes the lines
+from their card.
 -}
 keepOnly : (PersonId -> Bool) -> Tree -> Tree
 keepOnly kept tree =
@@ -341,8 +343,11 @@ keepOnly kept tree =
         | people = Dict.filter (\member _ -> kept member) tree.people
         , families =
             tree.families
+                |> List.filter
+                    (\family ->
+                        List.length (keep (family.partners ++ family.children)) > 1 || (List.length family.partners == 1 && List.all kept family.partners)
+                    )
                 |> List.map (\family -> { family | partners = keep family.partners, children = keep family.children })
-                |> List.filter (\family -> List.length family.partners + List.length family.children > 1)
     }
 
 
