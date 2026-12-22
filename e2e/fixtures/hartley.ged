@@ -1,0 +1,220 @@
+0 HEAD
+1 GEDC
+2 VERS 7.0
+1 SOUR ANCESTRY_CHART
+2 NAME Ancestry
+2 _TREE The Hartley family
+1 DATE 21 DEC 2025
+2 TIME 00:00:00Z
+0 @ALBERT@ INDI
+1 NAME Albert /Hartley/
+1 BIRT
+2 DATE 1894
+2 PLAC Leeds
+1 DEAT
+2 DATE 1968
+2 PLAC Hull
+1 OCCU Dock labourer
+1 FAMC @F1@
+1 FAMS @F3@
+1 _SOURCES 3
+0 @DAVID@ INDI
+1 NAME David /Chen/
+1 BIRT
+2 DATE 1950
+2 PLAC Hong Kong
+1 FAMS @F5@
+1 _SOURCES 1
+0 @ELLEN@ INDI
+1 NAME Ellen /Byrne/
+2 TYPE BIRTH
+1 NAME Ellen /Hartley/
+2 TYPE MARRIED
+1 BIRT
+2 DATE 1866
+2 PLAC Cork
+1 DEAT
+2 DATE 1940
+2 PLAC Leeds
+1 FAMS @F1@
+1 _SOURCES 3
+0 @GRACE@ INDI
+1 NAME Grace /Okafor/
+2 TYPE BIRTH
+1 NAME Grace /Chen/
+2 TYPE MARRIED
+1 BIRT
+2 DATE 1952
+2 PLAC London
+1 OCCU Librarian
+1 FAMC @F4@
+1 FAMS @F5@
+1 OBJE @O1@
+1 _SOURCES 2
+0 @INGRID@ INDI
+1 NAME Ingrid /Lindqvist/
+2 TYPE BIRTH
+1 NAME Ingrid /Hartley/
+2 TYPE MARRIED
+1 BIRT
+2 DATE 1899
+2 PLAC Hull
+1 DEAT
+2 DATE 1987
+2 PLAC Hull
+1 OCCU Seamstress
+1 FAMC @F2@
+1 FAMS @F3@
+1 OBJE @O1@
+1 _SOURCES 4
+0 @JOHAN@ INDI
+1 NAME Johan /Lindqvist/
+1 BIRT
+2 DATE 1870
+2 PLAC Gothenburg
+1 DEAT
+2 DATE 1944
+2 PLAC Hull
+1 OCCU Ship’s carpenter
+1 FAMS @F2@
+1 NOTE Sailed from Gothenburg to Hull in 1896 as a ship’s carpenter and stayed.
+1 OBJE @O1@
+1 _SOURCES 5
+0 @LILY@ INDI
+1 NAME Lily /Chen/
+1 BIRT
+2 DATE 1984
+2 PLAC London
+1 OCCU Architect
+1 FAMC @F5@
+1 NOTE Started this tree in 2024 from her grandmother’s photo albums.
+1 OBJE @O1@
+1 _FEATURED Y
+1 _SOURCES 2
+0 @MARGARET@ INDI
+1 NAME Margaret /Hartley/
+2 TYPE BIRTH
+1 NAME Margaret /Okafor/
+2 TYPE MARRIED
+1 BIRT
+2 DATE 1925
+2 PLAC Hull
+1 DEAT
+2 DATE 2011
+2 PLAC London
+1 OCCU Nurse
+1 FAMC @F3@
+1 FAMS @F4@
+1 NOTE Trained as a nurse in London, where she met Raymond.
+1 OBJE @O1@
+1 _SOURCES 5
+0 @MARIA@ INDI
+1 NAME Maria /Svensson/
+2 TYPE BIRTH
+1 NAME Maria /Lindqvist/
+2 TYPE MARRIED
+1 DEAT
+2 DATE 1921
+2 PLAC Hull
+1 FAMS @F2@
+1 _SOURCES 1
+0 @PETER@ INDI
+1 NAME Peter /Hartley/
+1 BIRT
+2 DATE 1928
+2 PLAC Hull
+1 DEAT
+2 DATE 1930
+1 FAMC @F3@
+1 _SOURCES 1
+0 @RAYMOND@ INDI
+1 NAME Raymond /Okafor/
+1 BIRT
+2 DATE 1922
+2 PLAC Lagos
+1 DEAT
+2 DATE 1999
+2 PLAC London
+1 OCCU Engineer
+1 FAMS @F4@
+1 OBJE @O1@
+1 _SOURCES 3
+0 @ROSE@ INDI
+1 NAME Rose /Hartley/
+1 BIRT
+2 DATE 1897
+2 PLAC Leeds
+1 DEAT Y
+1 FAMC @F1@
+1 _SOURCES 1
+0 @SAMUEL@ INDI
+1 NAME Samuel /Okafor/
+1 BIRT
+2 DATE 1955
+2 PLAC London
+1 DEAT
+2 DATE 2019
+2 PLAC Leeds
+1 FAMC @F4@
+1 _SOURCES 2
+0 @THOMAS@ INDI
+1 NAME Thomas /Hartley/
+1 BIRT
+2 DATE 1862
+2 PLAC Leeds
+1 DEAT
+2 DATE 1931
+2 PLAC Leeds
+1 OCCU Wool comber
+1 FAMS @F1@
+1 _SOURCES 4
+0 @WILLIAM@ INDI
+1 NAME William /Hartley/
+1 BIRT
+2 DATE 1891
+2 PLAC Leeds
+1 DEAT
+2 DATE 1917
+2 PLAC Passchendaele
+1 OCCU Soldier
+1 FAMC @F1@
+1 NOTE Killed at Passchendaele, aged 26. His letters home survive.
+1 OBJE @O1@
+1 _FEATURED Y
+1 _SOURCES 6
+0 @F1@ FAM
+1 HUSB @THOMAS@
+1 WIFE @ELLEN@
+1 CHIL @WILLIAM@
+1 CHIL @ALBERT@
+1 CHIL @ROSE@
+1 MARR
+2 DATE 1889
+0 @F2@ FAM
+1 HUSB @JOHAN@
+1 WIFE @MARIA@
+1 CHIL @INGRID@
+0 @F3@ FAM
+1 HUSB @ALBERT@
+1 WIFE @INGRID@
+1 CHIL @MARGARET@
+1 CHIL @PETER@
+1 MARR
+2 DATE 1922
+0 @F4@ FAM
+1 HUSB @MARGARET@
+1 WIFE @RAYMOND@
+1 CHIL @GRACE@
+1 CHIL @SAMUEL@
+1 MARR
+2 DATE 1950
+0 @F5@ FAM
+1 HUSB @GRACE@
+1 WIFE @DAVID@
+1 CHIL @LILY@
+1 MARR
+2 DATE 1981
+0 @O1@ OBJE
+1 FILE data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2052%2064'>%20<rect%20width='52'%20height='64'%20fill='%23d9cfbd'/>%20<circle%20cx='26'%20cy='23'%20r='9'%20fill='%238a7c66'/>%20<path%20d='M8%2064c0-13%208-21%2018-21s18%208%2018%2021z'%20fill='%238a7c66'/>%20</svg>
+2 FORM image/jpeg
+0 TRLR

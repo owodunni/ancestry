@@ -45,7 +45,7 @@ const fakePickerScript = `
         button.onclick = () => { picker.remove(); this.callback(answer); };
         picker.append(button);
       };
-      choice("hartley.json", { action: "picked", docs: [{ id: "file-1", name: "hartley.json" }] });
+      choice("hartley.ged", { action: "picked", docs: [{ id: "file-1", name: "hartley.ged" }] });
       choice("Cancel", { action: "cancel" });
       picker.style = "position: fixed; inset: 0; z-index: 1001";
       document.body.append(picker);
@@ -153,7 +153,7 @@ test("imports a tree picked from Google Drive", async ({ page }) => {
     "data-scope",
     "https://www.googleapis.com/auth/drive.file",
   );
-  await page.getByRole("button", { name: "hartley.json" }).click();
+  await page.getByRole("button", { name: "hartley.ged" }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "The Hartley family",

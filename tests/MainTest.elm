@@ -8,7 +8,7 @@ import Document exposing (Relative(..))
 import Drive
 import Expect exposing (Expectation)
 import Format.Archive as Archive
-import Format.Json as Json
+import Format.GedcomWriter as GedcomWriter
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
@@ -214,7 +214,7 @@ suite =
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.find [ attribute "role" "alert" ]
-                            >> Query.has [ Selector.text "notes.txt: This is not a family tree file." ]
+                            >> Query.has [ Selector.text "notes.txt: This is not a GEDCOM file: it does not start with a header." ]
                         , Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "The Hartley family" ]
                         ]
         , Test.test "asks before an imported tree replaces unsaved changes, and only then" <|
@@ -222,7 +222,7 @@ suite =
                 let
                     importOther : Model -> Model
                     importOther =
-                        step (Read "other.json" (Json.encode (Document.empty "Another family")))
+                        step (Read "other.ged" (GedcomWriter.encode (Time.millisToPosix 0) (Document.toTree (Document.empty "Another family"))))
 
                     treeName : Model -> Maybe String
                     treeName =
@@ -236,24 +236,30 @@ suite =
                         importOther changed
                             |> dialog
                             |> Expect.all
-                                [ Query.has [ Selector.text "Open other.json?" ]
-                                , button "Open it" >> Event.simulate Event.click >> Event.expect (OpenImported "other.json" ( Document.empty "Another family", Media.empty ))
+                                [ Query.has [ Selector.text "Open other.ged?" ]
+                                , button "Open it" >> Event.simulate Event.click >> Event.expect (OpenImported "other.ged" ( Document.empty "Another family", Media.empty ))
                                 ]
                     , \() ->
                         importOther changed
-                            |> step (OpenImported "other.json" ( Document.empty "Another family", Media.empty ))
+                            |> step (OpenImported "other.ged" ( Document.empty "Another family", Media.empty ))
                             |> Expect.all [ treeName >> Expect.equal (Just "Another family"), .openDialog >> Expect.equal Nothing ]
                     , \() -> changed |> step (Read "notes.txt" "hello") |> .openDialog |> Expect.equal Nothing
                     ]
                     ()
+        , Test.test "our JSON is not a file to open" <|
+            \() ->
+                Main.init
+                    |> step (Read "hartley.json" "{ \"format\": \"ancestry\" }")
+                    |> .file
+                    |> Expect.equal Nothing
         , Test.test "importing a good file clears the last import error" <|
             \() ->
                 Main.init
                     |> step (Read "notes.txt" "hello")
-                    |> step (Read "hartley.json" (Json.encode Sample.document))
+                    |> step (Read "hartley.ged" hartleyGedcom)
                     |> .importError
                     |> Expect.equal Nothing
-        , Test.test "a GEDCOM file opens too" <|
+        , Test.test "a GEDCOM file opens" <|
             \() ->
                 Main.init
                     |> step (Read "trad.ged" "0 HEAD\n1 FILE trad.ged\n0 @1@ INDI\n1 NAME Ann /Moss/\n0 TRLR")
@@ -524,7 +530,7 @@ suite =
                     |> Expect.equal [ Just 168, Just 168, Just 250 ]
         , Test.test "a tree opens at full size, then zooms to fit" <|
             \() ->
-                Main.update (Read "hartley.json" (Json.encode Sample.document)) Main.init
+                Main.update (Read "hartley.ged" hartleyGedcom) Main.init
                     |> Tuple.first
                     |> zoomOf
                     |> Expect.equal (Just 1)
@@ -703,7 +709,7 @@ suite =
                     joining
         , Test.test "opening another tree leaves the room, so it is not sent to the others" <|
             \() ->
-                [ opened |> step (JoinedRoom roomLink) |> step (Read "hartley.json" (Json.encode Sample.document))
+                [ opened |> step (JoinedRoom roomLink) |> step (Read "hartley.ged" hartleyGedcom)
                 , opened |> step (JoinedRoom roomLink) |> step StartNewTree
                 ]
                     |> List.map .room
@@ -784,8 +790,8 @@ editing =
                     |> Query.has [ Selector.text "hartley.gdz: This is not a zip file, or it is damaged." ]
         , Test.test "a tree is exported as .gdz, named after the file it came from" <|
             \() ->
-                List.map Main.exportName [ "hartley.json", "trad.ged", "hartley.zip", "notes" ]
-                    |> Expect.equal [ "hartley.gdz", "trad.gdz", "hartley.gdz", "notes.gdz" ]
+                List.map Main.exportName [ "Hartley.GDZ", "trad.ged", "hartley.zip", "notes" ]
+                    |> Expect.equal [ "Hartley.gdz", "trad.gdz", "hartley.gdz", "notes.gdz" ]
         , Test.test "the panel opens the selected person for editing" <|
             \() ->
                 Main.view (step (Select "rose") opened)
@@ -1119,7 +1125,7 @@ treeDetails =
             \() ->
                 Expect.all
                     [ title >> Query.find [ Selector.tag "button" ] >> Event.simulate Event.click >> Event.expect ToggleTreePanel
-                    , step ToggleTreePanel >> aside >> Query.has [ Selector.text "People", Selector.text "15", Selector.text "hartley.json" ]
+                    , step ToggleTreePanel >> aside >> Query.has [ Selector.text "People", Selector.text "15", Selector.text "hartley.ged" ]
                     , step ToggleTreePanel >> step ToggleTreePanel >> asides >> Query.count (Expect.equal 0)
                     ]
                     opened
@@ -1372,7 +1378,12 @@ cameraOf =
 -}
 opened : Model
 opened =
-    step (Read "hartley.json" (Json.encode Sample.document)) Main.init
+    startWith (Just (Session.encode { name = "hartley.ged", document = Sample.document, savedTree = Sample.tree }))
+
+
+hartleyGedcom : String
+hartleyGedcom =
+    GedcomWriter.encode (Time.millisToPosix 0) Sample.tree
 
 
 changed : Model

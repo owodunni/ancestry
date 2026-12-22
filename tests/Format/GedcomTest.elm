@@ -8,6 +8,7 @@ import Expect
 import Format.Gedcom as Gedcom
 import Format.Json as Json
 import Fuzz exposing (Fuzzer)
+import Json.Encode as Encode
 import Test exposing (Test)
 import Tree exposing (Death(..), Divorce(..), Person, Sex(..))
 
@@ -195,7 +196,7 @@ suite =
                         ([ "0 HEAD", "0 @I1@ INDI" ] ++ List.concatMap Tuple.second numbered)
                             |> String.join "\n"
                             |> Gedcom.parse
-                            |> Result.map (Document.fromTree >> Json.encode)
+                            |> Result.map (Document.fromTree >> Json.toValue >> Encode.encode 0)
                             |> Result.withDefault ""
                 in
                 List.filter (\( word, _ ) -> not (String.contains word saved)) numbered
