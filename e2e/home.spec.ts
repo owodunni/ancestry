@@ -185,6 +185,22 @@ test("a minus on a line hides that branch, and a plus shows it again, with the c
   await expect(page.locator(".card")).toHaveCount(15);
 });
 
+// The copy looks just like the tree it replaces, except that opening it closes
+// the panel.
+async function openExportedCopy(page: Page, archive: Buffer): Promise<void> {
+  const panel = page.getByRole("complementary", { name: "Selected person" });
+  await expect(panel).toBeVisible();
+  await importFile(page, {
+    name: "copy.gdz",
+    mimeType: "application/octet-stream",
+    buffer: archive,
+  });
+  await expect(panel).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The Hartley family",
+  );
+}
+
 test("exports the tree, with its changes, to a file of the same name that opens again", async ({
   page,
 }) => {
@@ -205,14 +221,7 @@ test("exports the tree, with its changes, to a file of the same name that opens 
     ),
   ).toEqual(expect.arrayContaining(["1 NAME Rose /Hartley/", "1 _FEATURED Y"]));
 
-  await importFile(page, {
-    name: "copy.gdz",
-    mimeType: "application/octet-stream",
-    buffer: archive,
-  });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "The Hartley family",
-  );
+  await openExportedCopy(page, archive);
   await expect(page.locator(".card")).toHaveCount(15);
   await expect(
     page.getByRole("button", { name: /^Rose Hartley/ }),
@@ -1004,14 +1013,7 @@ test("uploads a photo, made smaller, and exports it with the tree as a .gdz file
   expect(saved.suggestedFilename()).toBe("hartley.gdz");
   const archive = await readFile(await saved.path());
 
-  await importFile(page, {
-    name: "copy.gdz",
-    mimeType: "application/octet-stream",
-    buffer: archive,
-  });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "The Hartley family",
-  );
+  await openExportedCopy(page, archive);
   await expectRosesPhotoInPanel(page);
   expect(errors).toEqual([]);
 });
