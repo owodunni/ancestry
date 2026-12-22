@@ -1,8 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import {
   collectErrors,
+  expectAccessible,
   exportTo,
   hartley,
   importFile,
@@ -199,8 +199,7 @@ test("exports the tree to Google Drive, and links to it there", async ({
   expect(gedcomIn(uploaded.content ?? Buffer.alloc(0))).toContain(
     "1 NAME Rose /Hartley/",
   );
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
   expect(errors).toEqual([]);
 
   await page.getByRole("button", { name: "Dismiss" }).click();
