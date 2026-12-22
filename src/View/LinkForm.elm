@@ -1,6 +1,5 @@
 module View.LinkForm exposing (view)
 
-import Chart
 import Dict
 import Document exposing (LinkProblem(..), Relative(..))
 import Html exposing (Html)
@@ -18,50 +17,21 @@ import View.RelativeChoices as RelativeChoices
 
 view : Tree -> LinkForm -> Person -> Html Msg
 view tree linkForm p =
-    let
-        relatives : List ( String, String, Relative )
-        relatives =
-            ( "parent", "Parent", Parent )
-                :: RelativeChoices.parentOfOnlyThem tree p
-                ++ ( "spouse", "Spouse", Spouse )
-                :: ( "sibling", "Sibling", Sibling )
-                :: RelativeChoices.halfSiblingRelatives tree p
-                ++ List.map
-                    (\family ->
-                        ( "child-" ++ family.id
-                        , "Child" ++ RelativeChoices.withPartners (RelativeChoices.otherPartners tree p family)
-                        , Child (Just family.id)
-                        )
-                    )
-                    (Tree.familiesOf p.id tree)
-                ++ RelativeChoices.childWithNobodyElseKnown tree p
-    in
     Html.fieldset [ Controls.boxClass ]
         [ Html.legend [ Attr.class "px-1 text-ink-soft" ] [ Html.text "Link someone already in the tree" ]
-        , Html.label [ Attr.class "flex flex-col gap-1 text-ink-soft" ]
-            [ Html.text "As their"
-            , Html.select
-                [ Controls.inputClass
-                , Events.on "change"
-                    (Events.targetValue
-                        |> Decode.andThen
-                            (\value ->
-                                case List.filter (\( key, _, _ ) -> key == value) relatives of
-                                    ( _, _, relative ) :: _ ->
-                                        Decode.succeed (ChooseLinkRelative relative)
-
-                                    [] ->
-                                        Decode.fail "not a relative"
-                            )
-                    )
-                ]
-                (List.map
-                    (\( key, label, relative ) ->
-                        Html.option [ Attr.value key, Attr.selected (relative == linkForm.relative) ] [ Html.text label ]
-                    )
-                    relatives
+        , Controls.labelled "As their"
+            (Controls.select { chosen = linkForm.relative, onChoose = ChooseLinkRelative }
+                (( "Parent", Parent )
+                    :: RelativeChoices.parentOfOnlyThem tree p
+                    ++ ( "Spouse", Spouse )
+                    :: ( "Sibling", Sibling )
+                    :: RelativeChoices.halfSiblingRelatives tree p
+                    ++ List.map
+                        (\family -> ( "Child" ++ RelativeChoices.withPartners (RelativeChoices.otherPartners tree p family), Child (Just family.id) ))
+                        (Tree.familiesOf p.id tree)
+                    ++ RelativeChoices.childWithNobodyElseKnown tree p
                 )
-            ]
+            )
         , viewPersonCombobox tree linkForm p
         , Html.div []
             [ textButton
@@ -163,7 +133,7 @@ viewPersonCombobox tree linkForm p =
                         , Events.onMouseEnter (HighlightLinkSuggestion index)
                         , Events.onClick (ChooseLinkPerson other.id)
                         ]
-                        [ Html.text (Tree.fullName other ++ " (" ++ Chart.lifespan other ++ ")") ]
+                        [ Html.text (Tree.fullName other ++ " (" ++ Tree.lifespan other ++ ")") ]
                 )
                 suggestions
             )

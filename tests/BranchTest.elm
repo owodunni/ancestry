@@ -1,6 +1,7 @@
 module BranchTest exposing (suite)
 
-import Branch exposing (Branch(..), Toggle)
+import Branch exposing (Branch(..))
+import Chart.BranchToggle exposing (Toggle)
 import Dict
 import Expect
 import Fuzz exposing (Fuzzer)
@@ -101,7 +102,7 @@ hiddenFrom whole shown =
 
 togglesOf : List Branch -> Tree -> List Toggle
 togglesOf hidden tree =
-    Branch.toggles
+    Chart.BranchToggle.all
         { whole = tree
         , hidden = hidden
         , layout = Layout.layout (\_ -> { width = 100, height = 50 }) (Branch.hideAll hidden tree)

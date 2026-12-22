@@ -1,4 +1,4 @@
-module View.Controls exposing (FieldKind(..), boxClass, checkboxRow, editorField, editorHeading, factList, fieldAttributes, fieldId, inputClass, labelled, placeholderCard, sectionHeadingClass, textSection, twoColumns, unreadGedcomSection)
+module View.Controls exposing (FieldKind(..), boxClass, checkboxRow, editorField, editorHeading, factList, fieldAttributes, fieldId, inputClass, labelled, placeholderCard, sectionHeadingClass, select, textSection, twoColumns, unreadGedcomSection)
 
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -166,3 +166,24 @@ unreadGedcomSection records =
                 [ Html.summary [ Attr.class "min-h-11 cursor-pointer content-center text-ink-soft" ] [ Html.text "Also in the imported file" ]
                 , Html.p [ Attr.class "font-mono text-xs/relaxed whitespace-pre-line wrap-anywhere" ] [ Html.text (String.join "\n" known) ]
                 ]
+
+
+select : { chosen : a, onChoose : a -> Msg } -> List ( String, a ) -> Html Msg
+select { chosen, onChoose } options =
+    Html.select
+        [ inputClass
+        , Events.on "change"
+            (Events.targetValue
+                |> Decode.andThen
+                    (\index ->
+                        String.toInt index
+                            |> Maybe.andThen (\i -> List.head (List.drop i options))
+                            |> Maybe.map (\( _, option ) -> Decode.succeed (onChoose option))
+                            |> Maybe.withDefault (Decode.fail "not an option")
+                    )
+            )
+        ]
+        (List.indexedMap
+            (\index ( label, option ) -> Html.option [ Attr.value (String.fromInt index), Attr.selected (option == chosen) ] [ Html.text label ])
+            options
+        )

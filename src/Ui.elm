@@ -1,4 +1,4 @@
-module Ui exposing (boolAttribute, closeButton, icon, iconButton, maxClickWobble, problemAlert, textButton, viewMaybe)
+module Ui exposing (boolAttribute, closeButton, icon, iconButton, maxClickWobble, problemAlert, px, textButton, viewMaybe)
 
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -60,3 +60,8 @@ boolAttribute bool =
 maxClickWobble : Float
 maxClickWobble =
     4
+
+
+px : Float -> String
+px n =
+    String.fromFloat n ++ "px"

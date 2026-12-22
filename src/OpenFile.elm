@@ -5,7 +5,8 @@ module OpenFile exposing (Draft, Focus, LinkForm, OpenFile, OpenPanel, Panel(..)
 
 import Branch exposing (Branch(..))
 import Camera
-import Chart
+import Chart.BranchToggle
+import Chart.Card
 import Dict
 import Document exposing (Document, LinkProblem, Relative(..))
 import Format.Archive as Archive
@@ -33,7 +34,7 @@ type alias OpenFile =
     , generationCount : Int
     , focus : Maybe Focus
     , hiddenBranches : List Branch
-    , branchToggles : List Branch.Toggle
+    , branchToggles : List Chart.BranchToggle.Toggle
     , openPanel : Maybe OpenPanel
 
     -- As last imported or exported, to tell whether there are changes to lose.
@@ -119,7 +120,7 @@ open name ( document, media ) =
     , generationCount = Layout.generationCount tree
     , focus = Nothing
     , hiddenBranches = []
-    , branchToggles = Branch.toggles { whole = tree, hidden = [], layout = layout }
+    , branchToggles = Chart.BranchToggle.all { whole = tree, hidden = [], layout = layout }
     , openPanel = Nothing
     , savedTree = tree
     , unsaved = False
@@ -354,7 +355,7 @@ relayout file =
     { file
         | layout = layout
         , generationCount = Layout.generationCount file.tree
-        , branchToggles = Branch.toggles { whole = focused, hidden = file.hiddenBranches, layout = layout }
+        , branchToggles = Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = layout }
     }
 
 
@@ -373,7 +374,7 @@ whether or not the people they mention are hidden.
 -}
 layoutOf : Tree -> Tree -> Layout
 layoutOf wholeTree =
-    Layout.layout (Chart.sizeOf wholeTree)
+    Layout.layout (Chart.Card.sizeOf wholeTree)
 
 
 mapPanZoom : (PanZoom -> PanZoom) -> OpenFile -> OpenFile

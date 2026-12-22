@@ -1,6 +1,6 @@
 module LayoutTest exposing (suite)
 
-import Chart
+import Chart.Card
 import Date
 import Dict exposing (Dict)
 import Expect
@@ -365,7 +365,7 @@ sampleBoxes () =
 
 layoutOf : Tree -> Layout
 layoutOf tree =
-    Layout.layout (Chart.sizeOf tree) tree
+    Layout.layout (Chart.Card.sizeOf tree) tree
 
 
 outsideChart : Layout -> List PersonId

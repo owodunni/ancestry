@@ -1,12 +1,10 @@
 module View.PersonEditor exposing (view)
 
-import Dict
 import Document exposing (Relative(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Lazy
-import Json.Decode as Decode
 import MarriageDetail
 import Model exposing (Msg(..))
 import OpenFile exposing (Draft, LinkForm)
@@ -133,18 +131,9 @@ viewPhotoEditor photoProblem p =
 
 viewSexField : Person -> Html Msg
 viewSexField p =
-    let
-        options : List ( String, Maybe Sex )
-        options =
-            ( "Unknown", Nothing ) :: List.map (\sex -> ( PersonDetail.sexLabel sex, Just sex )) [ Female, Male, OtherSex ]
-    in
     Controls.labelled "Sex"
-        (Html.select
-            [ Controls.inputClass
-            , Events.on "change"
-                (Decode.map (\chosen -> SetSex p.id (Dict.fromList options |> Dict.get chosen |> Maybe.andThen identity)) Events.targetValue)
-            ]
-            (List.map (\( label, sex ) -> Html.option [ Attr.value label, Attr.selected (sex == p.sex) ] [ Html.text label ]) options)
+        (Controls.select { chosen = p.sex, onChoose = SetSex p.id }
+            (( "Unknown", Nothing ) :: List.map (\sex -> ( PersonDetail.sexLabel sex, Just sex )) [ Female, Male, OtherSex ])
         )
 
 
@@ -247,6 +236,6 @@ relativeRow { label, people, remove, removeLabel } =
         ]
 
 
-addRelativeButtons : Person -> List ( String, String, Relative ) -> List (Html Msg)
+addRelativeButtons : Person -> List ( String, Relative ) -> List (Html Msg)
 addRelativeButtons p =
-    List.map (\( _, label, relative ) -> textButton [ Events.onClick (AddRelative p.id relative) ] label)
+    List.map (\( label, relative ) -> textButton [ Events.onClick (AddRelative p.id relative) ] label)

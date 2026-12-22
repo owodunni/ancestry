@@ -1,6 +1,7 @@
 module ChartTest exposing (suite)
 
 import Chart exposing (ZoomDetail(..))
+import Chart.Card
 import Date
 import Expect
 import Html.Attributes as Attr
@@ -118,7 +119,7 @@ config =
 atZoom : Float -> Chart.Config PersonId
 atZoom zoom =
     { tree = Sample.tree
-    , layout = Layout.layout (Chart.sizeOf Sample.tree) Sample.tree
+    , layout = Layout.layout (Chart.Card.sizeOf Sample.tree) Sample.tree
     , selected = Nothing
     , onSelect = identity
     , branchToggles = []
