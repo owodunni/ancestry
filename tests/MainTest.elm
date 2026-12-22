@@ -11,7 +11,7 @@ import Format.Json as Json
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
-import Main exposing (Model, Msg(..), ResizedPhoto)
+import Main exposing (Dialog(..), DriveStatus(..), Model, Msg(..), ResizedPhoto)
 import MarriageDetail exposing (Detail(..))
 import Media
 import PersonDetail exposing (Detail(..))
@@ -51,7 +51,7 @@ suite =
             \() ->
                 [ Main.init, opened ]
                     |> List.map (Main.view >> Query.fromHtml >> button "Import…" >> Event.simulate Event.click >> Event.toResult)
-                    |> Expect.equal [ Ok Import, Ok Import ]
+                    |> Expect.equal [ Ok (OpenDialog ImportFrom), Ok (OpenDialog ImportFrom) ]
         , Test.test "a new tree starts with one person, open for editing, and unsaved" <|
             \() ->
                 let
@@ -135,41 +135,60 @@ suite =
             \() ->
                 Main.view opened
                     |> Query.fromHtml
-                    |> button "Export"
+                    |> button "Export…"
                     |> Event.simulate Event.click
-                    |> Event.expect Export
-        , Test.test "on a phone the header folds import and export into a menu, which either of them or a tap outside closes" <|
+                    |> Event.expect (OpenDialog ExportTo)
+        , Test.test "on a phone the header folds its buttons into a menu, which leads on to the places to import from" <|
             \() ->
                 let
-                    menu : Model -> Query.Single Msg
-                    menu =
-                        Main.view >> Query.fromHtml >> Query.find [ Selector.id "header-menu" ]
-
-                    menuButton : Model -> Query.Single Msg
-                    menuButton =
-                        Main.view >> Query.fromHtml >> labelledButton "Menu"
-
                     menuOpen : Model
                     menuOpen =
-                        step ToggleMenu opened
+                        step (OpenDialog FileMenu) opened
                 in
                 Expect.all
-                    [ \() -> menu opened |> Query.has [ Selector.class "max-md:hidden", Selector.containing [ Selector.text "Import…" ], Selector.containing [ Selector.text "Export" ] ]
-                    , \() -> menuButton opened |> Query.has [ Selector.class "md:hidden", attribute "aria-expanded" "false" ]
-                    , \() -> menuButton opened |> Event.simulate Event.click |> Event.expect ToggleMenu
-                    , \() -> menu menuOpen |> Query.hasNot [ Selector.class "max-md:hidden" ]
-                    , \() -> menuButton menuOpen |> Query.has [ attribute "aria-expanded" "true" ]
-                    , \() -> [ Import, Export ] |> List.map (\msg -> (step msg menuOpen).menuOpen) |> Expect.equal [ False, False ]
-                    , \() ->
-                        Main.view menuOpen
-                            |> Query.fromHtml
-                            |> Query.find [ Selector.tag "header" ]
-                            |> Query.children [ attribute "aria-hidden" "true" ]
-                            |> Query.first
-                            |> Event.simulate Event.click
-                            |> Event.expect ToggleMenu
+                    [ \() -> Main.view opened |> Query.fromHtml |> Query.find [ Selector.tag "nav" ] |> Query.has [ Selector.class "max-md:hidden" ]
+                    , \() -> Main.view opened |> Query.fromHtml |> labelledButton "Menu" |> Event.simulate Event.click |> Event.expect (OpenDialog FileMenu)
+                    , \() -> dialog menuOpen |> button "Import…" |> Event.simulate Event.click |> Event.expect (OpenDialog ImportFrom)
+                    , \() -> dialog menuOpen |> button "Export…" |> Event.simulate Event.click |> Event.expect (OpenDialog ExportTo)
+                    , \() -> dialog (step (OpenDialog ImportFrom) menuOpen) |> Query.has [ Selector.text "Import from" ]
                     ]
                     ()
+        , Test.test "a dialog closes by its button, the backdrop or the browser, but not by a click inside it" <|
+            \() ->
+                let
+                    importing : Query.Single Msg
+                    importing =
+                        dialog (step (OpenDialog ImportFrom) opened)
+
+                    clickOn : String -> ( String, Encode.Value )
+                    clickOn id =
+                        Event.custom "click" (Encode.object [ ( "target", Encode.object [ ( "id", Encode.string id ) ] ) ])
+                in
+                Expect.all
+                    [ \() ->
+                        importing
+                            |> Query.find [ Selector.tag "button", attribute "aria-label" "Close", Selector.class "max-md:hidden" ]
+                            |> Event.simulate Event.click
+                            |> Event.expect CloseDialog
+                    , \() -> importing |> Event.simulate (clickOn "dialog") |> Event.expect CloseDialog
+                    , \() -> importing |> Event.simulate (Event.custom "close" (Encode.object [])) |> Event.expect CloseDialog
+                    , \() -> importing |> Event.simulate (clickOn "dialog-title") |> Event.toResult |> Expect.err
+                    , \() -> [ ImportFromDevice, ImportFromDrive, ExportToDevice, ExportToDrive, CloseDialog ] |> List.map (\msg -> (opened |> step (OpenDialog ImportFrom) |> step msg).openDialog) |> Expect.equal (List.repeat 5 Nothing)
+                    ]
+                    ()
+        , Test.test "pulling a dialog down closes it and leaves the panel under it open" <|
+            \() ->
+                opened
+                    |> step (Select "rose")
+                    |> step (OpenDialog FileMenu)
+                    |> step (GrabSheet 500)
+                    |> step (PullSheet 600)
+                    |> step LetGoOfSheet
+                    |> Expect.all
+                        [ .openDialog >> Expect.equal Nothing
+                        , .file >> Maybe.andThen Main.selectedPerson >> Expect.equal (Just "rose")
+                        ]
+        , googleDrive
         , Test.test "the page accepts files dragged onto it" <|
             \() ->
                 Main.view Main.init
@@ -601,16 +620,14 @@ suite =
                 let
                     sharing : Model
                     sharing =
-                        step Share opened
+                        step (OpenDialog ShareLink) opened
                 in
                 Expect.all
                     [ \_ -> Main.view Main.init |> Query.fromHtml |> button "Share" |> Query.has [ Selector.disabled True ]
-                    , \_ -> Main.view opened |> Query.fromHtml |> button "Share" |> Event.simulate Event.click |> Event.expect Share
-                    , \_ -> Main.view sharing |> Query.fromHtml |> sharePanel |> Query.has [ Selector.text "Making a link…" ]
+                    , \_ -> Main.view opened |> Query.fromHtml |> button "Share" |> Event.simulate Event.click |> Event.expect (OpenDialog ShareLink)
+                    , \_ -> dialog sharing |> Query.has [ Selector.text "Making a link…" ]
                     , \_ ->
-                        Main.view (step (JoinedRoom roomLink) sharing)
-                            |> Query.fromHtml
-                            |> sharePanel
+                        dialog (step (JoinedRoom roomLink) sharing)
                             |> Expect.all
                                 [ Query.find [ Selector.tag "input" ] >> Query.has [ Selector.attribute (Attr.value roomLink) ]
                                 , button "Copy link" >> Event.simulate Event.click >> Event.expect (CopyLink roomLink)
@@ -641,7 +658,7 @@ suite =
                 let
                     joining : Model
                     joining =
-                        Main.start { randomSeed = 0, storedSession = Nothing, room = Just roomLink } |> Tuple.first
+                        Main.start { randomSeed = 0, storedSession = Nothing, room = Just roomLink, driveAvailable = False } |> Tuple.first
                 in
                 Expect.all
                     [ Main.view >> Query.fromHtml >> Query.has [ Selector.text "Waiting for the shared tree" ]
@@ -1041,7 +1058,7 @@ editing =
                     unsaved =
                         .file >> Maybe.map .unsaved
                 in
-                [ opened, changed, step Export changed, step Undo changed ]
+                [ opened, changed, step ExportToDevice changed, step Undo changed ]
                     |> List.map unsaved
                     |> Expect.equal [ Just False, Just True, Just False, Just False ]
         ]
@@ -1126,6 +1143,101 @@ cardPhotoIs src =
     Main.view >> Query.fromHtml >> card "Johan" >> Query.find [ Selector.tag "img" ] >> Query.has [ Selector.attribute (Attr.src src) ]
 
 
+googleDrive : Test
+googleDrive =
+    let
+        withDrive : Model
+        withDrive =
+            { opened | driveAvailable = True }
+
+        changed : Model
+        changed =
+            withDrive |> step (AddRelative "margaret" Spouse)
+
+        sending : Model
+        sending =
+            changed |> step ExportToDrive |> step SignedInToDrive
+
+        saved : { name : String, link : String }
+        saved =
+            { name = "hartley.ancestry", link = "https://drive.example/hartley" }
+
+        unsaved : Model -> Maybe Bool
+        unsaved =
+            .file >> Maybe.map .unsaved
+
+        driveButton : Dialog -> Model -> Query.Single Msg
+        driveButton place =
+            step (OpenDialog place) >> dialog >> button "Google Drive"
+    in
+    Test.describe "Google Drive"
+        [ Test.test "is a place to import from and to export to" <|
+            \() ->
+                [ ImportFrom, ExportTo ]
+                    |> List.map (\place -> driveButton place withDrive |> Event.simulate Event.click |> Event.toResult)
+                    |> Expect.equal [ Ok ImportFromDrive, Ok ExportToDrive ]
+        , Test.test "is off, and says why, on a site without keys for it" <|
+            \() ->
+                driveButton ImportFrom opened
+                    |> Query.has [ Selector.disabled True, Selector.text "Not set up on this site" ]
+        , Test.test "does one thing at a time" <|
+            \() ->
+                [ step ImportFromDrive withDrive, sending ]
+                    |> List.map (driveButton ExportTo >> Query.has [ Selector.disabled True ])
+                    |> List.map (\expectation () -> expectation)
+                    |> (\expectations -> Expect.all expectations ())
+        , Test.test "has the changes saved only once they have arrived" <|
+            \() ->
+                [ changed, sending, step (ExportedToDrive saved) sending ]
+                    |> List.map unsaved
+                    |> Expect.equal [ Just True, Just True, Just False ]
+        , Test.test "leaves changes made on the way there unsaved" <|
+            \() ->
+                sending
+                    |> step (SetFeatured "rose" True)
+                    |> step (ExportedToDrive saved)
+                    |> unsaved
+                    |> Expect.equal (Just True)
+        , Test.test "does not mark another tree, opened meanwhile, as saved" <|
+            \() ->
+                sending
+                    |> step StartNewTree
+                    |> step (ExportedToDrive saved)
+                    |> unsaved
+                    |> Expect.equal (Just True)
+        , Test.test "says where the file went, until dismissed" <|
+            \() ->
+                let
+                    arrived : Model
+                    arrived =
+                        step (ExportedToDrive saved) sending
+                in
+                Expect.all
+                    [ \() -> Main.view arrived |> Query.fromHtml |> Query.find [ Selector.tag "a" ] |> Query.has [ Selector.text saved.name, Selector.attribute (Attr.href saved.link) ]
+                    , \() -> step DismissDriveStatus arrived |> .driveStatus |> Expect.equal DriveIdle
+                    ]
+                    ()
+        , Test.test "says what went wrong and keeps the changes unsaved" <|
+            \() ->
+                let
+                    failed : Model
+                    failed =
+                        step (DriveStopped (Just "Google Drive could not be reached.")) sending
+                in
+                Expect.all
+                    [ \() -> alert failed |> Query.has [ Selector.text "Google Drive could not be reached." ]
+                    , \() -> unsaved failed |> Expect.equal (Just True)
+                    ]
+                    ()
+        , Test.test "says nothing when the person changed their mind" <|
+            \() ->
+                step ImportFromDrive withDrive
+                    |> step (DriveStopped Nothing)
+                    |> .driveStatus
+                    |> Expect.equal DriveIdle
+        ]
+
+
 emptyBytes : Bytes
 emptyBytes =
     Bytes.Encode.encode (Bytes.Encode.sequence [])
@@ -1160,7 +1272,7 @@ reload =
 
 startWith : Maybe String -> Model
 startWith storedSession =
-    Main.start { randomSeed = 0, storedSession = storedSession, room = Nothing } |> Tuple.first
+    Main.start { randomSeed = 0, storedSession = storedSession, room = Nothing, driveAvailable = False } |> Tuple.first
 
 
 roomLink : String
@@ -1173,9 +1285,9 @@ copyOf =
     .file >> Maybe.map (.document >> Room.Copy >> Room.encode) >> Maybe.withDefault ""
 
 
-sharePanel : Query.Single msg -> Query.Single msg
-sharePanel =
-    Query.find [ Selector.id "share-panel" ]
+dialog : Model -> Query.Single Msg
+dialog =
+    Main.view >> Query.fromHtml >> Query.find [ Selector.tag "dialog" ]
 
 
 alert : Model -> Query.Single Msg

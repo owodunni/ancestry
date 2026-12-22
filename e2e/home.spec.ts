@@ -2,37 +2,14 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { inflateRawSync } from "node:zlib";
-
-const hartley = path.join(import.meta.dirname, "fixtures", "hartley.json");
-
-interface Upload {
-  name: string;
-  mimeType: string;
-  buffer: Buffer;
-}
-
-// Export always writes tree.json first, deflated.
-function treeJsonIn(archive: Buffer): unknown {
-  const nameLength = archive.readUInt16LE(26);
-  expect(archive.toString("utf8", 30, 30 + nameLength)).toBe("tree.json");
-  const contentStart = 30 + nameLength + archive.readUInt16LE(28);
-  return JSON.parse(
-    inflateRawSync(archive.subarray(contentStart)).toString("utf8"),
-  );
-}
-
-function collectErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error" || message.type() === "warning") {
-      errors.push(`${message.type()}: ${message.text()}`);
-    }
-  });
-  return errors;
-}
+import {
+  collectErrors,
+  exportToDevice,
+  hartley,
+  importFile,
+  treeJsonIn,
+  type Upload,
+} from "./helpers.ts";
 
 async function screenBoxOf(
   locator: Locator,
@@ -40,12 +17,6 @@ async function screenBoxOf(
   const box = await locator.boundingBox();
   expect(box).not.toBeNull();
   return box ?? { x: 0, y: 0, width: 0, height: 0 };
-}
-
-async function importFile(page: Page, file: string | Upload): Promise<void> {
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import…" }).click();
-  await (await chooser).setFiles(file);
 }
 
 /** Whether leaving the page now would ask first. */
@@ -71,7 +42,7 @@ test("starts with an outlined card in place of a tree, and nothing to export", a
   ).toBeVisible();
   await expect(page.getByText("+ Start a new tree")).toBeVisible();
   await expect(page.locator(".card")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Export" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Export…" })).toBeDisabled();
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
   expect(errors).toEqual([]);
@@ -83,6 +54,7 @@ test("the import picker offers GEDCOM and .ancestry files only", async ({
   await page.goto("./");
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Import…" }).click();
+  await page.getByRole("button", { name: "This device" }).click();
   const accepted = await (await chooser).element().getAttribute("accept");
   expect(accepted?.split(",")).toEqual([".ged", ".ancestry"]);
 });
@@ -196,9 +168,7 @@ test("exports the tree, with its changes and their versions, to a file of the sa
   await page.getByRole("button", { name: /^Rose Hartley/ }).click();
   await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
 
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export" }).click();
-  const saved = await download;
+  const saved = await exportToDevice(page);
 
   expect(saved.suggestedFilename()).toBe("hartley.ancestry");
   const original = JSON.parse(await readFile(hartley, "utf8")) as {
@@ -285,9 +255,7 @@ test("imports a GEDCOM file and exports it as our own .ancestry file", async ({
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("trad");
   await expect(page.getByRole("button", { name: /^Nils Ström/ })).toBeVisible();
 
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export" }).click();
-  const saved = await download;
+  const saved = await exportToDevice(page);
 
   expect(saved.suggestedFilename()).toBe("trad.ancestry");
   const exported = treeJsonIn(await readFile(await saved.path())) as {
@@ -533,9 +501,8 @@ test("reloading the page keeps the tree and its unsaved changes", async ({
   ).toBeVisible();
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
 
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export" }).click();
-  expect((await download).suggestedFilename()).toBe("hartley.ancestry");
+  const saved = await exportToDevice(page);
+  expect(saved.suggestedFilename()).toBe("hartley.ancestry");
   expect(errors).toEqual([]);
 });
 
@@ -620,9 +587,7 @@ test("stops warning once the changes are exported", async ({ page }) => {
   await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
 
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export" }).click();
-  await download;
+  await exportToDevice(page);
 
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(false);
 });
@@ -728,9 +693,8 @@ test("starts a new tree with its first person, and grows it from there", async (
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export" }).click();
-  expect((await download).suggestedFilename()).toBe("family-tree.ancestry");
+  const saved = await exportToDevice(page);
+  expect(saved.suggestedFilename()).toBe("family-tree.ancestry");
   expect(errors).toEqual([]);
 });
 
@@ -807,19 +771,20 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
   await expect(zoom).toBeVisible();
 });
 
-test("on a phone the header is one row, with import and export in a menu that drops down over the chart, and editing in the chart's toolbar", async ({
+test("on a phone the header is one row, with a menu that opens as a sheet from the bottom, and editing in the chart's toolbar", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 667 });
+  const phone = { width: 390, height: 667 };
+  await page.setViewportSize(phone);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("./");
   const menu = page.getByRole("button", { name: "Menu" });
   const importButton = page.getByRole("button", { name: "Import…" });
   await expect(importButton).toBeHidden();
 
   await menu.click();
-  await expect(menu).toHaveAttribute("aria-expanded", "true");
   await importFile(page, hartley);
-  await expect(importButton).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeHidden();
   const banner = page.getByRole("banner");
   expect((await screenBoxOf(banner)).height).toBeLessThanOrEqual(70);
 
@@ -831,17 +796,52 @@ test("on a phone the header is one row, with import and export in a menu that dr
   }
 
   await menu.click();
-  await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
-  expect((await screenBoxOf(banner)).height).toBeLessThanOrEqual(70);
+  const sheet = page.getByRole("dialog", { name: "File" });
+  await expect(sheet.getByRole("button", { name: "Export…" })).toBeVisible();
+  const box = await screenBoxOf(sheet);
+  expect(box).toMatchObject({ x: 0, width: phone.width });
+  expect(box.y + box.height).toBeCloseTo(phone.height);
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 
-  await page.mouse.click(100, 400);
-  await expect(menu).toHaveAttribute("aria-expanded", "false");
-  await expect(importButton).toBeHidden();
+  await page.mouse.click(100, 200);
+  await expect(sheet).toBeHidden();
   await expect(
     page.getByRole("complementary", { name: "Selected person" }),
   ).toBeHidden();
+
+  await menu.click();
+  const handle = await screenBoxOf(
+    sheet.getByRole("button", { name: "Close" }),
+  );
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 150, {
+    steps: 10,
+  });
+  await page.mouse.up();
+  await expect(sheet).toBeHidden();
+});
+
+test("on a wide screen the places to import from are a box in the middle", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("./");
+  await page.getByRole("button", { name: "Import…" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Import from" });
+  await expect(
+    dialog.getByRole("button", { name: "This device" }),
+  ).toBeFocused();
+  const box = await screenBoxOf(dialog);
+  expect(box.x + box.width / 2).toBeCloseTo(640, 0);
+  expect(box.y + box.height / 2).toBeCloseTo(360, 0);
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
 });
 
 /** A picture as a phone camera might take it: bigger than a card needs. */
@@ -895,9 +895,7 @@ test("uploads a photo, made smaller, and exports it with the tree as an .ancestr
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export" }).click();
-  const saved = await download;
+  const saved = await exportToDevice(page);
   expect(saved.suggestedFilename()).toBe("hartley.ancestry");
   const archive = await readFile(await saved.path());
 
@@ -1027,7 +1025,7 @@ test("shares a tree by link, and both tabs see each other's changes", async ({
   await page.goto("./");
   await importFile(page, hartley);
   await page.getByRole("button", { name: "Share" }).click();
-  const share = page.getByRole("region", { name: "Share" });
+  const share = page.getByRole("dialog", { name: "Share" });
   const link = await share
     .getByRole("textbox", { name: "Link to this tree" })
     .inputValue();
@@ -1035,8 +1033,9 @@ test("shares a tree by link, and both tabs see each other's changes", async ({
   expect(page.url()).toBe(link);
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
-  await page.getByRole("button", { name: "Share" }).click();
+  await page.keyboard.press("Escape");
   await expect(share).toBeHidden();
+  await expect(page.getByRole("button", { name: "Share" })).toBeFocused();
 
   const other = await context.newPage();
   const otherErrors = collectErrors(other);

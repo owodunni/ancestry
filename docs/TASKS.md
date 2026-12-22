@@ -85,8 +85,9 @@ than the current layout (62–69k px).
       marriage, photo, story, sources), plus a "feature" checkbox per person
       (`src/Knowledge.elm`).
 - [x] Theme in Tailwind (`@theme` in `src/style.css`), with dark mode.
-- [x] On a phone, a one-line header: a smaller title beside a menu that
-      drops down over the chart with import and export. Adding a person,
+- [x] On a phone, a one-line header: a smaller title beside a menu button.
+      The menu, and where to import from or export to, open as a sheet from
+      the bottom on a phone and a box in the middle of a wider screen. Adding a person,
       undo and redo are icons in the toolbar over the chart, with zoom.
 - [x] Highlight the selected person's direct line; fade the rest.
 - [ ] Highlight a surname or people needing research; fade the rest.
@@ -202,6 +203,7 @@ for merging copies of a file, and later for editing together.
 
 ## Google Drive
 
-- [ ] Google sign-in with the `drive.file` scope only.
-- [ ] Open a file from Drive with the Google Picker.
-- [ ] Save and save-as to Drive.
+- [x] Google sign-in with the `drive.file` scope only (`src/drive.ts`).
+- [x] Import a file from Drive with the Google Picker.
+- [x] Export to Drive, as a new file each time.
+- [ ] Save back to the same file in Drive (see "Merge copies on save").
