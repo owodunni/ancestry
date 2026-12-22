@@ -11,7 +11,7 @@ import Format.Json as Json
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
-import Main exposing (Dialog(..), DriveStatus(..), Model, Msg(..), ResizedPhoto)
+import Main exposing (Dialog(..), DriveStatus(..), Model, Msg(..), OpenMenu(..), ResizedPhoto)
 import MarriageDetail exposing (Detail(..))
 import Media
 import PersonDetail exposing (Detail(..))
@@ -38,7 +38,7 @@ suite =
                         [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Ancestry" ]
                         , Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 0)
                         , Query.find [ Selector.class "card-placeholder" ] >> Query.has [ Selector.text "John Doe", Selector.text "+ Start a new tree" ]
-                        , button "Export" >> Query.has [ Selector.disabled True ]
+                        , (\_ -> menuItem MainMenu "Export to" Main.init) >> Query.has [ Selector.disabled True ]
                         ]
         , Test.test "choosing the outlined card starts a new tree" <|
             \() ->
@@ -47,11 +47,6 @@ suite =
                     |> Query.find [ Selector.class "card-placeholder" ]
                     |> Event.simulate Event.click
                     |> Event.expect StartNewTree
-        , Test.test "the header imports a file, whether or not a tree is open" <|
-            \() ->
-                [ Main.init, opened ]
-                    |> List.map (Main.view >> Query.fromHtml >> button "Import…" >> Event.simulate Event.click >> Event.toResult)
-                    |> Expect.equal [ Ok (OpenDialog ImportFrom), Ok (OpenDialog ImportFrom) ]
         , Test.test "a new tree starts with one person, open for editing, and unsaved" <|
             \() ->
                 let
@@ -131,13 +126,7 @@ suite =
                     , \_ -> added.file |> Maybe.map (\file -> ( file.focus, file.editing )) |> Expect.equal (Just ( Nothing, True ))
                     ]
                     ()
-        , Test.test "the header exports the open tree" <|
-            \() ->
-                Main.view opened
-                    |> Query.fromHtml
-                    |> button "Export…"
-                    |> Event.simulate Event.click
-                    |> Event.expect (OpenDialog ExportTo)
+        , fileMenu
         , Test.test "on a phone the header folds its buttons into a menu, which leads on to the places to import from" <|
             \() ->
                 let
@@ -1141,6 +1130,87 @@ resized id =
 cardPhotoIs : String -> Model -> Expectation
 cardPhotoIs src =
     Main.view >> Query.fromHtml >> card "Johan" >> Query.find [ Selector.tag "img" ] >> Query.has [ Selector.attribute (Attr.src src) ]
+
+
+fileMenu : Test
+fileMenu =
+    let
+        press : String -> ( String, Encode.Value )
+        press key =
+            Event.custom "keydown" (Encode.object [ ( "key", Encode.string key ) ])
+
+        changed : Model
+        changed =
+            opened |> step (AddRelative "margaret" Spouse)
+    in
+    Test.describe "The File menu"
+        [ Test.test "opens and closes from its button" <|
+            \() ->
+                [ opened, step (ShowMenu MainMenu "") opened ]
+                    |> List.map (Main.view >> Query.fromHtml >> Query.find [ Selector.id "file-menu-button" ] >> Event.simulate Event.click >> Event.toResult)
+                    |> Expect.equal [ Ok (ShowMenu MainMenu "menu-item-new-tree…"), Ok CloseMenu ]
+        , Test.test "imports with or without a tree open, and exports an open one" <|
+            \() ->
+                [ menuItem ImportMenu "This device" Main.init
+                , menuItem ImportMenu "This device" opened
+                , menuItem ExportMenu "This device" opened
+                ]
+                    |> List.map (Event.simulate Event.click >> Event.toResult)
+                    |> Expect.equal (List.map (ChooseFromMenu >> Ok) [ ImportFromDevice, ImportFromDevice, ExportToDevice ])
+        , Test.test "closes on a choice, and does what was chosen" <|
+            \() ->
+                opened
+                    |> step (ShowMenu MainMenu "")
+                    |> step (ChooseFromMenu ShowTreePanel)
+                    |> Expect.all
+                        [ .openMenu >> Expect.equal Nothing
+                        , Main.view >> Query.fromHtml >> Query.has [ attribute "aria-label" "About this tree" ]
+                        ]
+        , Test.test "is worked with the keyboard, going around at the ends" <|
+            \() ->
+                [ ( MainMenu, "New tree…", "ArrowDown" )
+                , ( MainMenu, "New tree…", "ArrowUp" )
+                , ( MainMenu, "About this tree", "ArrowDown" )
+                , ( MainMenu, "New tree…", "End" )
+                , ( MainMenu, "Import from", "ArrowRight" )
+                , ( ImportMenu, "This device", "ArrowLeft" )
+                , ( ImportMenu, "This device", "Escape" )
+                , ( MainMenu, "Import from", "Escape" )
+                ]
+                    |> List.map (\( menu, label, key ) -> menuItem menu label opened |> Event.simulate (press key) |> Event.toResult)
+                    |> Expect.equal
+                        (List.map Ok
+                            [ ShowMenu MainMenu "menu-item-import-from"
+                            , ShowMenu MainMenu "menu-item-about-this-tree"
+                            , ShowMenu MainMenu "menu-item-new-tree…"
+                            , ShowMenu MainMenu "menu-item-about-this-tree"
+                            , ShowMenu ImportMenu "menu-item-this-device"
+                            , ShowMenu MainMenu "menu-item-import-from"
+                            , ShowMenu MainMenu "menu-item-import-from"
+                            , CloseMenu
+                            ]
+                        )
+        , Test.test "the arrow keys pass over what is off" <|
+            \() ->
+                menuItem MainMenu "Import from" Main.init
+                    |> Event.simulate (press "ArrowDown")
+                    |> Event.expect (ShowMenu MainMenu "menu-item-new-tree…")
+        , Test.test "asks before a new tree replaces unsaved changes, and only then" <|
+            \() ->
+                Expect.all
+                    [ \() -> step NewTree changed |> .openDialog |> Expect.equal (Just ConfirmNewTree)
+                    , \() -> step NewTree changed |> Main.sessionOf |> Expect.equal (Main.sessionOf changed)
+                    , \() -> step NewTree changed |> dialog |> button "Start a new tree" |> Event.simulate Event.click |> Event.expect StartNewTree
+                    , \() -> step NewTree changed |> step StartNewTree |> .openDialog |> Expect.equal Nothing
+                    , \() -> step NewTree opened |> Main.view |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 1)
+                    ]
+                    ()
+        ]
+
+
+menuItem : OpenMenu -> String -> Model -> Query.Single Msg
+menuItem menu label =
+    step (ShowMenu menu "") >> Main.view >> Query.fromHtml >> Query.find [ attribute "role" "menuitem", Selector.containing [ Selector.text label ] ]
 
 
 googleDrive : Test

@@ -85,9 +85,12 @@ than the current layout (62–69k px).
       marriage, photo, story, sources), plus a "feature" checkbox per person
       (`src/Knowledge.elm`).
 - [x] Theme in Tailwind (`@theme` in `src/style.css`), with dark mode.
+- [x] On a wide screen, a one-line header: a File menu that drops down, with
+      the places to import from and export to beside it, the tree's name, and
+      Share. It works from the keyboard too.
 - [x] On a phone, a one-line header: a smaller title beside a menu button.
       The menu, and where to import from or export to, open as a sheet from
-      the bottom on a phone and a box in the middle of a wider screen. Adding a person,
+      the bottom. Adding a person,
       undo and redo are icons in the toolbar over the chart, with zoom.
 - [x] Highlight the selected person's direct line; fade the rest.
 - [ ] Highlight a surname or people needing research; fade the rest.

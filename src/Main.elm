@@ -1,4 +1,4 @@
-port module Main exposing (Dialog(..), Draft, DriveStatus(..), Flags, Focus, LinkForm, Model, Msg(..), OpenFile, Panel, Pointer, ResizedPhoto, SheetPull, UnopenedSession, exportName, init, main, selectedPerson, sessionOf, start, update, view)
+port module Main exposing (Dialog(..), Draft, DriveStatus(..), Flags, Focus, LinkForm, Model, Msg(..), OpenFile, OpenMenu(..), Panel, Pointer, ResizedPhoto, SheetPull, UnopenedSession, exportName, init, main, selectedPerson, sessionOf, start, update, view)
 
 import Base64
 import Browser
@@ -57,6 +57,7 @@ main =
 type alias Model =
     { file : Maybe OpenFile
     , importError : Maybe String
+    , openMenu : Maybe OpenMenu
     , openDialog : Maybe Dialog
     , sheetPull : Maybe SheetPull
     , unopenedSession : Maybe UnopenedSession
@@ -76,6 +77,16 @@ type Dialog
     | ImportFrom
     | ExportTo
     | ShareLink
+    | ConfirmNewTree
+
+
+{-| Which of the File menu's levels is open; a submenu has the main one open
+beside it.
+-}
+type OpenMenu
+    = MainMenu
+    | ImportMenu
+    | ExportMenu
 
 
 type DriveStatus
@@ -204,6 +215,7 @@ init : Model
 init =
     { file = Nothing
     , importError = Nothing
+    , openMenu = Nothing
     , openDialog = Nothing
     , sheetPull = Nothing
     , unopenedSession = Nothing
@@ -263,7 +275,11 @@ sessionOf =
 
 
 type Msg
-    = OpenDialog Dialog
+    = ShowMenu OpenMenu String
+    | CloseMenu
+    | ChooseFromMenu Msg
+    | NewTree
+    | OpenDialog Dialog
     | CloseDialog
     | ImportFromDevice
     | ImportFromDrive
@@ -301,6 +317,7 @@ type Msg
     | SetMarriageDetail FamilyId MarriageDetail.Detail String
     | SetDivorced FamilyId Bool
     | ToggleTreePanel
+    | ShowTreePanel
     | RenameTree String
     | SetTreeDetail TreeDetail.Detail String
     | AddRelative PersonId Relative
@@ -485,6 +502,31 @@ update msg model =
 updateModel : Msg -> Model -> ( Model, Cmd Msg )
 updateModel msg model =
     case msg of
+        ShowMenu menu focusedItem ->
+            ( { model | openMenu = Just menu }
+            , Cmd.batch
+                [ focusOn focusedItem
+                , if menu /= MainMenu && model.openMenu /= Just menu then
+                    prepareDrive ()
+
+                  else
+                    Cmd.none
+                ]
+            )
+
+        CloseMenu ->
+            ( { model | openMenu = Nothing }, focusOn fileMenuButtonId )
+
+        ChooseFromMenu choice ->
+            updateModel choice { model | openMenu = Nothing }
+
+        NewTree ->
+            if model.file |> Maybe.map .unsaved |> Maybe.withDefault False then
+                updateModel (OpenDialog ConfirmNewTree) model
+
+            else
+                updateModel StartNewTree model
+
         OpenDialog dialog ->
             ( { model | openDialog = Just dialog, sheetPull = Nothing }
             , case dialog of
@@ -496,6 +538,9 @@ updateModel msg model =
 
                 ExportTo ->
                     prepareDrive ()
+
+                ConfirmNewTree ->
+                    Cmd.none
 
                 ShareLink ->
                     if model.room == Nothing then
@@ -747,6 +792,9 @@ updateModel msg model =
                 model
             , Cmd.none
             )
+
+        ShowTreePanel ->
+            ( mapFile (showPanel (Just TreePanel) False) model, Cmd.none )
 
         RenameTree typed ->
             ( editAndRecord (\tieBreaker -> Document.rename tieBreaker typed) model |> forgetDraft
@@ -1342,7 +1390,12 @@ encodeMedia =
 
 focusField : String -> Cmd Msg
 focusField label =
-    Dom.focus (fieldId label) |> Task.attempt (\_ -> NoOp)
+    focusOn (fieldId label)
+
+
+focusOn : String -> Cmd Msg
+focusOn id =
+    Dom.focus id |> Task.attempt (\_ -> NoOp)
 
 
 fieldId : String -> String
@@ -1617,22 +1670,34 @@ placeholderCard action label =
         ]
 
 
-{-| The family's name and summary, with the file buttons on the right, above
-where the side panel opens. On a phone the file buttons are in a sheet that a
-menu button opens.
+{-| One row, to leave the screen to the tree. A wide screen has a File menu
+that drops down; a phone has a menu button that opens a sheet.
 -}
 viewHeader : Model -> Html Msg
 viewHeader model =
-    Html.header [ Attr.class "relative flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-2 md:items-start md:gap-x-6 md:gap-y-3 md:px-8 md:pt-6 md:pb-4" ]
-        [ Html.div [ Attr.class "mr-auto min-w-0 max-md:flex-1 max-md:basis-0" ]
-            [ Html.h1 [ Attr.class "truncate text-xl/tight font-semibold md:text-4xl/tight" ]
-                [ model.file |> Maybe.map viewTitle |> Maybe.withDefault (Html.text "Ancestry") ]
-            , model.file
-                |> Maybe.map (\file -> Html.p [ Attr.class "truncate text-xs text-ink-soft italic md:mt-1 md:text-lg" ] [ Html.text (generationsSurnamesAndSpan file) ])
-                |> Maybe.withDefault (Html.text "")
+    Html.header
+        [ Attr.classList [ ( "z-20", model.openMenu /= Nothing ) ]
+        , Attr.class "relative flex items-center gap-x-3 border-b border-rule px-4 py-2"
+        ]
+        [ viewFileMenu model
+        , Html.div [ Attr.class "mr-auto min-w-0 flex-1" ]
+            [ Html.div [ Attr.class "md:flex md:items-baseline md:gap-4" ]
+                [ Html.h1 [ Attr.class "truncate text-xl/tight font-semibold md:text-2xl/tight" ]
+                    [ model.file |> Maybe.map viewTitle |> Maybe.withDefault (Html.text "Ancestry") ]
+                , model.file
+                    |> Maybe.map (\file -> Html.p [ Attr.class "truncate text-xs text-ink-soft italic md:text-base" ] [ Html.text (generationsSurnamesAndSpan file) ])
+                    |> Maybe.withDefault (Html.text "")
+                ]
             , importErrorAlert model.importError
             , unopenedSessionAlert model.unopenedSession
             ]
+        , Html.button
+            [ Attr.type_ "button"
+            , Attr.class "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-gold px-4 font-sans text-[15px] font-medium text-paper disabled:cursor-default disabled:opacity-50 max-md:hidden print:hidden"
+            , Events.onClick (OpenDialog ShareLink)
+            , Attr.disabled (nothingToShare model)
+            ]
+            [ icon shareIcon, Html.text "Share" ]
         , iconButton
             [ Attr.class "rounded-lg border border-rule bg-card md:hidden print:hidden"
             , Attr.attribute "aria-label" "Menu"
@@ -1640,39 +1705,259 @@ viewHeader model =
             , Events.onClick (OpenDialog FileMenu)
             ]
             [ icon "M3 5h14M3 10h14M3 15h14" ]
-        , Html.nav
-            [ Attr.attribute "aria-label" "File"
-            , Attr.class "flex gap-2 font-sans text-[15px] max-md:hidden print:hidden"
-            ]
-            (List.map
-                (\{ iconPath, label, attributes } ->
-                    Html.button
-                        (Attr.type_ "button"
-                            :: Attr.class "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-rule bg-card px-4 font-medium disabled:cursor-default disabled:opacity-50"
-                            :: attributes
-                        )
-                        [ icon iconPath, Html.text label ]
-                )
-                (fileActions model)
-            )
         ]
 
 
-fileActions : Model -> List { iconPath : String, label : String, attributes : List (Html.Attribute Msg) }
-fileActions model =
-    [ { iconPath = "M10 3v9M6 8l4 4 4-4M4 14v3h12v-3"
-      , label = "Import…"
-      , attributes = [ Events.onClick (OpenDialog ImportFrom) ]
-      }
-    , { iconPath = "M10 12V3M6 7l4-4 4 4M4 14v3h12v-3"
-      , label = "Export…"
-      , attributes = [ Events.onClick (OpenDialog ExportTo), Attr.disabled (model.file == Nothing) ]
-      }
-    , { iconPath = "M7 10h6M8 6.5H6a3.5 3.5 0 0 0 0 7h2M12 6.5h2a3.5 3.5 0 0 1 0 7h-2"
-      , label = "Share"
-      , attributes = [ Events.onClick (OpenDialog ShareLink), Attr.disabled (model.file == Nothing && model.room == Nothing) ]
-      }
-    ]
+nothingToShare : Model -> Bool
+nothingToShare model =
+    model.file == Nothing && model.room == Nothing
+
+
+importIcon : String
+importIcon =
+    "M10 3v9M6 8l4 4 4-4M4 14v3h12v-3"
+
+
+exportIcon : String
+exportIcon =
+    "M10 12V3M6 7l4-4 4 4M4 14v3h12v-3"
+
+
+shareIcon : String
+shareIcon =
+    "M7 10h6M8 6.5H6a3.5 3.5 0 0 0 0 7h2M12 6.5h2a3.5 3.5 0 0 1 0 7h-2"
+
+
+type alias MenuItem =
+    { iconPath : String
+    , label : String
+    , note : Maybe String
+    , disabled : Bool
+    , does : MenuItemDoes
+    }
+
+
+type MenuItemDoes
+    = Choose Msg
+    | Expand OpenMenu (List MenuItem)
+
+
+viewFileMenu : Model -> Html Msg
+viewFileMenu model =
+    let
+        opens : OpenMenu -> List Place -> MenuItemDoes
+        opens menu places =
+            Expand menu (List.map placeItem places)
+    in
+    Html.nav [ Attr.attribute "aria-label" "File", Attr.class "font-sans text-[15px] max-md:hidden print:hidden" ]
+        [ if model.openMenu == Nothing then
+            Html.text ""
+
+          else
+            Html.div [ Attr.class "fixed inset-0", Attr.attribute "aria-hidden" "true", Events.onClick CloseMenu ] []
+        , Html.div [ Attr.class "relative" ]
+            [ Html.button
+                [ Attr.type_ "button"
+                , Attr.id fileMenuButtonId
+                , Attr.class "min-h-11 cursor-pointer rounded-lg px-4 font-medium hover:bg-ink/10 aria-expanded:bg-ink/10"
+                , Attr.attribute "aria-haspopup" "menu"
+                , Attr.attribute "aria-expanded" (boolAttribute (model.openMenu /= Nothing))
+                , Events.onClick
+                    (if model.openMenu == Nothing then
+                        ShowMenu MainMenu (menuItemId "New tree…")
+
+                     else
+                        CloseMenu
+                    )
+                ]
+                [ Html.text "File" ]
+            , case model.openMenu of
+                Just open ->
+                    let
+                        noTree : Bool
+                        noTree =
+                            model.file == Nothing
+                    in
+                    viewMenu { label = "File", position = "top-full left-0 mt-1", open = open, level = MainMenu, back = CloseMenu }
+                        [ { iconPath = "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 7v6M7 10h6", label = "New tree…", note = Nothing, disabled = False, does = Choose NewTree }
+                        , { iconPath = importIcon, label = "Import from", note = Nothing, disabled = False, does = opens ImportMenu (importPlaces model) }
+                        , { iconPath = exportIcon, label = "Export to", note = Nothing, disabled = noTree, does = opens ExportMenu (exportPlaces model) }
+                        , { iconPath = "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 9v5M10 6.2v.1", label = "About this tree", note = Nothing, disabled = noTree, does = Choose ShowTreePanel }
+                        ]
+
+                Nothing ->
+                    Html.text ""
+            ]
+        ]
+
+
+placeItem : Place -> MenuItem
+placeItem { iconPath, name, note, action, disabled } =
+    { iconPath = iconPath
+    , label = name
+    , note =
+        if disabled then
+            Just note
+
+        else
+            Nothing
+    , disabled = disabled
+    , does = Choose action
+    }
+
+
+{-| Focus moves with the arrow keys and the pointer alike, so that only one
+item is ever marked.
+-}
+viewMenu : { label : String, position : String, open : OpenMenu, level : OpenMenu, back : Msg } -> List MenuItem -> Html Msg
+viewMenu { label, position, open, level, back } items =
+    let
+        itemIds : List String
+        itemIds =
+            List.filter (not << .disabled) items |> List.map (.label >> menuItemId)
+
+        viewItem : MenuItem -> Html Msg
+        viewItem item =
+            let
+                id : String
+                id =
+                    menuItemId item.label
+
+                button : { onClick : Msg, onHover : Msg, forward : Maybe Msg } -> List (Html.Attribute Msg) -> List (Html Msg) -> Html Msg
+                button { onClick, onHover, forward } attributes trailing =
+                    Html.button
+                        ([ Attr.type_ "button"
+                         , Attr.id id
+                         , Attr.class "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-left whitespace-nowrap -outline-offset-2 focus:bg-ink/10 aria-expanded:bg-ink/10 disabled:cursor-default disabled:opacity-50"
+                         , Attr.attribute "role" "menuitem"
+                         , Attr.tabindex -1
+                         , Attr.disabled item.disabled
+                         , Events.onClick onClick
+                         , Events.on "mouseenter" (Decode.succeed onHover)
+                         , onMenuKey { itemIds = itemIds, focused = id, level = level, forward = forward, back = back }
+                         ]
+                            ++ attributes
+                        )
+                        (Html.span [ Attr.class "text-ink-soft" ] [ icon item.iconPath ]
+                            :: Html.span [ Attr.class "flex-1" ]
+                                [ Html.text item.label
+                                , item.note
+                                    |> Maybe.map (\note -> Html.span [ Attr.class "block text-xs text-ink-soft" ] [ Html.text note ])
+                                    |> Maybe.withDefault (Html.text "")
+                                ]
+                            :: trailing
+                        )
+            in
+            case item.does of
+                Choose choice ->
+                    button { onClick = ChooseFromMenu choice, onHover = ShowMenu level id, forward = Nothing } [] []
+
+                Expand submenu children ->
+                    let
+                        expand : Msg
+                        expand =
+                            List.head children
+                                |> Maybe.map (.label >> menuItemId >> ShowMenu submenu)
+                                |> Maybe.withDefault NoOp
+                    in
+                    Html.div [ Attr.class "relative", Attr.attribute "role" "none" ]
+                        [ button { onClick = expand, onHover = ShowMenu submenu id, forward = Just expand }
+                            [ Attr.attribute "aria-haspopup" "menu", Attr.attribute "aria-expanded" (boolAttribute (open == submenu)) ]
+                            [ icon "M8 5l5 5-5 5" ]
+                        , if open == submenu then
+                            viewMenu { label = item.label, position = "-top-1.5 left-full ml-2.5", open = open, level = submenu, back = ShowMenu level id } children
+
+                          else
+                            Html.text ""
+                        ]
+    in
+    Html.div
+        [ Attr.class ("absolute w-max min-w-56 rounded-xl border border-rule bg-card p-1.5 shadow-lg " ++ position)
+        , Attr.attribute "role" "menu"
+        , Attr.attribute "aria-label" label
+        ]
+        (List.map viewItem items)
+
+
+onMenuKey : { itemIds : List String, focused : String, level : OpenMenu, forward : Maybe Msg, back : Msg } -> Html.Attribute Msg
+onMenuKey { itemIds, focused, level, forward, back } =
+    let
+        focus : Maybe String -> Decode.Decoder ( Msg, Bool )
+        focus =
+            Maybe.map (\id -> handled (ShowMenu level id)) >> Maybe.withDefault (Decode.fail "nothing to focus")
+
+        handled : Msg -> Decode.Decoder ( Msg, Bool )
+        handled msg =
+            Decode.succeed ( msg, True )
+
+        after : List String -> Maybe String
+        after ids =
+            case ids of
+                id :: next :: rest ->
+                    if id == focused then
+                        Just next
+
+                    else
+                        after (next :: rest)
+
+                _ ->
+                    Nothing
+
+        orElse : Maybe a -> Maybe a -> Maybe a
+        orElse fallback found =
+            if found == Nothing then
+                fallback
+
+            else
+                found
+    in
+    Events.preventDefaultOn "keydown"
+        (Decode.field "key" Decode.string
+            |> Decode.andThen
+                (\key ->
+                    case key of
+                        "ArrowDown" ->
+                            focus (after itemIds |> orElse (List.head itemIds))
+
+                        "ArrowUp" ->
+                            focus (after (List.reverse itemIds) |> orElse (List.head (List.reverse itemIds)))
+
+                        "Home" ->
+                            focus (List.head itemIds)
+
+                        "End" ->
+                            focus (List.head (List.reverse itemIds))
+
+                        "ArrowRight" ->
+                            forward |> Maybe.map handled |> Maybe.withDefault (Decode.fail "no submenu")
+
+                        "ArrowLeft" ->
+                            if level == MainMenu then
+                                Decode.fail "not in a submenu"
+
+                            else
+                                handled back
+
+                        "Escape" ->
+                            handled back
+
+                        "Tab" ->
+                            handled CloseMenu
+
+                        _ ->
+                            Decode.fail "not a menu key"
+                )
+        )
+
+
+fileMenuButtonId : String
+fileMenuButtonId =
+    "file-menu-button"
+
+
+menuItemId : String -> String
+menuItemId label =
+    "menu-item-" ++ String.replace " " "-" (String.toLower label)
 
 
 viewTitle : OpenFile -> Html Msg
@@ -1709,24 +1994,13 @@ viewDialog model =
                 dialogContents "File" (fileMenu model)
 
             Just ImportFrom ->
-                dialogContents "Import from"
-                    (places model
-                        { device = ImportFromDevice
-                        , deviceNote = "A .ged or .ancestry file"
-                        , drive = ImportFromDrive
-                        , driveNote = "A .ged or .ancestry file in your Drive"
-                        }
-                    )
+                dialogContents "Import from" (viewPlaces (importPlaces model))
 
             Just ExportTo ->
-                dialogContents "Export to"
-                    (places model
-                        { device = ExportToDevice
-                        , deviceNote = "Download an .ancestry file"
-                        , drive = ExportToDrive
-                        , driveNote = "A new .ancestry file in your Drive"
-                        }
-                    )
+                dialogContents "Export to" (viewPlaces (exportPlaces model))
+
+            Just ConfirmNewTree ->
+                dialogContents "Start a new tree?" confirmNewTree
 
             Just ShareLink ->
                 dialogContents "Share" (shareLink model.room)
@@ -1780,51 +2054,93 @@ closeOnBackdropClick =
 
 fileMenu : Model -> List (Html Msg)
 fileMenu model =
+    let
+        tile : String -> String -> Dialog -> Bool -> Html Msg
+        tile iconPath label opens disabled =
+            Html.button
+                [ Attr.type_ "button"
+                , Attr.class "flex min-h-20 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-rule bg-card font-medium disabled:cursor-default disabled:opacity-50"
+                , Events.onClick (OpenDialog opens)
+                , Attr.disabled disabled
+                ]
+                [ Html.span [ Attr.class "text-gold" ] [ icon iconPath ], Html.text label ]
+    in
     [ Html.div [ Attr.class "grid grid-cols-3 gap-2" ]
-        (List.map
-            (\{ iconPath, label, attributes } ->
+        [ tile importIcon "Import…" ImportFrom False
+        , tile exportIcon "Export…" ExportTo (model.file == Nothing)
+        , tile shareIcon "Share" ShareLink (nothingToShare model)
+        ]
+    ]
+
+
+type alias Place =
+    { iconPath : String, name : String, note : String, action : Msg, disabled : Bool }
+
+
+importPlaces : Model -> List Place
+importPlaces model =
+    [ onThisDevice ImportFromDevice "A .ged or .ancestry file"
+    , onGoogleDrive model ImportFromDrive "A .ged or .ancestry file in your Drive"
+    ]
+
+
+exportPlaces : Model -> List Place
+exportPlaces model =
+    [ onThisDevice ExportToDevice "Download an .ancestry file"
+    , onGoogleDrive model ExportToDrive "A new .ancestry file in your Drive"
+    ]
+
+
+onThisDevice : Msg -> String -> Place
+onThisDevice action note =
+    { iconPath = "M3 4h14v9H3zM7 17h6M10 13v4", name = "This device", note = note, action = action, disabled = False }
+
+
+onGoogleDrive : Model -> Msg -> String -> Place
+onGoogleDrive { driveAvailable, driveStatus } action note =
+    { iconPath = "M7.5 3h5l5 9-2.5 4.5H5L2.5 12zM7.5 3l5 9M12.5 3L5 16.5M2.5 12h15"
+    , name = "Google Drive"
+    , note =
+        if driveAvailable then
+            note
+
+        else
+            "Not set up on this site"
+    , action = action
+    , disabled = not driveAvailable || isBusy driveStatus
+    }
+
+
+viewPlaces : List Place -> List (Html Msg)
+viewPlaces places =
+    [ Html.div [ Attr.class "divide-y divide-rule overflow-hidden rounded-xl border border-rule bg-card" ]
+        (List.indexedMap
+            (\index { iconPath, name, note, action, disabled } ->
                 Html.button
-                    (Attr.type_ "button"
-                        :: Attr.class "flex min-h-20 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-rule bg-card font-medium disabled:cursor-default disabled:opacity-50"
-                        :: attributes
-                    )
-                    [ Html.span [ Attr.class "text-gold" ] [ icon iconPath ], Html.text label ]
+                    [ Attr.type_ "button"
+                    , Attr.class "flex min-h-16 w-full cursor-pointer items-center gap-4 px-4 py-3 text-left hover:bg-band disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+                    , Attr.autofocus (index == 0)
+                    , Events.onClick action
+                    , Attr.disabled disabled
+                    ]
+                    [ Html.span [ Attr.class "text-gold" ] [ icon iconPath ]
+                    , Html.span []
+                        [ Html.span [ Attr.class "block font-medium" ] [ Html.text name ]
+                        , Html.span [ Attr.class "block text-sm text-ink-soft" ] [ Html.text note ]
+                        ]
+                    ]
             )
-            (fileActions model)
+            places
         )
     ]
 
 
-places : Model -> { device : Msg, deviceNote : String, drive : Msg, driveNote : String } -> List (Html Msg)
-places { driveAvailable, driveStatus } { device, deviceNote, drive, driveNote } =
-    let
-        place : List (Html.Attribute Msg) -> { iconPath : String, name : String, note : String } -> Html Msg
-        place attributes { iconPath, name, note } =
-            Html.button
-                (Attr.type_ "button"
-                    :: Attr.class "flex min-h-16 w-full cursor-pointer items-center gap-4 px-4 py-3 text-left hover:bg-band disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
-                    :: attributes
-                )
-                [ Html.span [ Attr.class "text-gold" ] [ icon iconPath ]
-                , Html.span []
-                    [ Html.span [ Attr.class "block font-medium" ] [ Html.text name ]
-                    , Html.span [ Attr.class "block text-sm text-ink-soft" ] [ Html.text note ]
-                    ]
-                ]
-    in
-    [ Html.div [ Attr.class "divide-y divide-rule overflow-hidden rounded-xl border border-rule bg-card" ]
-        [ place [ Attr.autofocus True, Events.onClick device ]
-            { iconPath = "M3 4h14v9H3zM7 17h6M10 13v4", name = "This device", note = deviceNote }
-        , place [ Events.onClick drive, Attr.disabled (not driveAvailable || isBusy driveStatus) ]
-            { iconPath = "M7.5 3h5l5 9-2.5 4.5H5L2.5 12zM7.5 3l5 9M12.5 3L5 16.5M2.5 12h15"
-            , name = "Google Drive"
-            , note =
-                if driveAvailable then
-                    driveNote
-
-                else
-                    "Not set up on this site"
-            }
+confirmNewTree : List (Html Msg)
+confirmNewTree =
+    [ Html.p [] [ Html.text "Changes to the open tree that you have not exported will be lost." ]
+    , Html.div [ Attr.class "mt-4 flex justify-end gap-2" ]
+        [ fileButton [ Attr.autofocus True, Events.onClick CloseDialog ] "Cancel"
+        , fileButton [ Events.onClick StartNewTree ] "Start a new tree"
         ]
     ]
 

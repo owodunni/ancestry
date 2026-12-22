@@ -7,6 +7,7 @@ import {
   exportToDevice,
   hartley,
   importFile,
+  importFrom,
   treeJsonIn,
   type Upload,
 } from "./helpers.ts";
@@ -42,7 +43,10 @@ test("starts with an outlined card in place of a tree, and nothing to export", a
   ).toBeVisible();
   await expect(page.getByText("+ Start a new tree")).toBeVisible();
   await expect(page.locator(".card")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Export…" })).toBeDisabled();
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Export to" }),
+  ).toBeDisabled();
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
   expect(errors).toEqual([]);
@@ -53,8 +57,7 @@ test("the import picker offers GEDCOM and .ancestry files only", async ({
 }) => {
   await page.goto("./");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import…" }).click();
-  await page.getByRole("button", { name: "This device" }).click();
+  await importFrom(page, "This device");
   const accepted = await (await chooser).element().getAttribute("accept");
   expect(accepted?.split(",")).toEqual([".ged", ".ancestry"]);
 });
@@ -716,7 +719,6 @@ test("on a phone the person opens as a sheet over the chart, their editor fills 
   const phone = { width: 390, height: 667 };
   await page.setViewportSize(phone);
   await page.goto("./");
-  await page.getByRole("button", { name: "Menu" }).click();
   await importFile(page, hartley);
   const zoom = page.getByRole("group", { name: "Zoom" });
   await expect(zoom).toBeVisible();
@@ -782,7 +784,6 @@ test("on a phone the header is one row, with a menu that opens as a sheet from t
   const importButton = page.getByRole("button", { name: "Import…" });
   await expect(importButton).toBeHidden();
 
-  await menu.click();
   await importFile(page, hartley);
   await expect(page.getByRole("dialog")).toBeHidden();
   const banner = page.getByRole("banner");
@@ -823,25 +824,64 @@ test("on a phone the header is one row, with a menu that opens as a sheet from t
   await expect(sheet).toBeHidden();
 });
 
-test("on a wide screen the places to import from are a box in the middle", async ({
+test("on a wide screen a File menu drops down, with the places to import from beside it", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("./");
-  await page.getByRole("button", { name: "Import…" }).click();
+  await importFile(page, hartley);
+  expect(
+    (await screenBoxOf(page.getByRole("banner"))).height,
+  ).toBeLessThanOrEqual(70);
+  const file = page.getByRole("button", { name: "File", exact: true });
+  const importItem = page.getByRole("menuitem", { name: "Import from" });
+  const thisDevice = page.getByRole("menuitem", { name: "This device" });
 
-  const dialog = page.getByRole("dialog", { name: "Import from" });
-  await expect(
-    dialog.getByRole("button", { name: "This device" }),
-  ).toBeFocused();
-  const box = await screenBoxOf(dialog);
-  expect(box.x + box.width / 2).toBeCloseTo(640, 0);
-  expect(box.y + box.height / 2).toBeCloseTo(360, 0);
+  await file.click();
+  await importItem.hover();
+  await expect(thisDevice).toBeInViewport({ ratio: 1 });
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
+  // Straight across into the submenu, which stays open on the way.
+  await thisDevice.hover();
+  await expect(thisDevice).toBeFocused();
+  await page.mouse.click(900, 500);
+  await expect(importItem).toBeHidden();
 
-  await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(dialog).toBeHidden();
+  await file.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "New tree" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(importItem).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(thisDevice).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(importItem).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(file).toBeFocused();
+  await expect(importItem).toBeHidden();
+});
+
+test("a new tree from the File menu asks before unsaved changes are lost", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await importFile(page, hartley);
+  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
+  await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+  const newTree = async (): Promise<void> => {
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: "New tree" }).click();
+  };
+
+  await newTree();
+  const question = page.getByRole("dialog", { name: "Start a new tree?" });
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  await expect(page.locator(".card")).toHaveCount(15);
+
+  await newTree();
+  await question.getByRole("button", { name: "Start a new tree" }).click();
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(page.getByLabel("Given names")).toBeFocused();
 });
 
 /** A picture as a phone camera might take it: bigger than a card needs. */
