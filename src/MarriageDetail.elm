@@ -1,6 +1,7 @@
-module MarriageDetail exposing (Detail(..), label, set, setDivorced, shown)
+module MarriageDetail exposing (Detail(..), field, setDivorced)
 
-import Date
+import Date exposing (Date)
+import Field exposing (Field)
 import Tree exposing (Divorce(..), Marriage)
 
 
@@ -11,74 +12,48 @@ type Detail
     | DivorceDate
 
 
-label : Detail -> String
-label detail =
+field : Detail -> Field Marriage
+field detail =
     case detail of
         MarriageDate ->
-            "Marriage date"
+            Field.dated "Marriage date" .date (\date marriage -> { marriage | date = date })
 
         MarriagePlace ->
-            "Place of marriage"
+            Field.optional "Place of marriage" .place (\known marriage -> { marriage | place = known })
 
         MarriageNote ->
-            "Marriage note"
+            Field.optional "Marriage note" .note (\known marriage -> { marriage | note = known })
 
         DivorceDate ->
-            "Divorce date"
+            Field.dated "Divorce date" divorceDate setDivorceDate
 
 
-shown : Detail -> Marriage -> String
-shown detail marriage =
-    Maybe.withDefault ""
-        (case detail of
-            MarriageDate ->
-                Maybe.map Date.toText marriage.date
+divorceDate : Marriage -> Maybe Date
+divorceDate marriage =
+    case marriage.divorce of
+        Divorced date ->
+            date
 
-            MarriagePlace ->
-                marriage.place
-
-            MarriageNote ->
-                marriage.note
-
-            DivorceDate ->
-                case marriage.divorce of
-                    Divorced date ->
-                        Maybe.map Date.toText date
-
-                    NotDivorced ->
-                        Nothing
-        )
+        NotDivorced ->
+            Nothing
 
 
-set : Detail -> String -> Marriage -> Marriage
-set detail typed marriage =
-    case detail of
-        MarriageDate ->
-            { marriage | date = Date.fromText typed }
+setDivorceDate : Maybe Date -> Marriage -> Marriage
+setDivorceDate date marriage =
+    if marriage.divorce == NotDivorced && date == Nothing then
+        marriage
 
-        MarriagePlace ->
-            { marriage | place = Tree.trimmedUnlessBlank typed }
-
-        MarriageNote ->
-            { marriage | note = Tree.trimmedUnlessBlank typed }
-
-        DivorceDate ->
-            case ( marriage.divorce, Date.fromText typed ) of
-                ( NotDivorced, Nothing ) ->
-                    marriage
-
-                ( _, date ) ->
-                    { marriage | divorce = Divorced date }
+    else
+        { marriage | divorce = Divorced date }
 
 
 setDivorced : Bool -> Marriage -> Marriage
 setDivorced divorced marriage =
-    case ( divorced, marriage.divorce ) of
-        ( True, NotDivorced ) ->
-            { marriage | divorce = Divorced Nothing }
+    { marriage
+        | divorce =
+            if divorced then
+                Divorced (divorceDate marriage)
 
-        ( False, _ ) ->
-            { marriage | divorce = NotDivorced }
-
-        ( True, Divorced _ ) ->
-            marriage
+            else
+                NotDivorced
+    }

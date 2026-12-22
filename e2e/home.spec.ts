@@ -1303,6 +1303,7 @@ test("opening Share again before the relay answers does not connect twice", asyn
 
   await share.click();
   await expect.poll(() => socketsOpened).toBe(1);
+  await expect(page.getByText("Making a link…")).toBeVisible();
   await page.keyboard.press("Escape");
   await share.click();
   await expect(page.getByText("Making a link…")).toBeVisible();

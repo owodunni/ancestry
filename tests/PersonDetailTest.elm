@@ -19,9 +19,9 @@ suite =
                 let
                     edited : Person
                     edited =
-                        PersonDetail.set changed typed p
+                        (PersonDetail.field changed).set typed p
                 in
-                PersonDetail.set changed (PersonDetail.shown changed edited) edited
+                (PersonDetail.field changed).set ((PersonDetail.field changed).shown edited) edited
                     |> Expect.equal edited
         , Test.fuzz (Fuzz.triple someone detail fieldText) "setting one detail leaves the others" <|
             \( p, changed, typed ) ->
@@ -29,32 +29,32 @@ suite =
                     others : Person -> List String
                     others q =
                         List.filter ((/=) changed) allDetails
-                            |> List.map (\d -> PersonDetail.shown d q)
+                            |> List.map (\d -> (PersonDetail.field d).shown q)
                 in
-                others (PersonDetail.set changed typed p)
+                others ((PersonDetail.field changed).set typed p)
                     |> Expect.equal (others p)
         , Test.test "text is trimmed, and an empty field means unknown" <|
             \() ->
                 rose
-                    |> PersonDetail.set Given "  Rosie "
-                    |> PersonDetail.set BirthPlace "   "
+                    |> (PersonDetail.field Given).set "  Rosie "
+                    |> (PersonDetail.field BirthPlace).set "   "
                     |> (\p -> ( p.given, p.birthPlace ))
                     |> Expect.equal ( "Rosie", Nothing )
         , Test.test "a date is kept in any words, and an empty one is forgotten" <|
             \() ->
-                [ PersonDetail.set BirthDate "about 1897 " rose, PersonDetail.set BirthDate "" rose, PersonDetail.set BirthDate " 1898 " rose ]
+                [ (PersonDetail.field BirthDate).set "about 1897 " rose, (PersonDetail.field BirthDate).set "" rose, (PersonDetail.field BirthDate).set " 1898 " rose ]
                     |> List.map .born
                     |> Expect.equal [ Date.fromText "about 1897", Nothing, Just (Date.fromYear 1898) ]
         , Test.test "a place of death for someone living records them as dead" <|
             \() ->
                 { rose | death = Living }
-                    |> PersonDetail.set DeathPlace "York"
+                    |> (PersonDetail.field DeathPlace).set "York"
                     |> .death
                     |> Expect.equal (Died { death = { date = Nothing, place = Just "York" }, burial = Tree.unknownEvent })
         , Test.test "an empty death field leaves the living alive" <|
             \() ->
                 { rose | death = Living }
-                    |> PersonDetail.set DeathDate ""
+                    |> (PersonDetail.field DeathDate).set ""
                     |> .death
                     |> Expect.equal Living
         , Test.test "unticking living keeps nothing about a death that never was, and ticking it forgets the death" <|
@@ -64,7 +64,7 @@ suite =
                     |> Expect.equal [ Died Tree.unknownDeathAndBurial, Living ]
         , Test.test "sources are a count, never below nothing" <|
             \() ->
-                [ PersonDetail.set Sources "3" rose, PersonDetail.set Sources "-2" rose, PersonDetail.set Sources "several" rose ]
+                [ (PersonDetail.field Sources).set "3" rose, (PersonDetail.field Sources).set "-2" rose, (PersonDetail.field Sources).set "several" rose ]
                     |> List.map .sources
                     |> Expect.equal [ 3, 0, 1 ]
         ]
