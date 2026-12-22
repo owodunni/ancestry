@@ -60,13 +60,7 @@ test("the import picker offers GEDCOM files, alone or zipped with photos", async
   const chooser = page.waitForEvent("filechooser");
   await importFrom(page, "This device");
   const accepted = await (await chooser).element().getAttribute("accept");
-  expect(accepted?.split(",")).toEqual([
-    ".ged",
-    ".gdz",
-    ".gedzip",
-    ".zip",
-    ".ancestry",
-  ]);
+  expect(accepted?.split(",")).toEqual([".ged", ".gdz", ".gedzip", ".zip"]);
 });
 
 test("imports a family from a file without errors or accessibility problems", async ({

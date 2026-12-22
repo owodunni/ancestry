@@ -11,9 +11,6 @@ Unzipping it gives an ordinary folder, and zipping that folder again, even
 with the folder itself inside the zip, gives a file that opens. Files that
 nothing in the tree refers to are left out when saving.
 
-Files saved before we wrote GEDZIP, called `.ancestry`, have the tree in our
-own JSON as `tree.json` instead. They still open.
-
 -}
 
 import Base64
@@ -23,7 +20,6 @@ import Dict exposing (Dict)
 import Document exposing (Document)
 import Format.Gedcom as Gedcom
 import Format.GedcomWriter as GedcomWriter
-import Format.Json as Json
 import Media exposing (Media)
 import Time
 import Tree exposing (Tree)
@@ -35,11 +31,6 @@ import Zip.Entry as Entry exposing (Entry)
 treeFile : String
 treeFile =
     "gedcom.ged"
-
-
-olderTreeFile : String
-olderTreeFile =
-    "tree.json"
 
 
 contentType : String
@@ -56,7 +47,7 @@ extension =
 -}
 extensions : List String
 extensions =
-    [ extension, ".gedzip", ".zip", ".ancestry" ]
+    [ extension, ".gedzip", ".zip" ]
 
 
 isArchive : String -> Bool
@@ -100,21 +91,18 @@ decode bytes =
                 files =
                     Zip.entries zip |> List.filter (not << Entry.isDirectory)
 
-                outermost : (String -> Bool) -> Maybe Entry
-                outermost isIt =
+                outermostGedcom : Maybe Entry
+                outermostGedcom =
                     files
-                        |> List.filter (Entry.basename >> isIt)
+                        |> List.filter (Entry.basename >> String.toLower >> String.endsWith ".ged")
                         |> List.sortBy (Entry.path >> String.length)
                         |> List.head
             in
-            case ( outermost (String.toLower >> String.endsWith ".ged"), outermost ((==) olderTreeFile) ) of
-                ( Just gedcom, _ ) ->
+            case outermostGedcom of
+                Just gedcom ->
                     decodeGedzip gedcom files
 
-                ( Nothing, Just json ) ->
-                    decodeOlder json files
-
-                ( Nothing, Nothing ) ->
+                Nothing ->
                     Err "This file has no GEDCOM file in it."
 
 
@@ -243,30 +231,6 @@ isNamedAfterContent path =
 
         _ ->
             False
-
-
-decodeOlder : Entry -> List Entry -> Result String ( Document, Media )
-decodeOlder tree files =
-    let
-        folder : String
-        folder =
-            folderOf tree
-
-        addFile : Entry -> Result String Media -> Result String Media
-        addFile entry =
-            Result.andThen
-                (\media ->
-                    dataUrl entry
-                        |> Maybe.map (\url -> Media.add (withoutFolder folder entry) url media)
-                        |> Result.fromMaybe (damaged entry)
-                )
-    in
-    Result.map2 Tuple.pair
-        (Entry.toString tree |> Result.mapError (\_ -> damaged tree) |> Result.andThen Json.decode)
-        (files
-            |> List.filter (\entry -> entry /= tree && String.startsWith folder (Entry.path entry))
-            |> List.foldl addFile (Ok Media.empty)
-        )
 
 
 dataUrl : Entry -> Maybe Media.DataUrl

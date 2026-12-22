@@ -96,16 +96,6 @@ suite =
                     |> Set.fromList
                     |> Set.size
                     |> Expect.equal 2
-        , Test.test "an .ancestry file saved before GEDZIP still opens" <|
-            \() ->
-                Zip.fromEntries
-                    [ entry "hartley/tree.json" (Bytes.Encode.string """{ "format": "ancestry", "version": 2, "name": "Moss", "people": [], "families": [] }""")
-                    , entry "hartley/media/a.png" (Bytes.Encode.unsignedInt8 7)
-                    ]
-                    |> Zip.toBytes
-                    |> Archive.decode
-                    |> Result.map (\( document, media ) -> ( document.name.value, Dict.toList media ))
-                    |> Expect.equal (Ok ( "Moss", [ ( "media/a.png", "data:image/png;base64,Bw==" ) ] ))
         , Test.test "a zip without a tree in it says so" <|
             \() ->
                 Zip.fromEntries [ entry "notes.txt" (Bytes.Encode.string "hello") ]
@@ -119,8 +109,8 @@ suite =
                     |> Expect.equal (Err "This is not a zip file, or it is damaged.")
         , Test.test "an archive is told by its name" <|
             \() ->
-                List.map Archive.isArchive [ "hartley.gdz", "Hartley.GEDZIP", "hartley.zip", "hartley.ancestry", "hartley.json", "zip.ged" ]
-                    |> Expect.equal [ True, True, True, True, False, False ]
+                List.map Archive.isArchive [ "hartley.gdz", "Hartley.GEDZIP", "hartley.zip", "hartley.json", "zip.ged" ]
+                    |> Expect.equal [ True, True, True, False, False ]
         ]
 
 
