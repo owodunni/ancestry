@@ -1,13 +1,12 @@
-module Branch exposing (Branch(..), Toggle, hideAll, toggles, withoutThoseHiding)
+module Branch exposing (Branch(..), hideAll, withoutThoseHiding)
 
 {-| Parts of the tree that can be hidden to make room for the rest: the
 family someone came from, or a couple's descendants.
 -}
 
 import Dict
-import Layout exposing (Layout)
 import Set exposing (Set)
-import Tree exposing (Family, FamilyId, Person, PersonId, Tree)
+import Tree exposing (FamilyId, PersonId, Tree)
 
 
 type Branch
@@ -32,14 +31,14 @@ hide branch tree =
 
             else
                 { tree | families = List.map (\family -> { family | children = List.filter ((/=) id) family.children }) tree.families }
-                    |> cutOff (Set.remove id (Tree.ancestorsOf id tree)) id tree
+                    |> hideWithThoseOnlyTheyJoin (Set.remove id (Tree.ancestorsOf id tree)) id tree
 
         DescendantsOf familyId ->
             case List.filter (\family -> family.id == familyId) tree.families |> List.head of
                 Just family ->
                     case ( family.partners, family.children ) of
                         ( partner :: _, _ :: _ ) ->
-                            cutOff
+                            hideWithThoseOnlyTheyJoin
                                 (List.foldl (\child -> Set.union (Tree.descendantsOf child tree)) Set.empty family.children
                                     |> (\descendants -> List.foldl Set.remove descendants family.partners)
                                 )
@@ -56,8 +55,8 @@ hide branch tree =
 
 {-| Hides these people, and everyone only they joined to the one who stays.
 -}
-cutOff : Set PersonId -> PersonId -> Tree -> Tree -> Tree
-cutOff hidden staying before cut =
+hideWithThoseOnlyTheyJoin : Set PersonId -> PersonId -> Tree -> Tree -> Tree
+hideWithThoseOnlyTheyJoin hidden staying before cut =
     let
         remaining : Tree
         remaining =
@@ -81,68 +80,3 @@ withoutThoseHiding id tree =
                 kept
         )
         []
-
-
-type alias Toggle =
-    { branch : Branch
-    , hidden : Bool
-    , name : String
-    , x : Float
-    , y : Float
-    }
-
-
-{-| One above each partner with parents, and one below each couple with
-children: siblings without a family of their own have nobody to keep.
--}
-toggles : { whole : Tree, hidden : List Branch, layout : Layout } -> List Toggle
-toggles { whole, hidden, layout } =
-    let
-        partners : Set PersonId
-        partners =
-            whole.families |> List.concatMap .partners |> Set.fromList
-
-        isShown : PersonId -> Bool
-        isShown id =
-            Dict.member id layout.boxes
-
-        toggle : Branch -> List PersonId -> String -> ( Float, Float ) -> Maybe Toggle
-        toggle branch beyond name ( x, y ) =
-            if List.member branch hidden then
-                Just { branch = branch, hidden = True, name = name, x = x, y = y }
-
-            else if List.any isShown beyond then
-                Just { branch = branch, hidden = False, name = name, x = x, y = y }
-
-            else
-                Nothing
-
-        namesOf : List PersonId -> String
-        namesOf =
-            List.filterMap (\id -> Dict.get id whole.people) >> List.map givenOrSurname >> String.join " and "
-
-        aboveChild : Family -> PersonId -> Maybe Toggle
-        aboveChild family child =
-            if Set.member child partners && not (List.isEmpty family.partners) then
-                Dict.get child layout.boxes
-                    |> Maybe.andThen (\box -> toggle (AncestorsOf child) family.partners (namesOf [ child ]) ( box.x + box.width / 2, box.y ))
-
-            else
-                Nothing
-
-        belowPartners : Family -> Maybe Toggle
-        belowPartners family =
-            if List.isEmpty family.children then
-                Nothing
-
-            else
-                Layout.descentStart layout family
-                    |> Maybe.andThen (toggle (DescendantsOf family.id) family.children (namesOf family.partners))
-    in
-    List.concatMap (\family -> List.filterMap identity (belowPartners family :: List.map (aboveChild family) family.children)) whole.families
-
-
-givenOrSurname : Person -> String
-givenOrSurname p =
-    Tree.firstKnown [ Tree.trimmedUnlessBlank p.given, Tree.trimmedUnlessBlank p.surname ]
-        |> Maybe.withDefault "someone unnamed"

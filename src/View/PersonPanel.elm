@@ -1,6 +1,5 @@
 module View.PersonPanel exposing (view)
 
-import Chart
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -49,7 +48,7 @@ view tree focus p =
          )
             ++ [ Html.div [ Attr.class "text-ink-soft" ]
                     [ Html.h2 [ Attr.class "mb-1 font-serif text-[28px]/tight font-bold text-ink max-md:hidden" ] [ Html.text (Tree.fullName p) ]
-                    , Html.p [] [ Html.text (Chart.lifespan p) ]
+                    , Html.p [] [ Html.text (Tree.lifespan p) ]
                     , Html.p []
                         [ Html.text
                             (if p.birthSurname == p.surname then

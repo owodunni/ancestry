@@ -16,7 +16,6 @@ module Tree exposing
     , ancestorsOf
     , birthFamily
     , birthYear
-    , deathYear
     , descendantsOf
     , directLine
     , familiesOf
@@ -26,6 +25,7 @@ module Tree exposing
     , joinKnown
     , joinsSomeone
     , keepOnly
+    , lifespan
     , parentsOf
     , person
     , relativesOf
@@ -38,6 +38,7 @@ module Tree exposing
     , unknownMarriage
     , unnamed
     , wellFormed
+    , yearOrUnknown
     )
 
 {-| A family tree: people, and the families that join them.
@@ -161,6 +162,21 @@ deathYear p =
 
         Died { death, burial } ->
             yearOfFirstKnown [ death.date, burial.date ]
+
+
+lifespan : Person -> String
+lifespan p =
+    case p.death of
+        Living ->
+            "born " ++ yearOrUnknown (birthYear p)
+
+        Died _ ->
+            yearOrUnknown (birthYear p) ++ " – " ++ yearOrUnknown (deathYear p)
+
+
+yearOrUnknown : Maybe Int -> String
+yearOrUnknown =
+    Maybe.map String.fromInt >> Maybe.withDefault "?"
 
 
 yearOfFirstKnown : List (Maybe Date) -> Maybe Int

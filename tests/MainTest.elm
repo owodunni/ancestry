@@ -1202,7 +1202,7 @@ editing =
                 Main.view editingRose
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "select", Selector.containing [ Selector.text "Female" ] ]
-                    |> Event.simulate (changeTo "Female")
+                    |> Event.simulate (changeTo "1")
                     |> Event.expect (SetSex "rose" (Just Female))
         , Test.test "only the divorced have a divorce date" <|
             \() ->
