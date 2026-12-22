@@ -9,7 +9,8 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Lazy
-import Layout exposing (Connector, GenerationBand, Layout, Segment)
+import Layout exposing (GenerationBand, Layout)
+import Layout.Lines as Lines exposing (Connector, Segment)
 import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
@@ -202,7 +203,7 @@ viewMarriage isFaded layout family =
         Nothing
 
     else
-        Layout.descentStart layout family
+        Lines.lineToChildrenStart layout family
             |> Maybe.map
                 (\( x, y ) ->
                     Html.span

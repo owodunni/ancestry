@@ -6,6 +6,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Layout exposing (Layout)
+import Layout.Lines as Lines
 import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
@@ -66,7 +67,7 @@ all { whole, hidden, layout } =
                 Nothing
 
             else
-                Layout.descentStart layout family
+                Lines.lineToChildrenStart layout family
                     |> Maybe.andThen (toggle (DescendantsOf family.id) family.children (namesOf family.partners))
     in
     List.concatMap (\family -> List.filterMap identity (belowPartners family :: List.map (aboveChild family) family.children)) whole.families
