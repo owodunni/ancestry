@@ -52,7 +52,7 @@ compare them.
 -}
 type LayoutStyle
     = Rows
-    | Hourglass TreeLayout.Direction
+    | Hourglass TreeLayout.Shape
 
 
 type alias OpenPanel =
@@ -363,11 +363,11 @@ relayout file =
             Branch.hideAll file.hiddenBranches focused
     in
     case ( file.layoutStyle, hourglassCentre shown file ) of
-        ( Hourglass direction, Just centre ) ->
+        ( Hourglass shape, Just centre ) ->
             let
                 hourglass : TreeLayout.Hourglass
                 hourglass =
-                    TreeLayout.layout direction (Chart.Card.sizeOf file.tree) file.unfolded centre shown
+                    TreeLayout.layout shape (Chart.Card.sizeOf file.tree) file.unfolded centre shown
             in
             { file
                 | layout = hourglass.layout

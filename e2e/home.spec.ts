@@ -208,6 +208,12 @@ test("the hourglass prototypes fold side branches until a chip unfolds them", as
   await expect(rose).toBeVisible();
   await expect(page.locator(".card")).toHaveCount(13);
 
+  await layout
+    .getByRole("button", { name: "Packed staircase (prototype)" })
+    .click();
+  await expect(page.locator(".card")).toHaveCount(15);
+  await expectAccessible(page);
+
   await layout.getByRole("button", { name: "Rows by birth year" }).click();
   await expect(page.locator(".card")).toHaveCount(15);
 });

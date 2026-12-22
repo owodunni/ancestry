@@ -23,7 +23,7 @@ import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 import Time
 import Tree exposing (Lineage(..))
-import TreeLayout exposing (Direction(..), StubAction(..))
+import TreeLayout exposing (Shape(..), StubAction(..))
 
 
 suite : Test
@@ -307,7 +307,7 @@ suite =
                     |> Query.findAll [ Selector.tag "button" ]
                     |> Expect.all
                         (List.indexedMap (\index label -> Query.index index >> Query.has [ attribute "aria-label" label ])
-                            [ "Add person", "Undo", "Redo", "Rows by birth year", "Hourglass (prototype)", "Sideways hourglass (prototype)", "Zoom out", "Zoom in" ]
+                            [ "Add person", "Undo", "Redo", "Rows by birth year", "Hourglass (prototype)", "Sideways hourglass (prototype)", "Packed staircase (prototype)", "Zoom out", "Zoom in" ]
                         )
         , Test.test "the toolbar undoes the last change" <|
             \() ->
@@ -514,6 +514,8 @@ suite =
                     , \_ -> page hourglass |> labelledButton "Show 2 more" |> Event.simulate Event.click |> Event.expect (StubClicked (Unfold "thomas-ellen" 2))
                     , \_ -> hourglass |> step (UseLayout (Hourglass Sideways)) |> count |> Expect.equal 11
                     , \_ -> hourglass |> step (UseLayout Rows) |> count |> Expect.equal 15
+                    , \_ -> page opened |> labelledButton "Packed staircase (prototype)" |> Event.simulate Event.click |> Event.expect (UseLayout (Hourglass PackedStaircase))
+                    , \_ -> hourglass |> step (UseLayout (Hourglass PackedStaircase)) |> count |> Expect.equal 15
                     ]
                     ()
         , Test.test "in an hourglass, the panel centres it on someone else or folds what was unfolded" <|
