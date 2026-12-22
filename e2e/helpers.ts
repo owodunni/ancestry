@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Download, type Page } from "@playwright/test";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -79,4 +80,19 @@ export async function exportToDevice(page: Page): Promise<Download> {
 export async function makeUnsavedChange(page: Page): Promise<void> {
   await page.getByRole("button", { name: /^Rose Hartley/ }).click();
   await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
+}
+
+export async function openHartley(page: Page): Promise<void> {
+  await page.goto("./");
+  await importFile(page, hartley);
+}
+
+export async function editPerson(page: Page, name: RegExp): Promise<void> {
+  await page.getByRole("button", { name }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+}
+
+export async function expectAccessible(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
 }
