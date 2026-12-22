@@ -1,8 +1,10 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import {
+  editPerson,
+  expectAccessible,
+  openHartley,
   collectErrors,
   exportToDevice,
   hartley,
@@ -48,8 +50,7 @@ test("starts with an outlined card in place of a tree, and nothing to export", a
   await expect(
     page.getByRole("menuitem", { name: "Export to" }),
   ).toBeDisabled();
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
   expect(errors).toEqual([]);
 });
 
@@ -68,8 +69,7 @@ test("imports a family from a file without errors or accessibility problems", as
 }) => {
   const errors = collectErrors(page);
 
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "The Hartley family",
@@ -80,16 +80,14 @@ test("imports a family from a file without errors or accessibility problems", as
   await expect(
     page.getByRole("heading", { level: 2, name: "William Hartley" }),
   ).toBeVisible();
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
   expect(errors).toEqual([]);
 });
 
 test("selecting someone and featuring them gives them a full card", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const rose = page.getByRole("button", { name: /^Rose Hartley/ });
   await expect(rose).toHaveClass(/card--sparse/);
 
@@ -106,8 +104,7 @@ test("selecting someone and featuring them gives them a full card", async ({
 test("featuring someone can be undone and redone from the keyboard", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const rose = page.getByRole("button", { name: /^Rose Hartley/ });
   await rose.click();
   await page.getByRole("checkbox", { name: "Feature on the chart" }).check();
@@ -123,8 +120,7 @@ test("featuring someone can be undone and redone from the keyboard", async ({
 });
 
 test("clicking the open person again closes the panel", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const william = page.getByRole("button", { name: /^William Hartley/ });
   const panel = page.getByRole("complementary", { name: "Selected person" });
   await expect(panel).toBeHidden();
@@ -142,8 +138,7 @@ test("clicking the open person again closes the panel", async ({ page }) => {
 test("selecting someone highlights their line, and focus shows only it", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const margaret = page.getByRole("button", { name: /^Margaret Okafor/ });
   const rose = page.getByRole("button", { name: /^Rose Hartley/ });
 
@@ -167,8 +162,7 @@ test("selecting someone highlights their line, and focus shows only it", async (
 test("a minus on a line hides that branch, and a plus shows it again, with the couple staying put", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const margaret = page.getByRole("button", { name: /^Margaret Okafor/ });
   const lily = page.getByRole("button", { name: /^Lily Chen/ });
   const before = await screenBoxOf(margaret);
@@ -182,8 +176,7 @@ test("a minus on a line hides that branch, and a plus shows it again, with the c
   const after = await screenBoxOf(margaret);
   expect(after.x).toBeCloseTo(before.x, 1);
   expect(after.y).toBeCloseTo(before.y, 1);
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   await page
     .getByRole("button", { name: "Show descendants of Margaret and Raymond" })
@@ -195,8 +188,7 @@ test("a minus on a line hides that branch, and a plus shows it again, with the c
 test("exports the tree, with its changes, to a file of the same name that opens again", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await makeUnsavedChange(page);
 
   const saved = await exportToDevice(page);
@@ -263,14 +255,12 @@ test("a file that is not a tree says why", async ({ page }) => {
 
 test("the theme switches to dark colours", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const background = await page
     .locator("body")
     .evaluate((body) => getComputedStyle(body).backgroundColor);
   expect(background).toBe("rgb(29, 26, 22)");
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 });
 
 test("imports a GEDCOM file and exports it as a .gdz file", async ({
@@ -302,8 +292,7 @@ test("zooming out shows less on each card, down to the shape of the family", asy
   page,
 }) => {
   const errors = collectErrors(page);
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const chart = page.locator(".chart");
   const zoomOut = page.getByRole("button", { name: "Zoom out" });
   await page.getByRole("button", { name: "Zoom in" }).click();
@@ -335,8 +324,7 @@ test("zooming out shows less on each card, down to the shape of the family", asy
 test("pinching zooms around the pointer, and the cards sharpen once it stops", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const chart = page.locator(".chart");
   const albert = page.getByRole("button", { name: /^Albert Hartley/ });
   const zoomBefore = await page.locator("output").textContent();
@@ -362,8 +350,7 @@ test("pinching zooms around the pointer, and the cards sharpen once it stops", a
 test("dragging pans the chart without selecting the card it started on", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const albert = page.getByRole("button", { name: /^Albert Hartley/ });
   const before = await screenBoxOf(albert);
 
@@ -387,8 +374,7 @@ test("dragging pans the chart without selecting the card it started on", async (
 });
 
 test("the wheel pans the chart", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const albert = page.getByRole("button", { name: /^Albert Hartley/ });
   const before = await screenBoxOf(albert);
   await page.mouse.move(before.x + 10, before.y + 10);
@@ -418,10 +404,8 @@ test("edits a person's details in the panel, without accessibility problems", as
   page,
 }) => {
   const errors = collectErrors(page);
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Rose Hartley/);
 
   const given = page.getByRole("textbox", { name: "Given names" });
   await expect(given).toBeFocused();
@@ -432,8 +416,7 @@ test("edits a person's details in the panel, without accessibility problems", as
   await expect(
     page.getByRole("button", { name: /^Rosie May Hartley/ }),
   ).toBeVisible();
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   await page.getByRole("button", { name: "Done" }).click();
   const panel = page.getByRole("complementary", { name: "Selected person" });
@@ -450,10 +433,8 @@ test("edits a person's details in the panel, without accessibility problems", as
 test("adds a relative from the panel, and deletes them again", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Rose Hartley/);
 
   await page
     .getByRole("group", { name: "Add a relative" })
@@ -473,10 +454,8 @@ test("adds a relative from the panel, and deletes them again", async ({
 });
 
 test("adds a half sibling who shares only one parent", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Rose Hartley/);
 
   await page
     .getByRole("group", { name: "Add a relative" })
@@ -493,10 +472,8 @@ test("adds a half sibling who shares only one parent", async ({ page }) => {
 });
 
 test("unlinks a child from their parents", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Rose Hartley/);
 
   await page
     .getByRole("button", { name: "Remove Rose Hartley from their parents" })
@@ -510,10 +487,8 @@ test("reloading the page keeps the tree and its unsaved changes", async ({
   page,
 }) => {
   const errors = collectErrors(page);
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Rose Hartley/);
   await page.getByRole("textbox", { name: "Given names" }).fill("Rosie May");
   await page.getByRole("textbox", { name: "Given names" }).press("Enter");
   await expect(
@@ -540,8 +515,7 @@ test("each tab keeps its own tree across reloads", async ({
   page,
   context,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await expect(page.locator(".card")).toHaveCount(15);
 
   const other = await context.newPage();
@@ -579,8 +553,7 @@ test("a stored tree that cannot be opened is kept to download until a new tree r
   await expect(alert).toContainText(
     "The tree this tab had open could not be opened.",
   );
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
   const download = page.waitForEvent("download");
   await alert.getByRole("button", { name: "Download" }).click();
   expect(await readFile(await (await download).path(), "utf8")).toBe(damaged);
@@ -596,8 +569,7 @@ test("a stored tree that cannot be opened is kept to download until a new tree r
 });
 
 test("warns before leaving with unsaved changes", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await makeUnsavedChange(page);
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
 
@@ -609,8 +581,7 @@ test("warns before leaving with unsaved changes", async ({ page }) => {
 });
 
 test("stops warning once the changes are exported", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   expect(await warnsBeforeLeaving(page)).toBe(false);
   await makeUnsavedChange(page);
   await expect.poll(() => warnsBeforeLeaving(page)).toBe(true);
@@ -623,10 +594,8 @@ test("stops warning once the changes are exported", async ({ page }) => {
 test("links two people already in the tree, and says when it cannot", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Rose Hartley/);
   const linking = page.getByRole("group", {
     name: "Link someone already in the tree",
   });
@@ -646,8 +615,7 @@ test("links two people already in the tree, and says when it cannot", async ({
   await expect(page.getByRole("alert")).toHaveText(
     "That would make someone their own ancestor, or marry them into their own line.",
   );
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   await page
     .getByRole("button", { name: "Remove Rose Hartley from their parents" })
@@ -669,10 +637,8 @@ test("links two people already in the tree, and says when it cannot", async ({
 test("Ctrl+Z in a field undoes the typing, not the last change to the tree, and a count that is not a number is not taken", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Rose Hartley/);
   await page.getByRole("textbox", { name: "Given names" }).fill("Rosie");
   await page.getByRole("textbox", { name: "Given names" }).press("Tab");
   const rosie = page.getByRole("button", { name: /^Rosie Hartley/ });
@@ -718,8 +684,7 @@ test("starts a new tree with its first person, and grows it from there", async (
     .getByRole("button", { name: "Parent" })
     .click();
   await expect(page.locator(".card")).toHaveCount(2);
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   const saved = await exportToDevice(page);
   expect(saved.suggestedFilename()).toBe("family-tree.gdz");
@@ -727,8 +692,7 @@ test("starts a new tree with its first person, and grows it from there", async (
 });
 
 test("adds someone with no relatives yet to an open tree", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
 
   await page.getByRole("button", { name: "Add person" }).click();
 
@@ -753,8 +717,7 @@ test("on a phone someone's name peeks up from the bottom, pulls up to their deta
 }) => {
   const phone = { width: 390, height: 667 };
   await page.setViewportSize(phone);
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const zoom = page.getByRole("group", { name: "Zoom" });
   await expect(zoom).toBeVisible();
   await page.getByRole("button", { name: /^Rose Hartley/ }).click();
@@ -798,8 +761,7 @@ test("on a phone someone's name peeks up from the bottom, pulls up to their deta
     .toEqual({ x: 0, y: 0, width: 390, height: phone.height });
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await expect(zoom).toBeHidden();
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   const handle = sheet.getByRole("button", { name: "Hide details" });
   await pull(page, handle, 30);
@@ -809,8 +771,7 @@ test("on a phone someone's name peeks up from the bottom, pulls up to their deta
   await pull(page, handle, 150);
   await expect.poll(top).toBeCloseTo(phone.height - 80);
   await expect(zoom).toBeVisible();
-  const peekingAccessibility = await new AxeBuilder({ page }).analyze();
-  expect(peekingAccessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   await pull(page, name, 50);
   await expect(sheet).toBeHidden();
@@ -820,8 +781,7 @@ test("on a phone the sheet's handle answers the keyboard after a swipe that ende
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 667 });
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await page.getByRole("button", { name: /^Rose Hartley/ }).click();
   const sheet = page.getByRole("complementary", { name: "Selected person" });
   const showDetails = sheet.getByRole("button", { name: "Show details" });
@@ -868,8 +828,7 @@ test("on a phone the header is one row, with a menu that opens as a sheet from t
   const box = await screenBoxOf(sheet);
   expect(box).toMatchObject({ x: 0, width: phone.width });
   expect(box.y + box.height).toBeCloseTo(phone.height);
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   await page.mouse.click(100, 200);
   await expect(sheet).toBeHidden();
@@ -893,8 +852,7 @@ test("on a phone the header is one row, with a menu that opens as a sheet from t
 test("on a wide screen a File menu drops down, with the places to import from beside it", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   expect(
     (await screenBoxOf(page.getByRole("banner"))).height,
   ).toBeLessThanOrEqual(70);
@@ -905,8 +863,7 @@ test("on a wide screen a File menu drops down, with the places to import from be
   await file.click();
   await importItem.hover();
   await expect(thisDevice).toBeInViewport({ ratio: 1 });
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
   await thisDevice.hover();
   await expect(thisDevice).toBeFocused();
   await page.mouse.click(900, 500);
@@ -928,8 +885,7 @@ test("on a wide screen a File menu drops down, with the places to import from be
 test("a new tree from the File menu asks before unsaved changes are lost", async ({
   page,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await makeUnsavedChange(page);
   const newTree = async (): Promise<void> => {
     await page.getByRole("button", { name: "File", exact: true }).click();
@@ -952,8 +908,7 @@ test("a new tree from the File menu asks before unsaved changes are lost", async
 });
 
 test("importing asks before unsaved changes are lost", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await makeUnsavedChange(page);
   const other = {
     name: "moss.ged",
@@ -1013,10 +968,8 @@ async function photoFromPhoneCamera(page: Page): Promise<Upload> {
 }
 
 async function choosePhotoForRose(page: Page, file: Upload): Promise<void> {
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Rose Hartley/);
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Choose photo…" }).click();
   await (await chooser).setFiles(file);
@@ -1045,8 +998,7 @@ test("uploads a photo, made smaller, and exports it with the tree as a .gdz file
       image.naturalHeight,
     ]),
   ).toEqual([512, 384]);
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   const saved = await exportToDevice(page);
   expect(saved.suggestedFilename()).toBe("hartley.gdz");
@@ -1125,8 +1077,7 @@ test("clicking the title shows what is known about the tree, to edit and to undo
   await panel.getByRole("textbox", { name: "Description" }).fill("From Skåne");
   await panel.getByRole("textbox", { name: "Description" }).press("Tab");
   await expect(title).toHaveText("The Anderssons");
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
 
   await panel.getByRole("button", { name: "Done" }).click();
   await expect(panel).toContainText("From Skåne");
@@ -1139,10 +1090,8 @@ test("clicking the title shows what is known about the tree, to edit and to undo
 });
 
 test("records a full date, a christening and a divorce", async ({ page }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
-  await page.getByRole("button", { name: /^Albert Hartley/ }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await openHartley(page);
+  await editPerson(page, /^Albert Hartley/);
   const panel = page.getByRole("complementary", { name: "Selected person" });
 
   await panel.getByRole("textbox", { name: "Birth date" }).fill("16 May 1895");
@@ -1163,8 +1112,7 @@ test("records a full date, a christening and a divorce", async ({ page }) => {
 });
 
 async function rename(page: Page, from: RegExp, to: string): Promise<void> {
-  await page.getByRole("button", { name: from }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await editPerson(page, from);
   await page.getByRole("textbox", { name: "Given names" }).fill(to);
   await page.getByRole("textbox", { name: "Given names" }).press("Enter");
   await page.getByRole("button", { name: "Done" }).click();
@@ -1175,8 +1123,7 @@ test("shares a tree by link, and both tabs see each other's changes", async ({
   context,
 }) => {
   const errors = collectErrors(page);
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await page.getByRole("button", { name: "Share" }).click();
   const share = page.getByRole("dialog", { name: "Share" });
   const link = await share
@@ -1184,8 +1131,7 @@ test("shares a tree by link, and both tabs see each other's changes", async ({
     .inputValue();
   expect(link).toMatch(/#room=[\w-]+,[\w-]+$/);
   expect(page.url()).toBe(link);
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
+  await expectAccessible(page);
   await page.keyboard.press("Escape");
   await expect(share).toBeHidden();
   await expect(page.getByRole("button", { name: "Share" })).toBeFocused();
@@ -1239,8 +1185,7 @@ test("someone added while a tab was offline shows in the others once it is back"
   page,
   context,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await page.getByRole("button", { name: "Share" }).click();
   const link = await page
     .getByRole("textbox", { name: "Link to this tree" })
@@ -1265,8 +1210,7 @@ test("someone added while a tab was offline shows in the others once it is back"
   await expect(other.locator(".card")).toHaveCount(15);
 
   await goOffline();
-  await other.getByRole("button", { name: /^Rose Hartley/ }).click();
-  await other.getByRole("button", { name: "Edit details" }).click();
+  await editPerson(other, /^Rose Hartley/);
   await other
     .getByRole("group", { name: "Add a relative" })
     .getByRole("button", { name: "Child" })
@@ -1292,8 +1236,7 @@ test("opening Share again before the relay answers does not connect twice", asyn
         window.countSocket();
       }
     };`);
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   const share = page.getByRole("button", { name: "Share" });
 
   await share.click();
@@ -1310,8 +1253,7 @@ test("a tab opening a shared tree keeps its own tree for when it leaves", async 
   page,
   context,
 }) => {
-  await page.goto("./");
-  await importFile(page, hartley);
+  await openHartley(page);
   await page.getByRole("button", { name: "Share" }).click();
   const link = await page
     .getByRole("textbox", { name: "Link to this tree" })
@@ -1349,8 +1291,7 @@ test("a shared tree brings its photos, and a photo added by another tab arrives 
   await other.goto(link);
   await expectRosesPhotoInPanel(other);
 
-  await other.getByRole("button", { name: /^Albert Hartley/ }).click();
-  await other.getByRole("button", { name: "Edit details" }).click();
+  await editPerson(other, /^Albert Hartley/);
   const chooser = other.waitForEvent("filechooser");
   await other.getByRole("button", { name: "Choose photo…" }).click();
   await (await chooser).setFiles(await photoFromPhoneCamera(other));

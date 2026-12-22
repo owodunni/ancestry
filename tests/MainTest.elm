@@ -1,36 +1,28 @@
 module MainTest exposing (suite)
 
 import Branch exposing (Branch(..))
-import Bytes exposing (Bytes)
-import Bytes.Encode
-import Camera exposing (Camera)
+import Camera
 import Check
 import Dict
 import Document exposing (Relative(..))
-import Drive
 import Expect exposing (Expectation)
-import Format.Archive as Archive
 import Format.GedcomWriter as GedcomWriter
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Main
-import MarriageDetail exposing (Detail(..))
 import Media
-import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto)
-import OpenFile exposing (Focus, OpenFile)
-import PersonDetail exposing (Detail(..))
-import Room
+import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..))
+import OpenFile exposing (Focus)
+import Page exposing (alert, attribute, button, cameraOf, card, cardIds, changed, copyOf, dialog, hartleyGedcom, isEditing, labelledButton, menuItem, opened, origin, page, pullSheet, reload, roomLink, sheetState, sidePanel, startWith, step, zoomOf)
 import Sample
-import Session
 import Sheet
 import Test exposing (Test)
-import Test.Html.Event as Event exposing (Event)
+import Test.Html.Event as Event
 import Test.Html.Query as Query
-import Test.Html.Selector as Selector exposing (Selector)
+import Test.Html.Selector as Selector
 import Time
-import Tree exposing (Lineage(..), PersonId, Sex(..))
-import TreeDetail exposing (Detail(..))
+import Tree exposing (Lineage(..))
 
 
 suite : Test
@@ -38,8 +30,7 @@ suite =
     Test.describe "Main"
         [ Test.test "nothing is open at first: an outlined card in place of a tree, and nothing to export" <|
             \() ->
-                Main.view Model.init
-                    |> Query.fromHtml
+                page Model.init
                     |> Expect.all
                         [ Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Ancestry" ]
                         , Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 0)
@@ -48,8 +39,7 @@ suite =
                         ]
         , Test.test "choosing the outlined card starts a new tree" <|
             \() ->
-                Main.view Model.init
-                    |> Query.fromHtml
+                page Model.init
                     |> Query.find [ Selector.class "card-placeholder" ]
                     |> Event.simulate Event.click
                     |> Event.expect StartNewTree
@@ -61,8 +51,8 @@ suite =
                         step StartNewTree Model.init
                 in
                 Expect.all
-                    [ Main.view >> Query.fromHtml >> Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 1)
-                    , Main.view >> Query.fromHtml >> Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Our family" ]
+                    [ page >> Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 1)
+                    , page >> Query.find [ Selector.tag "h1" ] >> Query.has [ Selector.text "Our family" ]
                     , .file >> Maybe.map (\file -> ( isEditing file, OpenFile.selectedPerson file /= Nothing, file.unsaved )) >> Expect.equal (Just ( True, True, True ))
                     ]
                     started
@@ -78,7 +68,7 @@ suite =
                     , \_ -> reloaded.file |> Maybe.map .unsaved |> Expect.equal (Just True)
                     , \_ -> reload opened |> .file |> Maybe.map .unsaved |> Expect.equal (Just False)
                     , \_ -> startWith Nothing |> .file |> Expect.equal Nothing
-                    , \_ -> Main.view reloaded |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
+                    , \_ -> page reloaded |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
                     ]
                     ()
         , Test.test "a stored tree that cannot be opened is offered to download, until the next tree opened replaces it" <|
@@ -108,8 +98,7 @@ suite =
                 step StartNewTree Model.init
                     |> step Undo
                     |> step Relayout
-                    |> Main.view
-                    |> Query.fromHtml
+                    |> page
                     |> Query.find [ Selector.class "card-placeholder" ]
                     |> Expect.all
                         [ Query.has [ Selector.text "+ Add the first person" ]
@@ -123,12 +112,11 @@ suite =
                         opened |> step (FocusOn "margaret" Ancestors) |> step AddPerson
                 in
                 Expect.all
-                    [ \_ -> Main.view opened |> Query.fromHtml |> labelledButton "Add person" |> Event.simulate Event.click |> Event.expect AddPerson
-                    , \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
+                    [ \_ -> page opened |> labelledButton "Add person" |> Event.simulate Event.click |> Event.expect AddPerson
+                    , \_ -> page added |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
                     , \_ -> added.file |> Maybe.map (\file -> ( file.focus, isEditing file )) |> Expect.equal (Just ( Nothing, True ))
                     ]
                     ()
-        , fileMenu
         , Test.test "on a phone the header folds its buttons into a menu, which leads on to the places to import from" <|
             \() ->
                 let
@@ -137,8 +125,8 @@ suite =
                         step (OpenDialog FileMenu) opened
                 in
                 Expect.all
-                    [ \() -> Main.view opened |> Query.fromHtml |> Query.find [ Selector.tag "nav" ] |> Query.has [ Selector.class "max-md:hidden" ]
-                    , \() -> Main.view opened |> Query.fromHtml |> labelledButton "Menu" |> Event.simulate Event.click |> Event.expect (OpenDialog FileMenu)
+                    [ \() -> page opened |> Query.find [ Selector.tag "nav" ] |> Query.has [ Selector.class "max-md:hidden" ]
+                    , \() -> page opened |> labelledButton "Menu" |> Event.simulate Event.click |> Event.expect (OpenDialog FileMenu)
                     , \() -> dialog menuOpen |> button "New…" |> Event.simulate Event.click |> Event.expect NewTree
                     , \() -> dialog menuOpen |> button "Import…" |> Event.simulate Event.click |> Event.expect (OpenDialog ImportFrom)
                     , \() -> dialog menuOpen |> button "Export…" |> Event.simulate Event.click |> Event.expect (OpenDialog ExportTo)
@@ -190,32 +178,27 @@ suite =
                             |> step (OpenDialog FileMenu)
                             |> step (SheetMsg (Sheet.Grab 500))
                             |> step (SheetMsg (Sheet.PullTo 540))
-                            |> Main.view
-                            |> Query.fromHtml
+                            |> page
                 in
                 Expect.all
                     [ Query.find [ Selector.tag "dialog" ] >> Query.has [ Selector.style "transform" "translateY(40px)" ]
                     , Query.find [ Selector.tag "aside" ] >> Query.hasNot [ Selector.style "transform" "translateY(40px)" ]
                     ]
                     pulled
-        , googleDrive
         , Test.test "the page accepts files dragged onto it" <|
             \() ->
-                Main.view Model.init
-                    |> Query.fromHtml
+                page Model.init
                     |> Event.simulate (Event.custom "dragover" (Encode.object []))
                     |> Event.expectPreventDefault
         , Test.test "a tree opens with nobody selected" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.hasNot [ Selector.tag "aside" ]
         , Test.test "a file that is not a tree says why and keeps the open tree" <|
             \() ->
                 opened
                     |> step (Read "notes.txt" "hello")
-                    |> Main.view
-                    |> Query.fromHtml
+                    |> page
                     |> Expect.all
                         [ Query.find [ attribute "role" "alert" ]
                             >> Query.has [ Selector.text "notes.txt: This is not a GEDCOM file: it does not start with a header." ]
@@ -267,14 +250,12 @@ suite =
             \() ->
                 Model.init
                     |> step (Read "trad.ged" "0 HEAD\n1 FILE trad.ged\n0 @1@ INDI\n1 NAME Ann /Moss/\n0 TRLR")
-                    |> Main.view
-                    |> Query.fromHtml
+                    |> page
                     |> Query.find [ Selector.tag "h1" ]
                     |> Query.has [ Selector.text "trad" ]
         , Test.test "the page is titled after the tree" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.findAll [ Selector.tag "h1" ]
                     |> Expect.all
                         [ Query.count (Expect.equal 1)
@@ -282,14 +263,12 @@ suite =
                         ]
         , Test.test "everyone gets a card" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.findAll [ Selector.class "card" ]
                     |> Query.count (Expect.equal 15)
         , Test.test "cards are sized by what is known" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Expect.all
                         [ card "Johan" >> Query.has [ Selector.class "card--full" ]
                         , card "Thomas" >> Query.has [ Selector.class "card--middle" ]
@@ -298,38 +277,31 @@ suite =
                         ]
         , Test.test "clicking a card selects that person" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> card "Rose"
                     |> Event.simulate Event.click
                     |> Event.expect (Select "rose")
         , Test.test "the panel shows the selected person" <|
             \() ->
-                Main.view (step (Select "rose") opened)
-                    |> Query.fromHtml
+                page (step (Select "rose") opened)
                     |> Query.findAll [ Selector.tag "h2" ]
                     |> Query.each (Query.has [ Selector.text "Rose Hartley" ])
         , Test.test "the feature checkbox features the selected person" <|
             \() ->
-                Main.view (step (Select "rose") opened)
-                    |> Query.fromHtml
+                page (step (Select "rose") opened)
                     |> Query.find [ Selector.tag "input" ]
                     |> Event.simulate (Event.check True)
                     |> Event.expect (SetFeatured "rose" True)
-        , editing
-        , treeDetails
         , Test.test "undo and redo are off until there is something to undo or redo" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Expect.all
                         [ labelledButton "Undo" >> Query.has [ Selector.disabled True ]
                         , labelledButton "Redo" >> Query.has [ Selector.disabled True ]
                         ]
         , Test.test "the toolbar over the chart adds a person, undoes, redoes and zooms" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.find [ Selector.id "chart-toolbar" ]
                     |> Query.findAll [ Selector.tag "button" ]
                     |> Expect.all
@@ -338,8 +310,7 @@ suite =
                         )
         , Test.test "the toolbar undoes the last change" <|
             \() ->
-                Main.view (step (SetFeatured "rose" True) opened)
-                    |> Query.fromHtml
+                page (step (SetFeatured "rose" True) opened)
                     |> labelledButton "Undo"
                     |> Event.simulate Event.click
                     |> Event.expect Undo
@@ -355,14 +326,12 @@ suite =
                     |> Expect.equal [ Just [ "lily", "william" ], Just [ "lily", "rose", "william" ] ]
         , Test.test "a featured person gets a featured card" <|
             \() ->
-                Main.view (step (SetFeatured "rose" True) opened)
-                    |> Query.fromHtml
+                page (step (SetFeatured "rose" True) opened)
                     |> card "Rose"
                     |> Query.has [ Selector.class "card--featured" ]
         , Test.test "lines are drawn as one SVG path per child, with none for couples whose cards are joined" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
                     |> Query.findAll [ Selector.tag "path" ]
                     |> Query.count (Expect.equal 9)
@@ -393,8 +362,7 @@ suite =
                     graceAndDavid =
                         ( "line-5", 1 )
                 in
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
                     |> Expect.all (List.map colourAndLines [ thomasAndEllen, johanAndMaria, albertAndIngrid, margaretAndRaymond, graceAndDavid, ( "line-6", 0 ) ])
         , Test.test "clicking the open person again closes the panel" <|
@@ -402,8 +370,7 @@ suite =
                 opened
                     |> step (Select "rose")
                     |> step (Select "rose")
-                    |> Main.view
-                    |> Query.fromHtml
+                    |> page
                     |> Query.hasNot [ Selector.tag "aside" ]
         , Test.test "clicking someone else while the panel is open shows them instead" <|
             \() ->
@@ -474,8 +441,7 @@ suite =
                     |> Expect.equal [ Just ( "thomas", True ), Just ( "rose", False ) ]
         , Test.test "selecting someone fades everyone off their direct line" <|
             \() ->
-                Main.view (step (Select "margaret") opened)
-                    |> Query.fromHtml
+                page (step (Select "margaret") opened)
                     |> Expect.all
                         [ card "Albert" >> Query.hasNot [ Selector.class "is-faded" ]
                         , card "Lily" >> Query.hasNot [ Selector.class "is-faded" ]
@@ -484,14 +450,12 @@ suite =
                         ]
         , Test.test "with nobody selected nothing is faded" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.findAll [ Selector.class "is-faded" ]
                     |> Query.count (Expect.equal 0)
         , Test.test "the panel focuses the chart on the person's ancestors" <|
             \() ->
-                Main.view (step (Select "margaret") opened)
-                    |> Query.fromHtml
+                page (step (Select "margaret") opened)
                     |> Query.find [ Selector.tag "aside" ]
                     |> button "Ancestors"
                     |> Event.simulate Event.click
@@ -511,8 +475,7 @@ suite =
                     |> Expect.equal [ 15, 6, 15 ]
         , Test.test "a focused chart says whose it is and shows the whole tree again" <|
             \() ->
-                Main.view (step (FocusOn "margaret" Descendants) opened)
-                    |> Query.fromHtml
+                page (step (FocusOn "margaret" Descendants) opened)
                     |> Expect.all
                         [ Query.has [ Selector.text "Margaret Okafor’s descendants" ]
                         , button "Show whole tree" >> Event.simulate Event.click >> Event.expect ShowWholeTree
@@ -525,10 +488,10 @@ suite =
                         step (ToggleBranch (DescendantsOf "margaret-raymond")) opened
                 in
                 Expect.all
-                    [ \_ -> Main.view opened |> Query.fromHtml |> labelledButton "Hide descendants of Margaret and Raymond" |> Event.simulate Event.click |> Event.expect (ToggleBranch (DescendantsOf "margaret-raymond"))
+                    [ \_ -> page opened |> labelledButton "Hide descendants of Margaret and Raymond" |> Event.simulate Event.click |> Event.expect (ToggleBranch (DescendantsOf "margaret-raymond"))
                     , \_ -> pruned |> cardIds |> List.filter (\id -> List.member id [ "grace", "samuel", "david", "lily", "raymond" ]) |> Expect.equal [ "raymond" ]
-                    , \_ -> Main.view pruned |> Query.fromHtml |> Query.has [ Selector.text "4 hidden" ]
-                    , \_ -> Main.view pruned |> Query.fromHtml |> labelledButton "Show descendants of Margaret and Raymond" |> Event.simulate Event.click |> Event.expect (ToggleBranch (DescendantsOf "margaret-raymond"))
+                    , \_ -> page pruned |> Query.has [ Selector.text "4 hidden" ]
+                    , \_ -> page pruned |> labelledButton "Show descendants of Margaret and Raymond" |> Event.simulate Event.click |> Event.expect (ToggleBranch (DescendantsOf "margaret-raymond"))
                     , \_ -> pruned |> step (ToggleBranch (DescendantsOf "margaret-raymond")) |> cardIds |> Expect.equal (cardIds opened)
                     , \_ -> pruned |> step ShowWholeTree |> cardIds |> Expect.equal (cardIds opened)
                     ]
@@ -593,7 +556,7 @@ suite =
         , Test.test "the header counts the generations of the whole tree, whatever is shown of it" <|
             \() ->
                 [ opened, step (FocusOn "margaret" Ancestors) opened, step (ToggleBranch (DescendantsOf "margaret-raymond")) opened ]
-                    |> List.map (Main.view >> Query.fromHtml >> Query.has [ Selector.text "5 generations · " ])
+                    |> List.map (page >> Query.has [ Selector.text "5 generations · " ])
                     |> List.map always
                     |> (\checks -> Expect.all checks ())
         , Test.test "a focus on someone unnamed says so" <|
@@ -605,7 +568,7 @@ suite =
                 in
                 unnamed.file
                     |> Maybe.andThen OpenFile.selectedPerson
-                    |> Maybe.map (\id -> unnamed |> step (FocusOn id Ancestors) |> Main.view |> Query.fromHtml |> Query.has [ Selector.text "Unnamed’s ancestors" ])
+                    |> Maybe.map (\id -> unnamed |> step (FocusOn id Ancestors) |> page |> Query.has [ Selector.text "Unnamed’s ancestors" ])
                     |> Maybe.withDefault (Expect.fail "nobody was added")
         , Test.test "hiding the branch with the selected person closes their panel" <|
             \() ->
@@ -617,8 +580,7 @@ suite =
                     |> Expect.equal Nothing
         , Test.test "the panel lists the details but not photo or story" <|
             \() ->
-                Main.view (step (Select "johan") opened)
-                    |> Query.fromHtml
+                page (step (Select "johan") opened)
                     |> Query.find [ Selector.tag "dl" ]
                     |> Expect.all
                         [ Query.has [ Selector.text "Birthplace" ]
@@ -627,8 +589,7 @@ suite =
                         ]
         , Test.test "the panel has no what-we-know header or feature hint" <|
             \() ->
-                Main.view (step (Select "william") opened)
-                    |> Query.fromHtml
+                page (step (Select "william") opened)
                     |> Query.find [ Selector.tag "aside" ]
                     |> Expect.all
                         [ Query.hasNot [ Selector.text "What we know" ]
@@ -636,27 +597,23 @@ suite =
                         ]
         , Test.test "there is no legend bar" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.findAll [ Selector.tag "footer" ]
                     |> Query.count (Expect.equal 0)
         , Test.test "a photo is shown from its URL" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> card "Johan"
                     |> Query.find [ Selector.tag "img" ]
                     |> Query.has [ Selector.attribute (Attr.src "photos/silhouette.svg") ]
         , Test.test "cards carry no fact dots" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> Query.findAll [ Selector.class "dot" ]
                     |> Query.count (Expect.equal 0)
         , Test.test "surnames are coloured from the theme" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> card "Lily"
                     |> Query.has [ Selector.class "text-surname-2" ]
         , Test.test "featuring someone changes their card at once, then makes room for it" <|
@@ -778,7 +735,7 @@ suite =
 
                     chart : Query.Single Msg
                     chart =
-                        Main.view opened |> Query.fromHtml |> Query.find [ Selector.id "chart" ]
+                        page opened |> Query.find [ Selector.id "chart" ]
                 in
                 Expect.all
                     [ \_ -> chart |> Event.simulate (Event.custom "wheel" (wheel { ctrl = False, shift = False, deltaMode = 0 })) |> Event.expect (PanBy 0 -3)
@@ -789,14 +746,12 @@ suite =
                     ()
         , Test.test "the zoom buttons show the zoom" <|
             \() ->
-                Main.view (step (StepZoomAround 0.5 origin) opened)
-                    |> Query.fromHtml
+                page (step (StepZoomAround 0.5 origin) opened)
                     |> Query.find [ Selector.tag "output" ]
                     |> Query.has [ Selector.text "50%" ]
         , Test.test "zoom out asks to zoom by a step" <|
             \() ->
-                Main.view opened
-                    |> Query.fromHtml
+                page opened
                     |> labelledButton "Zoom out"
                     |> Event.simulate Event.click
                     |> Event.expect (ZoomBy (1 / 1.5))
@@ -808,8 +763,8 @@ suite =
                         step (OpenDialog ShareLink) opened
                 in
                 Expect.all
-                    [ \_ -> Main.view Model.init |> Query.fromHtml |> button "Share" |> Query.has [ Selector.disabled True ]
-                    , \_ -> Main.view opened |> Query.fromHtml |> button "Share" |> Event.simulate Event.click |> Event.expect (OpenDialog ShareLink)
+                    [ \_ -> page Model.init |> button "Share" |> Query.has [ Selector.disabled True ]
+                    , \_ -> page opened |> button "Share" |> Event.simulate Event.click |> Event.expect (OpenDialog ShareLink)
                     , \_ -> dialog sharing |> Query.has [ Selector.text "Making a link…" ]
                     , \_ ->
                         dialog (step (JoinedRoom roomLink) sharing)
@@ -846,7 +801,7 @@ suite =
                         Main.start { randomSeed = 0, storedSession = Nothing, room = Just roomLink, driveAvailable = False } |> Tuple.first
                 in
                 Expect.all
-                    [ Main.view >> Query.fromHtml >> Query.has [ Selector.text "Waiting for the shared tree" ]
+                    [ page >> Query.has [ Selector.text "Waiting for the shared tree" ]
                     , step (ReceivedFromRoom (copyOf opened)) >> .file >> Maybe.map (\file -> ( file.name, Dict.size file.tree.people, file.unsaved )) >> Expect.equal (Just ( "The Hartley family.gdz", 15, False ))
                     , step (ReceivedFromRoom "not a message") >> .file >> Expect.equal Nothing
                     ]
@@ -859,783 +814,3 @@ suite =
                     |> List.map .roomLink
                     |> Expect.equal [ Nothing, Nothing ]
         ]
-
-
-editing : Test
-editing =
-    Test.describe "editing"
-        [ Test.test "a person without a photo can be given one" <|
-            \() ->
-                Main.view editingRose
-                    |> Query.fromHtml
-                    |> button "Choose photo…"
-                    |> Event.simulate Event.click
-                    |> Event.expect (ChoosePhoto "rose")
-        , Test.test "a resized photo shows on the card and in the editor, unsaved, and is one step to undo" <|
-            \() ->
-                let
-                    withPhoto : Model
-                    withPhoto =
-                        editingJohan |> step (PhotoResized (resized "johan"))
-                in
-                Expect.all
-                    [ cardPhotoIs onePixelGif
-                    , Main.view >> Query.fromHtml >> Query.find [ attribute "alt" "Photo of Johan Lindqvist" ] >> Query.has [ Selector.attribute (Attr.src onePixelGif) ]
-                    , .file >> Maybe.map .unsaved >> Expect.equal (Just True)
-                    , step Undo >> cardPhotoIs "photos/silhouette.svg"
-                    ]
-                    withPhoto
-        , Test.test "a photo can be removed" <|
-            \() ->
-                editingJohan
-                    |> step (RemovePhoto "johan")
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> card "Johan"
-                    |> Query.findAll [ Selector.tag "img" ]
-                    |> Query.count (Expect.equal 0)
-        , Test.test "a file that is not a photo says so in the editor" <|
-            \() ->
-                editingJohan
-                    |> step (PhotoResized { person = "johan", photo = Nothing })
-                    |> alert
-                    |> Query.has [ Selector.text "That file is not a photo this browser can open." ]
-        , Test.test "after a reload, photos show again once they are loaded back" <|
-            \() ->
-                editingJohan
-                    |> step (PhotoResized (resized "johan"))
-                    |> reload
-                    |> step (MediaLoaded (Encode.object [ ( "media/johan.gif", Encode.string onePixelGif ) ]))
-                    |> cardPhotoIs onePixelGif
-        , Test.test "a photo that failed is not held against the next person" <|
-            \() ->
-                editingJohan
-                    |> step (PhotoResized { person = "johan", photo = Nothing })
-                    |> step (Select "albert")
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> Query.hasNot [ Selector.text "That file is not a photo this browser can open." ]
-        , Test.test "after a reload that lost the photos, choosing the same photo again shows it" <|
-            \() ->
-                editingJohan
-                    |> step (PhotoResized (resized "johan"))
-                    |> reload
-                    |> step (PhotoResized (resized "johan"))
-                    |> cardPhotoIs onePixelGif
-        , Test.test "a photo from the room shows on the card it belongs to" <|
-            \() ->
-                opened
-                    |> step (JoinedRoom roomLink)
-                    |> step (ReceivedFromRoom (copyOf (editingJohan |> step (PhotoResized (resized "johan")))))
-                    |> step (ReceivedFromRoom (Room.encode (Room.Photo "media/johan.gif" onePixelGif)))
-                    |> cardPhotoIs onePixelGif
-        , Test.test "a .gdz file opens with its photos" <|
-            \() ->
-                Model.init
-                    |> step (ReadArchive "hartley.gdz" (Archive.encode ( Time.utc, Time.millisToPosix 0 ) (Media.add "media/johan.gif" onePixelGif Media.empty) (Sample.setPhoto "johan" "media/johan.gif" Sample.document)))
-                    |> cardPhotoIs onePixelGif
-        , Test.test "a .gdz file that cannot be read says why" <|
-            \() ->
-                Model.init
-                    |> step (ReadArchive "hartley.gdz" emptyBytes)
-                    |> alert
-                    |> Query.has [ Selector.text "hartley.gdz: This is not a zip file, or it is damaged." ]
-        , Test.test "a tree is exported as .gdz, named after the file it came from" <|
-            \() ->
-                List.map OpenFile.exportName [ "Hartley.GDZ", "trad.ged", "hartley.zip", "notes" ]
-                    |> Expect.equal [ "Hartley.gdz", "trad.gdz", "hartley.gdz", "notes.gdz" ]
-        , Test.test "the panel opens the selected person for editing" <|
-            \() ->
-                Main.view (step (Select "rose") opened)
-                    |> Query.fromHtml
-                    |> button "Edit details"
-                    |> Event.simulate Event.click
-                    |> Event.expect (Edit True)
-        , Test.test "each detail is a field that changes the person when it is left" <|
-            \() ->
-                Main.view editingRose
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.id "detail-given-names" ]
-                    |> Expect.all
-                        [ Query.has [ Selector.attribute (Attr.value "Rose") ]
-                        , Event.simulate (changeTo "Rosie")
-                            >> Event.expect (SetPersonDetail "rose" Given "Rosie")
-                        ]
-        , Test.test "what is typed in a field survives a redraw until the field is left" <|
-            \() ->
-                let
-                    givenField : Model -> Query.Single Msg
-                    givenField =
-                        Main.view >> Query.fromHtml >> Query.find [ Selector.id "detail-given-names" ]
-
-                    typing : Model
-                    typing =
-                        editingRose
-                            |> step (TypeInto "detail-given-names" "Ros")
-                            |> step (Settle 0)
-                in
-                Expect.all
-                    [ givenField >> Query.has [ Selector.attribute (Attr.value "Ros") ]
-                    , step (SetPersonDetail "rose" Given "Rosa") >> givenField >> Query.has [ Selector.attribute (Attr.value "Rosa") ]
-                    , step (Select "albert") >> givenField >> Query.has [ Selector.attribute (Attr.value "Albert") ]
-                    ]
-                    typing
-        , Test.test "a changed detail shows on the card, and is one step to undo" <|
-            \() ->
-                let
-                    renamed : Model
-                    renamed =
-                        step (SetPersonDetail "rose" Given "Rosie") editingRose
-                in
-                Expect.all
-                    [ \_ -> Main.view renamed |> Query.fromHtml |> card "Rosie" |> Query.has [ Selector.text "Hartley" ]
-                    , \_ -> Main.view (step Undo renamed) |> Query.fromHtml |> Query.findAll [ Selector.class "card", Selector.containing [ Selector.text "Rosie " ] ] |> Query.count (Expect.equal 0)
-                    ]
-                    ()
-        , Test.test "leaving a field unchanged records nothing to undo" <|
-            \() ->
-                editingRose
-                    |> step (SetPersonDetail "rose" Given "Rose")
-                    |> .file
-                    |> Maybe.map (.history >> .past >> List.length)
-                    |> Expect.equal (Just 0)
-        , Test.test "the living have no death fields" <|
-            \() ->
-                editingRose
-                    |> step (SetLiving "rose" True)
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> Query.findAll [ Selector.id "detail-death-date" ]
-                    |> Query.count (Expect.equal 0)
-        , Test.test "a marriage date is edited on the marriage" <|
-            \() ->
-                Main.view (step (Edit True) (step (Select "albert") opened))
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.tag "input", Selector.attribute (Attr.value "1922") ]
-                    |> Event.simulate (changeTo "1923")
-                    |> Event.expect (SetMarriageDetail "albert-ingrid" MarriageDate "1923")
-        , Test.test "the panel adds relatives" <|
-            \() ->
-                addRelativeGroup editingRose
-                    |> Expect.all
-                        [ button "Spouse" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" Spouse)
-                        , button "Child" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" ChildOfThemAlone)
-                        , button "Parent" >> Query.has [ Selector.disabled True ]
-                        , button "Half sibling through Thomas Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSiblingThrough "thomas"))
-                        , button "Half sibling through Ellen Hartley" >> Event.simulate Event.click >> Event.expect (AddRelative "rose" (HalfSiblingThrough "ellen"))
-                        ]
-        , Test.test "with one parent known and siblings, the panel adds a parent of them only" <|
-            \() ->
-                editingRose
-                    |> step (Unlink "thomas-ellen" "ellen")
-                    |> addRelativeGroup
-                    |> button "Parent of Rose Hartley only"
-                    |> Event.simulate Event.click
-                    |> Event.expect (AddRelative "rose" ParentOfOnlyThem)
-        , Test.test "someone married can still have a child with someone unknown" <|
-            \() ->
-                opened
-                    |> step (Select "thomas")
-                    |> step (Edit True)
-                    |> addRelativeGroup
-                    |> button "Child with someone unknown"
-                    |> Event.simulate Event.click
-                    |> Event.expect (AddRelative "thomas" ChildOfThemAlone)
-        , Test.test "an added relative gets a card at once and opens for editing" <|
-            \() ->
-                let
-                    added : Model
-                    added =
-                        step (AddRelative "rose" Spouse) editingRose
-                in
-                Expect.all
-                    [ \_ -> Main.view added |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 16)
-                    , \_ -> added.file |> Maybe.map (\file -> ( isEditing file, OpenFile.selectedPerson file /= Just "rose" && OpenFile.selectedPerson file /= Nothing )) |> Expect.equal (Just ( True, True ))
-                    ]
-                    ()
-        , Test.test "deleting someone takes their card away and closes the panel" <|
-            \() ->
-                editingRose
-                    |> step (DeletePerson "rose")
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> Expect.all
-                        [ Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal 14)
-                        , Query.hasNot [ Selector.tag "aside" ]
-                        ]
-        , Test.test "the panel deletes the person and unlinks their relatives" <|
-            \() ->
-                Main.view editingRose
-                    |> Query.fromHtml
-                    |> Expect.all
-                        [ button "Delete Rose Hartley" >> Event.simulate Event.click >> Event.expect (DeletePerson "rose")
-                        , Query.find [ attribute "aria-label" "Remove Rose Hartley from their parents" ]
-                            >> Event.simulate Event.click
-                            >> Event.expect (Unlink "thomas-ellen" "rose")
-                        ]
-        , Test.test "unlinking redraws the lines at once" <|
-            \() ->
-                editingRose
-                    |> step (Unlink "thomas-ellen" "rose")
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.tag "svg", Selector.class "connectors" ]
-                    |> Query.findAll [ Selector.tag "path" ]
-                    |> Query.count (Expect.equal 8)
-        , Test.test "typing a name in the editor suggests people with it, but not the person being edited" <|
-            \() ->
-                editingRose
-                    |> step (TypeLinkName "har")
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> Expect.all
-                        [ linkPersonField
-                            >> Query.has [ attribute "aria-expanded" "true", attribute "aria-activedescendant" "link-suggestion-albert" ]
-                        , Query.findAll [ attribute "role" "option" ]
-                            >> Expect.all
-                                [ Query.count (Expect.equal 7)
-                                , Query.first >> Query.has [ Selector.text "Albert Hartley (1894 – 1968)" ]
-                                ]
-                        , Query.hasNot [ Selector.text "Rose Hartley (1897 – ?)" ]
-                        ]
-        , Test.test "a suggestion is chosen by clicking it, or by the arrow keys and Enter" <|
-            \() ->
-                let
-                    typed : Model
-                    typed =
-                        step (TypeLinkName "lindqvist") editingRose
-
-                    keyDown : String -> Query.Single Msg -> Event Msg
-                    keyDown key =
-                        Event.simulate (Event.custom "keydown" (Encode.object [ ( "key", Encode.string key ) ]))
-                in
-                Expect.all
-                    [ \() ->
-                        Main.view typed
-                            |> Query.fromHtml
-                            |> Query.find [ Selector.id "link-suggestion-johan" ]
-                            |> Event.simulate Event.click
-                            |> Event.expect (ChooseLinkPerson "johan")
-                    , \() ->
-                        Main.view typed
-                            |> Query.fromHtml
-                            |> linkPersonField
-                            |> keyDown "ArrowDown"
-                            |> Event.expect (HighlightLinkSuggestion 1)
-                    , \() ->
-                        Main.view (step (HighlightLinkSuggestion 1) typed)
-                            |> Query.fromHtml
-                            |> linkPersonField
-                            |> keyDown "Enter"
-                            |> Event.expect (ChooseLinkPerson "johan")
-                    ]
-                    ()
-        , Test.test "choosing a suggestion fills in their name and readies the link" <|
-            \() ->
-                editingRose
-                    |> step (TypeLinkName "joh")
-                    |> step (ChooseLinkPerson "johan")
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.tag "fieldset" ]
-                    |> Expect.all
-                        [ linkPersonField
-                            >> Query.has [ Selector.attribute (Attr.value "Johan Lindqvist"), attribute "aria-expanded" "false" ]
-                        , Query.findAll [ attribute "role" "option" ] >> Query.count (Expect.equal 0)
-                        , button "Link" >> Event.simulate Event.click >> Event.expect (Link "rose" Spouse "johan")
-                        ]
-        , Test.test "typing again after choosing someone starts over" <|
-            \() ->
-                editingRose
-                    |> step (ChooseLinkPerson "johan")
-                    |> step (TypeLinkName "Johan Lindq")
-                    |> .file
-                    |> Maybe.andThen .openPanel
-                    |> Maybe.map (.linkForm >> .other)
-                    |> Expect.equal (Just Nothing)
-        , Test.test "a name nobody has says so" <|
-            \() ->
-                editingRose
-                    |> step (TypeLinkName "Zebedee")
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> Query.find [ attribute "role" "status" ]
-                    |> Query.has [ Selector.text "Nobody in the tree has that name." ]
-        , Test.test "Link is off until someone is chosen" <|
-            \() ->
-                Main.view editingRose
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.tag "fieldset" ]
-                    |> button "Link"
-                    |> Query.has [ Selector.disabled True ]
-        , Test.test "a link draws a line at once, and is one step to undo" <|
-            \() ->
-                let
-                    linesAfter : Model -> Int
-                    linesAfter model =
-                        model.file |> Maybe.map (.layout >> .connectors >> List.length) |> Maybe.withDefault 0
-
-                    unlinked : Model
-                    unlinked =
-                        step (Unlink "thomas-ellen" "rose") editingRose
-
-                    linked : Model
-                    linked =
-                        step (Link "rose" Sibling "albert") unlinked
-                in
-                [ linesAfter opened, linesAfter unlinked, linesAfter linked, linesAfter (step Undo linked |> step Relayout) ]
-                    |> Expect.equal [ linesAfter opened, linesAfter opened - 1, linesAfter opened, linesAfter opened - 1 ]
-        , Test.test "undoing an added relative closes their panel, and the next click opens the details, not the editor" <|
-            \() ->
-                editingRose
-                    |> step (AddRelative "rose" Spouse)
-                    |> step Undo
-                    |> .file
-                    |> Maybe.map (\file -> ( OpenFile.selectedPerson file, isEditing file ))
-                    |> Expect.equal (Just ( Nothing, False ))
-        , Test.test "undoing past a focused person's arrival shows the whole tree again" <|
-            \() ->
-                let
-                    added : Model
-                    added =
-                        step (AddRelative "rose" Spouse) editingRose
-                in
-                added.file
-                    |> Maybe.andThen OpenFile.selectedPerson
-                    |> Maybe.map (\newcomer -> added |> step (FocusOn newcomer Both) |> step Undo |> .file |> Maybe.andThen .focus)
-                    |> Expect.equal (Just Nothing)
-        , Test.test "a number field takes any text, so a half-typed number is not read as empty" <|
-            \() ->
-                Main.view editingRose
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.id "detail-sources" ]
-                    |> Query.has [ Selector.attribute (Attr.type_ "text"), attribute "inputmode" "numeric" ]
-        , Test.test "the sex is chosen from a list" <|
-            \() ->
-                Main.view editingRose
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.tag "select", Selector.containing [ Selector.text "Female" ] ]
-                    |> Event.simulate (changeTo "1")
-                    |> Event.expect (SetSex "rose" (Just Female))
-        , Test.test "only the divorced have a divorce date" <|
-            \() ->
-                let
-                    divorceDates : Model -> Query.Multiple Msg
-                    divorceDates =
-                        Main.view >> Query.fromHtml >> Query.findAll [ Selector.tag "label", Selector.containing [ Selector.text "Divorce date" ] ]
-
-                    editingAlbert : Model
-                    editingAlbert =
-                        opened |> step (Select "albert") |> step (Edit True)
-                in
-                Expect.all
-                    [ divorceDates >> Query.count (Expect.equal 0)
-                    , step (SetDivorced "albert-ingrid" True) >> divorceDates >> Query.count (Expect.equal 1)
-                    ]
-                    editingAlbert
-        , Test.test "a link that cannot be made says why" <|
-            \() ->
-                editingRose
-                    |> step (Link "rose" Parent "albert")
-                    |> Main.view
-                    |> Query.fromHtml
-                    |> Query.find [ attribute "role" "alert" ]
-                    |> Query.has [ Selector.text "Both parents are already known." ]
-        , Test.test "changes are unsaved until exported, or undone" <|
-            \() ->
-                let
-                    unsaved : Model -> Maybe Bool
-                    unsaved =
-                        .file >> Maybe.map .unsaved
-                in
-                [ opened, changed, step ExportToDevice changed, step Undo changed ]
-                    |> List.map unsaved
-                    |> Expect.equal [ Just False, Just True, Just False, Just False ]
-        ]
-
-
-treeDetails : Test
-treeDetails =
-    let
-        editingTree : Model
-        editingTree =
-            opened |> step ToggleTreePanel |> step (Edit True)
-
-        title : Model -> Query.Single Msg
-        title =
-            Main.view >> Query.fromHtml >> Query.find [ Selector.tag "h1" ]
-
-        aside : Model -> Query.Single Msg
-        aside =
-            Main.view >> Query.fromHtml >> Query.find [ Selector.tag "aside" ]
-
-        asides : Model -> Query.Multiple Msg
-        asides =
-            Main.view >> Query.fromHtml >> Query.findAll [ Selector.tag "aside" ]
-    in
-    Test.describe "details of the tree"
-        [ Test.test "clicking the title shows them, and clicking it again closes them" <|
-            \() ->
-                Expect.all
-                    [ title >> Query.find [ Selector.tag "button" ] >> Event.simulate Event.click >> Event.expect ToggleTreePanel
-                    , step ToggleTreePanel >> aside >> Query.has [ Selector.text "People", Selector.text "15", Selector.text "hartley.ged" ]
-                    , step ToggleTreePanel >> step ToggleTreePanel >> asides >> Query.count (Expect.equal 0)
-                    ]
-                    opened
-        , Test.test "each detail is a field that changes the tree when it is left, one step to undo" <|
-            \() ->
-                Expect.all
-                    [ aside >> Query.find [ Selector.id "detail-author" ] >> Event.simulate (changeTo "Lily") >> Event.expect (SetTreeDetail Author "Lily")
-                    , step (SetTreeDetail Author " Lily ") >> step (Edit False) >> aside >> Query.has [ Selector.text "Lily" ]
-                    , step (SetTreeDetail Author "Lily") >> step Undo >> .file >> Maybe.map .unsaved >> Expect.equal (Just False)
-                    ]
-                    editingTree
-        , Test.test "renaming the tree changes the title, but a tree is never without a name" <|
-            \() ->
-                Expect.all
-                    [ aside >> Query.find [ Selector.id "detail-name-of-the-tree" ] >> Event.simulate (changeTo "Chens") >> Event.expect (RenameTree "Chens")
-                    , step (RenameTree "The Chens") >> title >> Query.has [ Selector.text "The Chens" ]
-                    , step (RenameTree "  ") >> title >> Query.has [ Selector.text "The Hartley family" ]
-                    ]
-                    editingTree
-        , Test.test "choosing someone while editing the tree shows them, not their editor" <|
-            \() ->
-                editingTree
-                    |> step (Select "rose")
-                    |> .file
-                    |> Maybe.map (\file -> ( OpenFile.selectedPerson file, isEditing file ))
-                    |> Expect.equal (Just ( Just "rose", False ))
-        ]
-
-
-editingRose : Model
-editingRose =
-    opened |> step (Select "rose") |> step (Edit True)
-
-
-editingJohan : Model
-editingJohan =
-    opened |> step (Select "johan") |> step (Edit True)
-
-
-onePixelGif : String
-onePixelGif =
-    "data:image/gif;base64,R0lGODlhAQABAAAAACw="
-
-
-resized : PersonId -> ResizedPhoto
-resized id =
-    { person = id, photo = Just { path = "media/" ++ id ++ ".gif", dataUrl = onePixelGif } }
-
-
-cardPhotoIs : String -> Model -> Expectation
-cardPhotoIs src =
-    Main.view >> Query.fromHtml >> card "Johan" >> Query.find [ Selector.tag "img" ] >> Query.has [ Selector.attribute (Attr.src src) ]
-
-
-fileMenu : Test
-fileMenu =
-    let
-        press : String -> ( String, Encode.Value )
-        press key =
-            Event.custom "keydown" (Encode.object [ ( "key", Encode.string key ) ])
-    in
-    Test.describe "The File menu"
-        [ Test.test "opens and closes from its button" <|
-            \() ->
-                [ opened, step (ShowMenu MainMenu "") opened ]
-                    |> List.map (Main.view >> Query.fromHtml >> Query.find [ Selector.id "file-menu-button" ] >> Event.simulate Event.click >> Event.toResult)
-                    |> Expect.equal [ Ok (ShowMenu MainMenu "menu-item-new-tree…"), Ok CloseMenu ]
-        , Test.test "imports with or without a tree open, and exports an open one" <|
-            \() ->
-                [ menuItem ImportSubmenu "This device" Model.init
-                , menuItem ImportSubmenu "This device" opened
-                , menuItem ExportSubmenu "This device" opened
-                ]
-                    |> List.map (Event.simulate Event.click >> Event.toResult)
-                    |> Expect.equal (List.map Ok [ ImportFromDevice, ImportFromDevice, ExportToDevice ])
-        , Test.test "closes on a choice, and does what was chosen" <|
-            \() ->
-                opened
-                    |> step (ShowMenu MainMenu "")
-                    |> step ShowTreePanel
-                    |> Expect.all
-                        [ .openMenu >> Expect.equal Nothing
-                        , Main.view >> Query.fromHtml >> Query.has [ attribute "aria-label" "About this tree" ]
-                        ]
-        , Test.test "is worked with the keyboard, going around at the ends" <|
-            \() ->
-                [ ( MainMenu, "New tree…", "ArrowDown" )
-                , ( MainMenu, "New tree…", "ArrowUp" )
-                , ( MainMenu, "About this tree", "ArrowDown" )
-                , ( MainMenu, "New tree…", "End" )
-                , ( MainMenu, "Import from", "ArrowRight" )
-                , ( ImportSubmenu, "This device", "ArrowLeft" )
-                , ( ImportSubmenu, "This device", "Escape" )
-                , ( MainMenu, "Import from", "Escape" )
-                ]
-                    |> List.map (\( menu, label, key ) -> menuItem menu label opened |> Event.simulate (press key) |> Event.toResult)
-                    |> Expect.equal
-                        (List.map Ok
-                            [ ShowMenu MainMenu "menu-item-import-from"
-                            , ShowMenu MainMenu "menu-item-about-this-tree"
-                            , ShowMenu MainMenu "menu-item-new-tree…"
-                            , ShowMenu MainMenu "menu-item-about-this-tree"
-                            , ShowMenu ImportSubmenu "menu-item-this-device"
-                            , ShowMenu MainMenu "menu-item-import-from"
-                            , ShowMenu MainMenu "menu-item-import-from"
-                            , CloseMenu
-                            ]
-                        )
-        , Test.test "does not open what is off when the pointer passes over it" <|
-            \() ->
-                menuItem MainMenu "Export to" Model.init
-                    |> Event.simulate (Event.custom "mouseenter" (Encode.object []))
-                    |> Event.toResult
-                    |> Expect.err
-        , Test.test "the arrow keys pass over what is off" <|
-            \() ->
-                menuItem MainMenu "Import from" Model.init
-                    |> Event.simulate (press "ArrowDown")
-                    |> Event.expect (ShowMenu MainMenu "menu-item-new-tree…")
-        , Test.test "asks before a new tree replaces unsaved changes, and only then" <|
-            \() ->
-                Expect.all
-                    [ \() -> step NewTree changed |> .openDialog |> Expect.equal (Just ConfirmNewTree)
-                    , \() -> step NewTree changed |> Model.sessionOf |> Expect.equal (Model.sessionOf changed)
-                    , \() -> step NewTree changed |> dialog |> button "Start a new tree" |> Event.simulate Event.click |> Event.expect StartNewTree
-                    , \() -> step NewTree changed |> step StartNewTree |> .openDialog |> Expect.equal Nothing
-                    , \() -> step NewTree opened |> Main.view |> Query.fromHtml |> Query.findAll [ Selector.class "card" ] |> Query.count (Expect.equal 1)
-                    ]
-                    ()
-        ]
-
-
-menuItem : OpenMenu -> String -> Model -> Query.Single Msg
-menuItem menu label =
-    step (ShowMenu menu "") >> Main.view >> Query.fromHtml >> Query.find [ attribute "role" "menuitem", Selector.containing [ Selector.text label ] ]
-
-
-googleDrive : Test
-googleDrive =
-    let
-        withDrive : Model -> Model
-        withDrive model =
-            { model | driveStatus = Drive.Idle }
-
-        sending : Model
-        sending =
-            withDrive changed |> step ExportToDrive |> step SignedInToDrive
-
-        saved : { name : String, link : String }
-        saved =
-            { name = "hartley.gdz", link = "https://drive.example/hartley" }
-
-        unsaved : Model -> Maybe Bool
-        unsaved =
-            .file >> Maybe.map .unsaved
-
-        driveButton : Dialog -> Model -> Query.Single Msg
-        driveButton place =
-            step (OpenDialog place) >> dialog >> button "Google Drive"
-    in
-    Test.describe "Google Drive"
-        [ Test.test "is a place to import from and to export to" <|
-            \() ->
-                [ ImportFrom, ExportTo ]
-                    |> List.map (\place -> driveButton place (withDrive opened) |> Event.simulate Event.click |> Event.toResult)
-                    |> Expect.equal [ Ok ImportFromDrive, Ok ExportToDrive ]
-        , Test.test "is off, and says why, on a site without keys for it" <|
-            \() ->
-                driveButton ImportFrom opened
-                    |> Query.has [ Selector.disabled True, Selector.text "Not set up on this site" ]
-        , Test.test "does one thing at a time" <|
-            \() ->
-                [ step ImportFromDrive (withDrive opened), sending ]
-                    |> List.map (driveButton ExportTo >> Query.has [ Selector.disabled True ])
-                    |> List.map (\expectation () -> expectation)
-                    |> (\expectations -> Expect.all expectations ())
-        , Test.test "has the changes saved only once they have arrived" <|
-            \() ->
-                [ changed, sending, step (ExportedToDrive saved) sending ]
-                    |> List.map unsaved
-                    |> Expect.equal [ Just True, Just True, Just False ]
-        , Test.test "leaves changes made on the way there unsaved" <|
-            \() ->
-                sending
-                    |> step (SetFeatured "rose" True)
-                    |> step (ExportedToDrive saved)
-                    |> unsaved
-                    |> Expect.equal (Just True)
-        , Test.test "does not mark another tree, opened meanwhile, as saved" <|
-            \() ->
-                sending
-                    |> step StartNewTree
-                    |> step (ExportedToDrive saved)
-                    |> unsaved
-                    |> Expect.equal (Just True)
-        , Test.test "says where the file went, until dismissed" <|
-            \() ->
-                let
-                    arrived : Model
-                    arrived =
-                        step (ExportedToDrive saved) sending
-                in
-                Expect.all
-                    [ \() -> Main.view arrived |> Query.fromHtml |> Query.find [ Selector.tag "a" ] |> Query.has [ Selector.text saved.name, Selector.attribute (Attr.href saved.link) ]
-                    , \() -> step DismissDriveStatus arrived |> .driveStatus |> Expect.equal Drive.Idle
-                    ]
-                    ()
-        , Test.test "says what went wrong and keeps the changes unsaved" <|
-            \() ->
-                let
-                    failed : Model
-                    failed =
-                        step (DriveStopped (Drive.Failed "Google Drive could not be reached.")) sending
-                in
-                Expect.all
-                    [ \() -> alert failed |> Query.has [ Selector.text "Google Drive could not be reached." ]
-                    , \() -> unsaved failed |> Expect.equal (Just True)
-                    ]
-                    ()
-        , Test.test "says nothing when the person changed their mind" <|
-            \() ->
-                step ImportFromDrive (withDrive opened)
-                    |> step (DriveStopped Drive.Idle)
-                    |> .driveStatus
-                    |> Expect.equal Drive.Idle
-        ]
-
-
-emptyBytes : Bytes
-emptyBytes =
-    Bytes.Encode.encode (Bytes.Encode.sequence [])
-
-
-origin : Camera.Point
-origin =
-    { x = 0, y = 0 }
-
-
-sidePanel : Model -> Query.Single Msg
-sidePanel =
-    Main.view >> Query.fromHtml >> Query.find [ Selector.tag "aside" ]
-
-
-pullSheet : Float -> Model -> Model
-pullSheet pulledBy =
-    step (SheetMsg (Sheet.Grab 500)) >> step (SheetMsg (Sheet.PullTo (500 + pulledBy))) >> step (SheetMsg Sheet.LetGo)
-
-
-{-| Whose sheet is open, and whether it is raised.
--}
-sheetState : Model -> Maybe ( PersonId, Bool )
-sheetState =
-    .file >> Maybe.andThen (\file -> Maybe.map2 Tuple.pair (OpenFile.selectedPerson file) (Maybe.map (\panel -> panel.height /= Sheet.Peeking) file.openPanel))
-
-
-isEditing : OpenFile -> Bool
-isEditing =
-    .openPanel >> Maybe.map .height >> (==) (Just Sheet.FillingTheScreen)
-
-
-cardIds : Model -> List PersonId
-cardIds =
-    .file >> Maybe.map (.layout >> .boxes >> Dict.keys) >> Maybe.withDefault []
-
-
-zoomOf : Model -> Maybe Float
-zoomOf =
-    cameraOf >> Maybe.map .zoom
-
-
-cameraOf : Model -> Maybe Camera
-cameraOf =
-    .file >> Maybe.map (.panZoom >> .camera)
-
-
-{-| The sample tree, as if opened from a file.
--}
-opened : Model
-opened =
-    startWith (Just (Session.encode { name = "hartley.ged", document = Sample.document, savedTree = Sample.tree }))
-
-
-hartleyGedcom : String
-hartleyGedcom =
-    GedcomWriter.encode (Time.millisToPosix 0) Sample.tree
-
-
-changed : Model
-changed =
-    opened |> step (AddRelative "margaret" Spouse)
-
-
-reload : Model -> Model
-reload =
-    Model.sessionOf >> Maybe.map Session.encode >> startWith
-
-
-startWith : Maybe String -> Model
-startWith storedSession =
-    Main.start { randomSeed = 0, storedSession = storedSession, room = Nothing, driveAvailable = False } |> Tuple.first
-
-
-roomLink : String
-roomLink =
-    "https://ancestry.example/#room=abc,def"
-
-
-copyOf : Model -> String
-copyOf =
-    .file >> Maybe.map (.document >> Room.Copy >> Room.encode) >> Maybe.withDefault ""
-
-
-dialog : Model -> Query.Single Msg
-dialog =
-    Main.view >> Query.fromHtml >> Query.find [ Selector.tag "dialog" ]
-
-
-alert : Model -> Query.Single Msg
-alert =
-    Main.view >> Query.fromHtml >> Query.find [ attribute "role" "alert" ]
-
-
-step : Msg -> Model -> Model
-step msg model =
-    Tuple.first (Main.update msg model)
-
-
-button : String -> Query.Single msg -> Query.Single msg
-button label =
-    Query.find [ Selector.tag "button", Selector.containing [ Selector.text label ] ]
-
-
-labelledButton : String -> Query.Single msg -> Query.Single msg
-labelledButton label =
-    Query.find [ Selector.tag "button", attribute "aria-label" label ]
-
-
-linkPersonField : Query.Single msg -> Query.Single msg
-linkPersonField =
-    Query.find [ attribute "role" "combobox" ]
-
-
-attribute : String -> String -> Selector
-attribute name value =
-    Selector.attribute (Attr.attribute name value)
-
-
-card : String -> Query.Single msg -> Query.Single msg
-card given =
-    Query.find [ Selector.class "card", Selector.containing [ Selector.text (given ++ " ") ] ]
-
-
-changeTo : String -> ( String, Encode.Value )
-changeTo value =
-    Event.custom "change" (Encode.object [ ( "target", Encode.object [ ( "value", Encode.string value ) ] ) ])
-
-
-addRelativeGroup : Model -> Query.Single Msg
-addRelativeGroup =
-    Main.view >> Query.fromHtml >> Query.find [ attribute "aria-label" "Add a relative" ]
