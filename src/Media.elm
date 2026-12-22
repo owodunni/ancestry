@@ -1,4 +1,4 @@
-module Media exposing (DataUrl, Media, Path, add, empty, pathsIn, usedIn, withPhotos)
+module Media exposing (DataUrl, Media, Path, add, empty, pathsIn, toDataUrl, usedIn, withPhotos)
 
 {-| Files that go with a tree, such as photos, held as data URLs under the
 path they have in an archive (`media/…`). A person's `photoUrl` is either
@@ -9,6 +9,8 @@ same path and two copies of a tree never disagree about what a path holds.
 
 -}
 
+import Base64
+import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Tree exposing (Tree)
 
@@ -23,6 +25,11 @@ type alias Path =
 
 type alias DataUrl =
     String
+
+
+toDataUrl : String -> Bytes -> Maybe DataUrl
+toDataUrl contentType =
+    Base64.fromBytes >> Maybe.map (\base64 -> "data:" ++ contentType ++ ";base64," ++ base64)
 
 
 empty : Media

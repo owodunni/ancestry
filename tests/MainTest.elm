@@ -5,19 +5,21 @@ import Bytes.Encode
 import Camera exposing (Camera)
 import Dict
 import Document exposing (Relative(..))
+import Drive
 import Expect exposing (Expectation)
 import Format.Archive as Archive
 import Format.Json as Json
 import Fuzz
 import Html.Attributes as Attr
 import Json.Encode as Encode
-import Main exposing (Dialog(..), DriveStatus(..), Model, Msg(..), OpenMenu(..), ResizedPhoto)
+import Main exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto)
 import MarriageDetail exposing (Detail(..))
 import Media
 import PersonDetail exposing (Detail(..))
 import Room
 import Sample
 import Session
+import Sheet
 import Test exposing (Test)
 import Test.Html.Event as Event exposing (Event)
 import Test.Html.Query as Query
@@ -63,16 +65,12 @@ suite =
         , Test.test "after a reload, the tree carries on as it was left, unsaved changes and all" <|
             \() ->
                 let
-                    edited : Model
-                    edited =
-                        opened |> step (AddRelative "margaret" Spouse)
-
                     reloaded : Model
                     reloaded =
-                        reload edited
+                        reload changed
                 in
                 Expect.all
-                    [ \_ -> Main.sessionOf reloaded |> Expect.equal (Main.sessionOf edited)
+                    [ \_ -> Main.sessionOf reloaded |> Expect.equal (Main.sessionOf changed)
                     , \_ -> reloaded.file |> Maybe.map .unsaved |> Expect.equal (Just True)
                     , \_ -> reload opened |> .file |> Maybe.map .unsaved |> Expect.equal (Just False)
                     , \_ -> startWith Nothing |> .file |> Expect.equal Nothing
@@ -171,13 +169,31 @@ suite =
                 opened
                     |> step (Select "rose")
                     |> step (OpenDialog FileMenu)
-                    |> step (GrabSheet 500)
-                    |> step (PullSheet 600)
-                    |> step LetGoOfSheet
+                    |> step (SheetMsg (Sheet.Grab 500))
+                    |> step (SheetMsg (Sheet.PullTo 600))
+                    |> step (SheetMsg Sheet.LetGo)
                     |> Expect.all
                         [ .openDialog >> Expect.equal Nothing
                         , .file >> Maybe.andThen Main.selectedPerson >> Expect.equal (Just "rose")
                         ]
+        , Test.test "a dialog pulled down leaves the panel under it where it is" <|
+            \() ->
+                let
+                    pulled : Query.Single Msg
+                    pulled =
+                        opened
+                            |> step (Select "rose")
+                            |> step (OpenDialog FileMenu)
+                            |> step (SheetMsg (Sheet.Grab 500))
+                            |> step (SheetMsg (Sheet.PullTo 540))
+                            |> Main.view
+                            |> Query.fromHtml
+                in
+                Expect.all
+                    [ Query.find [ Selector.tag "dialog" ] >> Query.has [ Selector.style "transform" "translateY(40px)" ]
+                    , Query.find [ Selector.tag "aside" ] >> Query.hasNot [ Selector.style "transform" "translateY(40px)" ]
+                    ]
+                    pulled
         , googleDrive
         , Test.test "the page accepts files dragged onto it" <|
             \() ->
@@ -207,10 +223,6 @@ suite =
                     importOther : Model -> Model
                     importOther =
                         step (Read "other.json" (Json.encode (Document.empty "Another family")))
-
-                    changed : Model
-                    changed =
-                        opened |> step (AddRelative "margaret" Spouse)
 
                     treeName : Model -> Maybe String
                     treeName =
@@ -384,9 +396,9 @@ suite =
             \pulledBy ->
                 opened
                     |> step (Select "rose")
-                    |> step (GrabSheet 500)
-                    |> step (PullSheet (500 + pulledBy))
-                    |> step LetGoOfSheet
+                    |> step (SheetMsg (Sheet.Grab 500))
+                    |> step (SheetMsg (Sheet.PullTo (500 + pulledBy)))
+                    |> step (SheetMsg Sheet.LetGo)
                     |> .file
                     |> Maybe.andThen Main.selectedPerson
                     |> Expect.equal
@@ -398,13 +410,13 @@ suite =
                         )
         , Test.test "tapping the sheet's handle closes it, but the click that ends a short pull does not" <|
             \() ->
-                [ opened |> step (Select "rose") |> step TapSheetHandle
+                [ opened |> step (Select "rose") |> step (SheetMsg Sheet.TapHandle)
                 , opened
                     |> step (Select "rose")
-                    |> step (GrabSheet 500)
-                    |> step (PullSheet 540)
-                    |> step LetGoOfSheet
-                    |> step TapSheetHandle
+                    |> step (SheetMsg (Sheet.Grab 500))
+                    |> step (SheetMsg (Sheet.PullTo 540))
+                    |> step (SheetMsg Sheet.LetGo)
+                    |> step (SheetMsg Sheet.TapHandle)
                 ]
                     |> List.map (.file >> Maybe.andThen Main.selectedPerson)
                     |> Expect.equal [ Nothing, Just "rose" ]
@@ -1073,10 +1085,6 @@ editing =
         , Test.test "changes are unsaved until exported, or undone" <|
             \() ->
                 let
-                    changed : Model
-                    changed =
-                        step (SetPersonDetail "rose" Given "Rosie") editingRose
-
                     unsaved : Model -> Maybe Bool
                     unsaved =
                         .file >> Maybe.map .unsaved
@@ -1172,10 +1180,6 @@ fileMenu =
         press : String -> ( String, Encode.Value )
         press key =
             Event.custom "keydown" (Encode.object [ ( "key", Encode.string key ) ])
-
-        changed : Model
-        changed =
-            opened |> step (AddRelative "margaret" Spouse)
     in
     Test.describe "The File menu"
         [ Test.test "opens and closes from its button" <|
@@ -1185,17 +1189,17 @@ fileMenu =
                     |> Expect.equal [ Ok (ShowMenu MainMenu "menu-item-new-tree…"), Ok CloseMenu ]
         , Test.test "imports with or without a tree open, and exports an open one" <|
             \() ->
-                [ menuItem ImportMenu "This device" Main.init
-                , menuItem ImportMenu "This device" opened
-                , menuItem ExportMenu "This device" opened
+                [ menuItem ImportSubmenu "This device" Main.init
+                , menuItem ImportSubmenu "This device" opened
+                , menuItem ExportSubmenu "This device" opened
                 ]
                     |> List.map (Event.simulate Event.click >> Event.toResult)
-                    |> Expect.equal (List.map (ChooseFromMenu >> Ok) [ ImportFromDevice, ImportFromDevice, ExportToDevice ])
+                    |> Expect.equal (List.map Ok [ ImportFromDevice, ImportFromDevice, ExportToDevice ])
         , Test.test "closes on a choice, and does what was chosen" <|
             \() ->
                 opened
                     |> step (ShowMenu MainMenu "")
-                    |> step (ChooseFromMenu ShowTreePanel)
+                    |> step ShowTreePanel
                     |> Expect.all
                         [ .openMenu >> Expect.equal Nothing
                         , Main.view >> Query.fromHtml >> Query.has [ attribute "aria-label" "About this tree" ]
@@ -1207,8 +1211,8 @@ fileMenu =
                 , ( MainMenu, "About this tree", "ArrowDown" )
                 , ( MainMenu, "New tree…", "End" )
                 , ( MainMenu, "Import from", "ArrowRight" )
-                , ( ImportMenu, "This device", "ArrowLeft" )
-                , ( ImportMenu, "This device", "Escape" )
+                , ( ImportSubmenu, "This device", "ArrowLeft" )
+                , ( ImportSubmenu, "This device", "Escape" )
                 , ( MainMenu, "Import from", "Escape" )
                 ]
                     |> List.map (\( menu, label, key ) -> menuItem menu label opened |> Event.simulate (press key) |> Event.toResult)
@@ -1218,12 +1222,18 @@ fileMenu =
                             , ShowMenu MainMenu "menu-item-about-this-tree"
                             , ShowMenu MainMenu "menu-item-new-tree…"
                             , ShowMenu MainMenu "menu-item-about-this-tree"
-                            , ShowMenu ImportMenu "menu-item-this-device"
+                            , ShowMenu ImportSubmenu "menu-item-this-device"
                             , ShowMenu MainMenu "menu-item-import-from"
                             , ShowMenu MainMenu "menu-item-import-from"
                             , CloseMenu
                             ]
                         )
+        , Test.test "does not open what is off when the pointer passes over it" <|
+            \() ->
+                menuItem MainMenu "Export to" Main.init
+                    |> Event.simulate (Event.custom "mouseenter" (Encode.object []))
+                    |> Event.toResult
+                    |> Expect.err
         , Test.test "the arrow keys pass over what is off" <|
             \() ->
                 menuItem MainMenu "Import from" Main.init
@@ -1250,17 +1260,13 @@ menuItem menu label =
 googleDrive : Test
 googleDrive =
     let
-        withDrive : Model
-        withDrive =
-            { opened | driveAvailable = True }
-
-        changed : Model
-        changed =
-            withDrive |> step (AddRelative "margaret" Spouse)
+        withDrive : Model -> Model
+        withDrive model =
+            { model | driveStatus = Drive.Idle }
 
         sending : Model
         sending =
-            changed |> step ExportToDrive |> step SignedInToDrive
+            withDrive changed |> step ExportToDrive |> step SignedInToDrive
 
         saved : { name : String, link : String }
         saved =
@@ -1278,7 +1284,7 @@ googleDrive =
         [ Test.test "is a place to import from and to export to" <|
             \() ->
                 [ ImportFrom, ExportTo ]
-                    |> List.map (\place -> driveButton place withDrive |> Event.simulate Event.click |> Event.toResult)
+                    |> List.map (\place -> driveButton place (withDrive opened) |> Event.simulate Event.click |> Event.toResult)
                     |> Expect.equal [ Ok ImportFromDrive, Ok ExportToDrive ]
         , Test.test "is off, and says why, on a site without keys for it" <|
             \() ->
@@ -1286,7 +1292,7 @@ googleDrive =
                     |> Query.has [ Selector.disabled True, Selector.text "Not set up on this site" ]
         , Test.test "does one thing at a time" <|
             \() ->
-                [ step ImportFromDrive withDrive, sending ]
+                [ step ImportFromDrive (withDrive opened), sending ]
                     |> List.map (driveButton ExportTo >> Query.has [ Selector.disabled True ])
                     |> List.map (\expectation () -> expectation)
                     |> (\expectations -> Expect.all expectations ())
@@ -1318,7 +1324,7 @@ googleDrive =
                 in
                 Expect.all
                     [ \() -> Main.view arrived |> Query.fromHtml |> Query.find [ Selector.tag "a" ] |> Query.has [ Selector.text saved.name, Selector.attribute (Attr.href saved.link) ]
-                    , \() -> step DismissDriveStatus arrived |> .driveStatus |> Expect.equal DriveIdle
+                    , \() -> step DismissDriveStatus arrived |> .driveStatus |> Expect.equal Drive.Idle
                     ]
                     ()
         , Test.test "says what went wrong and keeps the changes unsaved" <|
@@ -1326,7 +1332,7 @@ googleDrive =
                 let
                     failed : Model
                     failed =
-                        step (DriveStopped (Just "Google Drive could not be reached.")) sending
+                        step (DriveStopped (Drive.Failed "Google Drive could not be reached.")) sending
                 in
                 Expect.all
                     [ \() -> alert failed |> Query.has [ Selector.text "Google Drive could not be reached." ]
@@ -1335,10 +1341,10 @@ googleDrive =
                     ()
         , Test.test "says nothing when the person changed their mind" <|
             \() ->
-                step ImportFromDrive withDrive
-                    |> step (DriveStopped Nothing)
+                step ImportFromDrive (withDrive opened)
+                    |> step (DriveStopped Drive.Idle)
                     |> .driveStatus
-                    |> Expect.equal DriveIdle
+                    |> Expect.equal Drive.Idle
         ]
 
 
@@ -1367,6 +1373,11 @@ cameraOf =
 opened : Model
 opened =
     step (Read "hartley.json" (Json.encode Sample.document)) Main.init
+
+
+changed : Model
+changed =
+    opened |> step (AddRelative "margaret" Spouse)
 
 
 reload : Model -> Model

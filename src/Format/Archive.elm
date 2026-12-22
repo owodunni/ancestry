@@ -1,4 +1,4 @@
-module Format.Archive exposing (decode, encode, extension, isArchive)
+module Format.Archive exposing (contentType, decode, encode, extension, isArchive)
 
 {-| A tree with its photos, as one `.ancestry` file. It is a zip file
 under another name, as a `.jar` or `.docx` is, so any zip tool opens it:
@@ -27,6 +27,11 @@ import Zip.Entry as Entry exposing (Entry)
 treeFile : String
 treeFile =
     "tree.json"
+
+
+contentType : String
+contentType =
+    "application/zip"
 
 
 extension : String
@@ -100,9 +105,9 @@ addFile folder entry =
     in
     Result.andThen
         (\media ->
-            case Entry.toBytes entry |> Result.toMaybe |> Maybe.andThen Base64.fromBytes of
-                Just base64 ->
-                    Ok (Media.add path ("data:" ++ mimeType path ++ ";base64," ++ base64) media)
+            case Entry.toBytes entry |> Result.toMaybe |> Maybe.andThen (Media.toDataUrl (mimeType path)) of
+                Just dataUrl ->
+                    Ok (Media.add path dataUrl media)
 
                 Nothing ->
                     Err (path ++ " in this file is damaged.")
