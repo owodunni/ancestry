@@ -29,11 +29,13 @@ import Process
 import Random
 import Room
 import Session
+import Set
 import Sheet
 import Task
 import Time
 import Tree exposing (FamilyId, Marriage, Person, PersonId)
 import TreeDetail
+import TreeLayout exposing (StubAction(..))
 import Ui exposing (viewMaybe)
 import View.ChartArea
 import View.Controls as Controls
@@ -607,6 +609,44 @@ updateModel msg model =
 
         ToggleBranch branch ->
             changeFile (OpenFile.unlessDragged (OpenFile.toggleBranchKeepingCardInPlace branch)) model
+
+        UseLayout style ->
+            ( mapFile (\file -> OpenFile.relayout { file | layoutStyle = style }) model, zoomToFit )
+
+        StubClicked (GoTo id) ->
+            ( mapFile (OpenFile.unlessDragged (OpenFile.select id)) model
+            , Dom.getViewportOf View.ChartArea.chartId |> Task.attempt (Result.map (CentreOn id) >> Result.withDefault NoOp)
+            )
+
+        StubClicked (Unfold family _) ->
+            changeFile (OpenFile.unlessDragged (\file -> OpenFile.relayout { file | unfolded = Set.insert family file.unfolded })) model
+
+        CentreOn id { viewport } ->
+            changeFile
+                (\file ->
+                    case Dict.get id file.layout.boxes of
+                        Just box ->
+                            OpenFile.mapPanZoom
+                                (PanZoom.jump
+                                    (\camera ->
+                                        { camera
+                                            | x = viewport.width / 2 - (box.x + box.width / 2) * camera.zoom
+                                            , y = viewport.height / 2 - (box.y + box.height / 2) * camera.zoom
+                                        }
+                                    )
+                                )
+                                file
+
+                        Nothing ->
+                            file
+                )
+                model
+
+        CentreHourglassOn id ->
+            ( mapFile (\file -> OpenFile.relayout { file | hourglassCentre = Just id, focus = Nothing, unfolded = Set.empty }) model, zoomToFit )
+
+        FoldSideBranches ->
+            changeFile (\file -> OpenFile.relayout { file | unfolded = Set.empty }) model
 
         Relayout ->
             changeFile OpenFile.relayout model

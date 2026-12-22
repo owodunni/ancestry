@@ -185,6 +185,33 @@ test("a minus on a line hides that branch, and a plus shows it again, with the c
   await expect(page.locator(".card")).toHaveCount(15);
 });
 
+test("the hourglass prototypes fold side branches until a chip unfolds them", async ({
+  page,
+}) => {
+  await openHartley(page);
+  const rose = page.getByRole("button", { name: /^Rose Hartley/ });
+  const layout = page.getByRole("group", { name: "Layout" });
+
+  await layout
+    .getByRole("button", { name: "Hourglass (prototype)", exact: true })
+    .click();
+  await expect(rose).toBeHidden();
+  await expect(page.locator(".card")).toHaveCount(11);
+
+  await page.getByRole("button", { name: "Show 2 more" }).click();
+  await expect(rose).toBeVisible();
+  await expectAccessible(page);
+
+  await layout
+    .getByRole("button", { name: "Sideways hourglass (prototype)" })
+    .click();
+  await expect(rose).toBeVisible();
+  await expect(page.locator(".card")).toHaveCount(13);
+
+  await layout.getByRole("button", { name: "Rows by birth year" }).click();
+  await expect(page.locator(".card")).toHaveCount(15);
+});
+
 // The copy looks just like the tree it replaces, except that opening it closes
 // the panel.
 async function openExportedCopy(page: Page, archive: Buffer): Promise<void> {

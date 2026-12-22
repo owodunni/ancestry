@@ -5,14 +5,14 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Knowledge
 import Model exposing (Msg(..))
-import OpenFile exposing (Focus)
+import OpenFile exposing (Focus, LayoutStyle(..))
 import Tree exposing (Lineage(..), Person, Tree)
 import Ui exposing (boolAttribute, textButton)
 import View.Controls as Controls
 
 
-view : Tree -> Maybe Focus -> Person -> List (Html Msg)
-view tree focus p =
+view : Tree -> Maybe Focus -> LayoutStyle -> Person -> List (Html Msg)
+view tree focus layoutStyle p =
     let
         focusButton : Lineage -> String -> Html Msg
         focusButton lineage label =
@@ -71,6 +71,14 @@ view tree focus p =
         , focusButton Descendants "Descendants"
         , focusButton Both "Both"
         ]
+    , if layoutStyle == Rows then
+        Html.text ""
+
+      else
+        Html.div [ Attr.class "flex shrink-0 gap-2" ]
+            [ textButton [ Events.onClick (CentreHourglassOn p.id), Attr.class "flex-1" ] "Centre the hourglass here"
+            , textButton [ Events.onClick FoldSideBranches ] "Fold side branches"
+            ]
     , textButton [ Events.onClick (Edit True) ] "Edit details"
     , Controls.factList (Knowledge.factsExceptPhotoAndStory tree p ++ Knowledge.factsNotCountedAsKnowledge tree p)
     , Controls.textSection "Story" p.story

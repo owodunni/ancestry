@@ -8,6 +8,7 @@ import Date
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Html.Events as Events
 import Html.Lazy
 import Layout exposing (GenerationBand, Layout)
 import Layout.Lines as Lines exposing (Connector, Segment)
@@ -15,6 +16,7 @@ import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
 import Tree exposing (Divorce(..), Family, Marriage, PersonId, Tree)
+import TreeLayout exposing (Stub, StubAction(..))
 import Ui exposing (px)
 
 
@@ -25,6 +27,8 @@ type alias Config msg =
     , onSelect : PersonId -> msg
     , branchToggles : List Chart.BranchToggle.Toggle
     , onToggleBranch : Branch -> msg
+    , stubs : List Stub
+    , onStub : StubAction -> msg
     , camera : Camera
     , settledZoom : Float
     , moving : Bool
@@ -77,12 +81,12 @@ view config =
                 )
             ]
             -- Lazy so that panning and zooming leave the cards alone.
-            [ Html.Lazy.lazy6 viewDrawing config.onSelect config.onToggleBranch config.tree config.layout config.branchToggles config.selected ]
+            [ Html.Lazy.lazy8 viewDrawing config.onSelect config.onToggleBranch config.onStub config.tree config.layout config.branchToggles config.stubs config.selected ]
         ]
 
 
-viewDrawing : (PersonId -> msg) -> (Branch -> msg) -> Tree -> Layout -> List Chart.BranchToggle.Toggle -> Maybe PersonId -> Html msg
-viewDrawing onSelect onToggleBranch tree layout branchToggles selected =
+viewDrawing : (PersonId -> msg) -> (Branch -> msg) -> (StubAction -> msg) -> Tree -> Layout -> List Chart.BranchToggle.Toggle -> List Stub -> Maybe PersonId -> Html msg
+viewDrawing onSelect onToggleBranch onStub tree layout branchToggles stubs selected =
     let
         styles : Dict String ( String, String )
         styles =
@@ -114,7 +118,35 @@ viewDrawing onSelect onToggleBranch tree layout branchToggles selected =
                         )
                )
             ++ List.map (Chart.BranchToggle.view onToggleBranch) branchToggles
+            ++ List.map (viewStub onStub tree) stubs
         )
+
+
+viewStub : (StubAction -> msg) -> Tree -> Stub -> Html msg
+viewStub onStub tree stub =
+    let
+        ( label, description ) =
+            case stub.action of
+                GoTo id ->
+                    Tree.person id tree
+                        |> Maybe.map (\p -> ( "↗ " ++ Tree.fullName p, "Go to " ++ Tree.fullName p ))
+                        |> Maybe.withDefault ( "↗", "Go to" )
+
+                Unfold _ count ->
+                    ( "+" ++ String.fromInt count, "Show " ++ String.fromInt count ++ " more" )
+    in
+    Html.button
+        [ Attr.type_ "button"
+        , Attr.class "stub"
+        , Attr.style "left" (px stub.box.x)
+        , Attr.style "top" (px stub.box.y)
+        , Attr.style "width" (px stub.box.width)
+        , Attr.style "height" (px stub.box.height)
+        , Attr.title description
+        , Attr.attribute "aria-label" description
+        , Events.onClick (onStub stub.action)
+        ]
+        [ Html.text label ]
 
 
 viewBandsAcrossTheView : Camera -> List GenerationBand -> Html msg

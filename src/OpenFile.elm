@@ -1,4 +1,4 @@
-module OpenFile exposing (Draft, Focus, LinkForm, OpenFile, OpenPanel, Panel(..), closePanel, emptyLinkForm, exportName, howManyHidden, lowerPanel, mapPanZoom, markSaved, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unlessDragged, withDocument, withMedia)
+module OpenFile exposing (Draft, Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), closePanel, emptyLinkForm, exportName, howManyHidden, lowerPanel, mapPanZoom, markSaved, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unlessDragged, withDocument, withMedia)
 
 import Branch exposing (Branch(..))
 import Camera
@@ -11,8 +11,10 @@ import History exposing (History)
 import Layout exposing (Layout)
 import Media exposing (Media)
 import PanZoom exposing (PanZoom)
+import Set exposing (Set)
 import Sheet
-import Tree exposing (Lineage, PersonId, Tree)
+import Tree exposing (FamilyId, Lineage, PersonId, Tree)
+import TreeLayout exposing (Stub)
 
 
 type alias OpenFile =
@@ -29,6 +31,12 @@ type alias OpenFile =
     , focus : Maybe Focus
     , hiddenBranches : List Branch
     , branchToggles : List Chart.BranchToggle.Toggle
+    , layoutStyle : LayoutStyle
+
+    -- Who the hourglass is drawn around, if not the one it picks.
+    , hourglassCentre : Maybe PersonId
+    , unfolded : Set FamilyId
+    , stubs : List Stub
     , openPanel : Maybe OpenPanel
 
     -- As last imported or exported, to tell whether there are changes to lose.
@@ -37,6 +45,14 @@ type alias OpenFile =
     , treeOnItsWayToDrive : Maybe Tree
     , panZoom : PanZoom
     }
+
+
+{-| The hourglasses are prototypes, kept beside the rows by birth year to
+compare them.
+-}
+type LayoutStyle
+    = Rows
+    | Hourglass TreeLayout.Direction
 
 
 type alias OpenPanel =
@@ -113,6 +129,10 @@ open name ( document, media ) =
     , focus = Nothing
     , hiddenBranches = []
     , branchToggles = Chart.BranchToggle.all { whole = tree, hidden = [], layout = layout }
+    , layoutStyle = Rows
+    , hourglassCentre = Nothing
+    , unfolded = Set.empty
+    , stubs = []
     , openPanel = Nothing
     , savedTree = tree
     , unsaved = False
@@ -338,15 +358,46 @@ relayout file =
         focused =
             focusedTree file
 
-        layout : Layout
-        layout =
-            layoutOf file.tree (Branch.hideAll file.hiddenBranches focused)
+        shown : Tree
+        shown =
+            Branch.hideAll file.hiddenBranches focused
     in
-    { file
-        | layout = layout
-        , generationCount = Layout.generationCount file.tree
-        , branchToggles = Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = layout }
-    }
+    case ( file.layoutStyle, hourglassCentre shown file ) of
+        ( Hourglass direction, Just centre ) ->
+            let
+                hourglass : TreeLayout.Hourglass
+                hourglass =
+                    TreeLayout.layout direction (Chart.Card.sizeOf file.tree) file.unfolded centre shown
+            in
+            { file
+                | layout = hourglass.layout
+                , stubs = hourglass.stubs
+                , generationCount = Layout.generationCount file.tree
+                , branchToggles = []
+            }
+
+        _ ->
+            let
+                layout : Layout
+                layout =
+                    layoutOf file.tree shown
+            in
+            { file
+                | layout = layout
+                , stubs = []
+                , generationCount = Layout.generationCount file.tree
+                , branchToggles = Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = layout }
+            }
+
+
+hourglassCentre : Tree -> OpenFile -> Maybe PersonId
+hourglassCentre shown file =
+    case List.filter (\id -> Dict.member id shown.people) (List.filterMap identity [ Maybe.map .on file.focus, file.hourglassCentre ]) of
+        chosen :: _ ->
+            Just chosen
+
+        [] ->
+            TreeLayout.mainPerson shown
 
 
 focusedTree : OpenFile -> Tree

@@ -229,6 +229,15 @@
     @apply absolute bottom-full h-[22px] border-l-2 border-line content-[''];
   }
 
+  /* Chips in the hourglass for folded branches and people drawn elsewhere. */
+  .stub {
+    @apply absolute z-2 cursor-pointer truncate rounded-full border border-dashed border-line bg-card px-3 font-sans text-[13px] text-ink-soft;
+  }
+
+  .stub:hover {
+    @apply border-solid text-ink;
+  }
+
   .card.is-faded,
   .connector.is-faded {
     opacity: 0.25;
