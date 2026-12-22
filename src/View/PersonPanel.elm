@@ -7,6 +7,7 @@ import Knowledge
 import Model exposing (Msg(..))
 import OpenFile exposing (Focus, LayoutStyle(..))
 import Tree exposing (Lineage(..), Person, Tree)
+import TreeLayout exposing (Shape(..))
 import Ui exposing (boolAttribute, textButton)
 import View.Controls as Controls
 
@@ -71,14 +72,19 @@ view tree focus layoutStyle p =
         , focusButton Descendants "Descendants"
         , focusButton Both "Both"
         ]
-    , if layoutStyle == Rows then
-        Html.text ""
+    , case layoutStyle of
+        Rows ->
+            Html.text ""
 
-      else
-        Html.div [ Attr.class "flex shrink-0 gap-2" ]
-            [ textButton [ Events.onClick (CentreHourglassOn p.id), Attr.class "flex-1" ] "Centre the hourglass here"
-            , textButton [ Events.onClick FoldSideBranches ] "Fold side branches"
-            ]
+        Hourglass PackedStaircase ->
+            Html.div [ Attr.class "flex shrink-0 gap-2" ]
+                [ textButton [ Events.onClick (CentreHourglassOn p.id), Attr.class "flex-1" ] "Centre the staircase here" ]
+
+        Hourglass _ ->
+            Html.div [ Attr.class "flex shrink-0 gap-2" ]
+                [ textButton [ Events.onClick (CentreHourglassOn p.id), Attr.class "flex-1" ] "Centre the hourglass here"
+                , textButton [ Events.onClick FoldSideBranches ] "Fold side branches"
+                ]
     , textButton [ Events.onClick (Edit True) ] "Edit details"
     , Controls.factList (Knowledge.factsExceptPhotoAndStory tree p ++ Knowledge.factsNotCountedAsKnowledge tree p)
     , Controls.textSection "Story" p.story

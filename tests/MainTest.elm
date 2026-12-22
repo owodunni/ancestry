@@ -518,6 +518,36 @@ suite =
                     , \_ -> hourglass |> step (UseLayout (Hourglass PackedStaircase)) |> count |> Expect.equal 15
                     ]
                     ()
+        , Test.test "in the packed staircase, the minus and plus fold branches without cutting the centre away" <|
+            \() ->
+                let
+                    staircase : Model
+                    staircase =
+                        opened |> step (UseLayout (Hourglass PackedStaircase))
+
+                    aroundSamuel : Model
+                    aroundSamuel =
+                        staircase |> step (CentreHourglassOn "samuel")
+
+                    toggles : Model -> List Branch
+                    toggles =
+                        .file >> Maybe.map (.branchToggles >> List.map .branch) >> Maybe.withDefault []
+
+                    pruned : Model
+                    pruned =
+                        aroundSamuel |> step (ToggleBranch (AncestorsOf "albert"))
+                in
+                Expect.all
+                    [ \_ -> staircase.file |> Maybe.andThen .hourglassCentre |> Expect.equal (Just "lily")
+                    , \_ ->
+                        [ AncestorsOf "margaret", DescendantsOf "grace-david", AncestorsOf "grace" ]
+                            |> List.map (\branch -> List.member branch (toggles aroundSamuel))
+                            |> Expect.equal [ True, True, False ]
+                    , \_ -> page aroundSamuel |> labelledButton "Hide ancestors of Albert" |> Event.simulate Event.click |> Event.expect (ToggleBranch (AncestorsOf "albert"))
+                    , \_ -> pruned |> cardIds |> List.filter (\id -> List.member id [ "samuel", "thomas", "ellen" ]) |> Expect.equal [ "samuel" ]
+                    , \_ -> page pruned |> labelledButton "Show ancestors of Albert" |> Event.simulate Event.click |> Event.expect (ToggleBranch (AncestorsOf "albert"))
+                    ]
+                    ()
         , Test.test "in an hourglass, the panel centres it on someone else or folds what was unfolded" <|
             \() ->
                 let

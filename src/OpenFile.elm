@@ -33,7 +33,8 @@ type alias OpenFile =
     , branchToggles : List Chart.BranchToggle.Toggle
     , layoutStyle : LayoutStyle
 
-    -- Who the hourglass is drawn around, if not the one it picks.
+    -- Who the hourglass is drawn around: the one it first picked, unless
+    -- someone else was chosen.
     , hourglassCentre : Maybe PersonId
     , unfolded : Set FamilyId
     , stubs : List Stub
@@ -372,8 +373,15 @@ relayout file =
             { file
                 | layout = hourglass.layout
                 , stubs = hourglass.stubs
+                , hourglassCentre = Just centre
                 , generationCount = Layout.generationCount file.tree
-                , branchToggles = []
+                , branchToggles =
+                    if shape == TreeLayout.PackedStaircase then
+                        Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = hourglass.layout }
+                            |> List.filter (keepsCentre (lineUpFrom centre focused) focused)
+
+                    else
+                        []
             }
 
         _ ->
@@ -388,6 +396,35 @@ relayout file =
                 , generationCount = Layout.generationCount file.tree
                 , branchToggles = Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = layout }
             }
+
+
+{-| The centre, their partners and all their ancestors.
+-}
+lineUpFrom : PersonId -> Tree -> Set PersonId
+lineUpFrom centre tree =
+    let
+        couple : List PersonId
+        couple =
+            centre :: List.concatMap .partners (Tree.familiesAsPartner centre tree)
+    in
+    List.foldl (\id -> Set.union (Tree.ancestorsOf id tree)) (Set.fromList couple) couple
+
+
+{-| Whether hiding the branch of `toggle` leaves the centre in the
+staircase: hiding the ancestors of someone off the `line` up from the
+centre would cut the centre away.
+-}
+keepsCentre : Set PersonId -> Tree -> Chart.BranchToggle.Toggle -> Bool
+keepsCentre line tree toggle =
+    case toggle.branch of
+        AncestorsOf id ->
+            Set.member id line
+
+        DescendantsOf familyId ->
+            tree.families
+                |> List.filter (\family -> family.id == familyId)
+                |> List.concatMap .children
+                |> List.all (\child -> not (Set.member child line))
 
 
 hourglassCentre : Tree -> OpenFile -> Maybe PersonId
