@@ -12,6 +12,7 @@ declare module "*.elm" {
           readonly randomSeed: number;
           readonly storedSession: string | null;
           readonly room: string | null;
+          readonly driveAvailable: boolean;
         };
       }) => {
         readonly ports: {
@@ -38,6 +39,20 @@ declare module "*.elm" {
           readonly sendToRoom: Subscription<string[]>;
           readonly joinedRoom: { send: (link: string) => void };
           readonly receivedFromRoom: { send: (text: string) => void };
+          readonly showDialog: Subscription<boolean>;
+          readonly prepareDrive: Subscription<null>;
+          readonly openFromDrive: Subscription<null>;
+          readonly signInToDrive: Subscription<null>;
+          readonly exportToDrive: Subscription<{
+            name: string;
+            dataUrl: string;
+          }>;
+          readonly fileFromDrive: { send: (file: File) => void };
+          readonly signedInToDrive: { send: (nothing: null) => void };
+          readonly exportedToDrive: {
+            send: (file: { name: string; link: string }) => void;
+          };
+          readonly driveStopped: { send: (problem: string | null) => void };
         };
       };
     };

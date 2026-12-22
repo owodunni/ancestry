@@ -6,6 +6,15 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "./style.css";
+import {
+  DriveProblem,
+  driveKeys,
+  exportFile,
+  pickFile,
+  prepareDrive,
+  signIn,
+  type DriveKeys,
+} from "./drive.ts";
 import { Elm } from "./Main.elm";
 import { forgetUnusedMedia, loadMedia, storeMedia } from "./mediaStore.ts";
 import { resizePhoto } from "./photos.ts";
@@ -38,12 +47,15 @@ function unlessStorageFails<T>(use: () => T): T | null {
   }
 }
 
+const googleKeys = driveKeys();
+
 const app = Elm.Main.init({
   node: document.getElementById("app"),
   flags: {
     randomSeed: crypto.getRandomValues(new Int32Array(1))[0] ?? 0,
     storedSession: unlessStorageFails(() => sessionStorage.getItem(sessionKey)),
     room: linkedRoom === null ? null : location.href,
+    driveAvailable: googleKeys !== null,
   },
 });
 
@@ -143,6 +155,68 @@ app.ports.sendToRoom.subscribe((texts) => {
 app.ports.copyToClipboard.subscribe((text) => {
   navigator.clipboard.writeText(text).catch(() => {
     // The link is still there to select and copy by hand.
+  });
+});
+
+// Elm cannot open a dialog as modal. It draws on the next frame, before this
+// does, so the dialog has its new contents by then.
+app.ports.showDialog.subscribe((shown) => {
+  requestAnimationFrame(() => {
+    const dialog = document.querySelector("dialog");
+    if (!shown) {
+      dialog?.close();
+    } else if (dialog?.open === true) {
+      dialog.querySelector<HTMLElement>("[autofocus]")?.focus();
+    } else {
+      dialog?.showModal();
+    }
+  });
+});
+
+function withDrive(use: (keys: DriveKeys) => Promise<void>): void {
+  if (googleKeys !== null) {
+    use(googleKeys).catch((error: unknown) => {
+      app.ports.driveStopped.send(
+        error instanceof DriveProblem
+          ? error.message
+          : "Google Drive did not answer as expected.",
+      );
+    });
+  }
+}
+
+app.ports.prepareDrive.subscribe(() => {
+  if (googleKeys !== null) {
+    void prepareDrive().catch(() => {
+      // Choosing Google Drive tries again, and says so if that fails too.
+    });
+  }
+});
+
+app.ports.openFromDrive.subscribe(() => {
+  withDrive(async (keys) => {
+    const file = await pickFile(keys);
+    if (file === null) {
+      app.ports.driveStopped.send(null);
+    } else {
+      app.ports.fileFromDrive.send(file);
+    }
+  });
+});
+
+app.ports.signInToDrive.subscribe(() => {
+  withDrive(async (keys) => {
+    if ((await signIn(keys)) === null) {
+      app.ports.driveStopped.send(null);
+    } else {
+      app.ports.signedInToDrive.send(null);
+    }
+  });
+});
+
+app.ports.exportToDrive.subscribe(({ name, dataUrl }) => {
+  withDrive(async () => {
+    app.ports.exportedToDrive.send(await exportFile(name, dataUrl));
   });
 });
 
