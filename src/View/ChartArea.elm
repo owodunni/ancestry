@@ -13,7 +13,6 @@ import OpenFile exposing (Focus, LayoutStyle(..), OpenFile)
 import PanZoom
 import Sheet
 import Tree exposing (Lineage(..), Tree)
-import TreeLayout exposing (Shape(..))
 import Ui exposing (boolAttribute, icon, iconButton, textButton)
 import View.Controls as Controls
 
@@ -37,8 +36,8 @@ view ({ treeWithPhotos, history, layout, focus, panZoom } as file) =
                 , onSelect = Select
                 , branchToggles = file.branchToggles
                 , onToggleBranch = ToggleBranch
-                , stubs = file.stubs
-                , onStub = StubClicked
+                , chips = file.chips
+                , onChip = ChipClicked
                 , camera = panZoom.camera
                 , settledZoom = panZoom.settledZoom
                 , moving = panZoom.moving
@@ -97,9 +96,9 @@ viewToolbar panelOnPhone history layoutStyle zoom =
             ]
         , Html.div [ Attr.class "flex max-md:hidden", Attr.attribute "role" "group", Attr.attribute "aria-label" "Layout" ]
             [ layoutButton Rows "Rows by birth year" "M3 4h6v4H3zM11 4h6v4h-6zM3 12h4v4H3zM8 12h4v4H8zM13 12h4v4h-4z"
-            , layoutButton (Hourglass Downwards) "Hourglass (prototype)" "M4 3h12l-6 7 6 7H4l6-7z"
-            , layoutButton (Hourglass Sideways) "Sideways hourglass (prototype)" "M3 4v12l7-6 7 6V4l-7 6z"
-            , layoutButton (Hourglass PackedStaircase) "Packed staircase (prototype)" "M2 16h5v-4h-5zM8 11h4v-4h-4zM13 6h5v-4h-5z"
+            , layoutButton Hourglass "Hourglass (prototype)" "M4 3h12l-6 7 6 7H4l6-7z"
+            , layoutButton SidewaysHourglass "Sideways hourglass (prototype)" "M3 4v12l7-6 7 6V4l-7 6z"
+            , layoutButton PackedStaircase "Packed staircase (prototype)" "M2 16h5v-4h-5zM8 11h4v-4h-4zM13 6h5v-4h-5z"
             ]
         , Html.div [ Attr.class "flex items-center", Attr.attribute "role" "group", Attr.attribute "aria-label" "Zoom" ]
             [ iconButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= Camera.minZoom), Attr.attribute "aria-label" "Zoom out" ] [ Html.text "−" ]

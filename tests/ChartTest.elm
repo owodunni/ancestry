@@ -123,8 +123,8 @@ atZoom zoom =
     , selected = Nothing
     , onSelect = identity
     , branchToggles = []
-    , stubs = []
-    , onStub = \_ -> ""
+    , chips = []
+    , onChip = \_ -> ""
     , onToggleBranch = \_ -> ""
     , camera = { x = 0, y = 0, zoom = zoom }
     , settledZoom = zoom

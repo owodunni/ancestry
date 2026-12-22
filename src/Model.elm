@@ -8,6 +8,7 @@ import Document exposing (Document, Relative)
 import Drive
 import File exposing (File)
 import Json.Decode as Decode
+import Layout.Block exposing (ChipAction)
 import MarriageDetail
 import Media exposing (Media)
 import OpenFile exposing (LayoutStyle, OpenFile)
@@ -18,7 +19,6 @@ import Session exposing (Session)
 import Sheet
 import Tree exposing (FamilyId, Lineage, PersonId, Sex)
 import TreeDetail
-import TreeLayout exposing (StubAction)
 
 
 type alias Model =
@@ -102,9 +102,9 @@ type Msg
     | ShowWholeTree
     | ToggleBranch Branch
     | UseLayout LayoutStyle
-    | StubClicked StubAction
-    | CentreOn PersonId Dom.Viewport
-    | CentreHourglassOn PersonId
+    | ChipClicked ChipAction
+    | PanToCard PersonId Dom.Viewport
+    | CentreLayoutOn PersonId
     | FoldSideBranches
     | Relayout
     | ZoomBy Float

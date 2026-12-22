@@ -1,4 +1,4 @@
-module Layout exposing (GenerationBand, Layout, Size, generationCount, layout)
+module Layout exposing (GenerationBand, Layout, Size, generationCount, layout, margin, median, rowGap, sizeAround)
 
 {-| Places everyone in rows by generation: partners joined side by side, children
 centred under their parents, and lines for marriages and descent.
@@ -277,16 +277,23 @@ layoutFamily sizeOf tree =
                 )
                 placedRows
 
-        all : List Box
-        all =
-            Dict.values boxes
+        chartSize : Size
+        chartSize =
+            sizeAround (Dict.values boxes)
     in
     { boxes = boxes
     , connectors = List.concatMap (Lines.connectorsFor { boxes = boxes, parentsAlone = parentsAlone } edgesAroundGapBelow bars) tree.families
     , bands = bands
     , parentsAlone = parentsAlone
-    , width = (all |> List.map (\b -> b.x + b.width) |> List.maximum |> Maybe.withDefault 0) + margin
-    , height = (all |> List.map (\b -> b.y + b.height) |> List.maximum |> Maybe.withDefault 0) + margin
+    , width = chartSize.width
+    , height = chartSize.height
+    }
+
+
+sizeAround : List Box -> Size
+sizeAround boxes =
+    { width = (boxes |> List.map (\b -> b.x + b.width) |> List.maximum |> Maybe.withDefault 0) + margin
+    , height = (boxes |> List.map (\b -> b.y + b.height) |> List.maximum |> Maybe.withDefault 0) + margin
     }
 
 

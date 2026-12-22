@@ -11,12 +11,12 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Lazy
 import Layout exposing (GenerationBand, Layout)
+import Layout.Block exposing (Chip, ChipAction(..))
 import Layout.Lines as Lines exposing (Connector, Segment)
 import Set exposing (Set)
 import Svg
 import Svg.Attributes as SvgAttr
 import Tree exposing (Divorce(..), Family, Marriage, PersonId, Tree)
-import TreeLayout exposing (Stub, StubAction(..))
 import Ui exposing (px)
 
 
@@ -27,8 +27,8 @@ type alias Config msg =
     , onSelect : PersonId -> msg
     , branchToggles : List Chart.BranchToggle.Toggle
     , onToggleBranch : Branch -> msg
-    , stubs : List Stub
-    , onStub : StubAction -> msg
+    , chips : List Chip
+    , onChip : ChipAction -> msg
     , camera : Camera
     , settledZoom : Float
     , moving : Bool
@@ -81,12 +81,12 @@ view config =
                 )
             ]
             -- Lazy so that panning and zooming leave the cards alone.
-            [ Html.Lazy.lazy8 viewDrawing config.onSelect config.onToggleBranch config.onStub config.tree config.layout config.branchToggles config.stubs config.selected ]
+            [ Html.Lazy.lazy8 viewDrawing config.onSelect config.onToggleBranch config.onChip config.tree config.layout config.branchToggles config.chips config.selected ]
         ]
 
 
-viewDrawing : (PersonId -> msg) -> (Branch -> msg) -> (StubAction -> msg) -> Tree -> Layout -> List Chart.BranchToggle.Toggle -> List Stub -> Maybe PersonId -> Html msg
-viewDrawing onSelect onToggleBranch onStub tree layout branchToggles stubs selected =
+viewDrawing : (PersonId -> msg) -> (Branch -> msg) -> (ChipAction -> msg) -> Tree -> Layout -> List Chart.BranchToggle.Toggle -> List Chip -> Maybe PersonId -> Html msg
+viewDrawing onSelect onToggleBranch onChip tree layout branchToggles chips selected =
     let
         styles : Dict String ( String, String )
         styles =
@@ -118,15 +118,15 @@ viewDrawing onSelect onToggleBranch onStub tree layout branchToggles stubs selec
                         )
                )
             ++ List.map (Chart.BranchToggle.view onToggleBranch) branchToggles
-            ++ List.map (viewStub onStub tree) stubs
+            ++ List.map (viewChip onChip tree) chips
         )
 
 
-viewStub : (StubAction -> msg) -> Tree -> Stub -> Html msg
-viewStub onStub tree stub =
+viewChip : (ChipAction -> msg) -> Tree -> Chip -> Html msg
+viewChip onChip tree chip =
     let
         ( label, description ) =
-            case stub.action of
+            case chip.action of
                 GoTo id ->
                     Tree.person id tree
                         |> Maybe.map (\p -> ( "↗ " ++ Tree.fullName p, "Go to " ++ Tree.fullName p ))
@@ -137,14 +137,14 @@ viewStub onStub tree stub =
     in
     Html.button
         [ Attr.type_ "button"
-        , Attr.class "stub"
-        , Attr.style "left" (px stub.box.x)
-        , Attr.style "top" (px stub.box.y)
-        , Attr.style "width" (px stub.box.width)
-        , Attr.style "height" (px stub.box.height)
+        , Attr.class "chip"
+        , Attr.style "left" (px chip.box.x)
+        , Attr.style "top" (px chip.box.y)
+        , Attr.style "width" (px chip.box.width)
+        , Attr.style "height" (px chip.box.height)
         , Attr.title description
         , Attr.attribute "aria-label" description
-        , Events.onClick (onStub stub.action)
+        , Events.onClick (onChip chip.action)
         ]
         [ Html.text label ]
 

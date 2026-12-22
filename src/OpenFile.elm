@@ -1,4 +1,4 @@
-module OpenFile exposing (Draft, Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), closePanel, emptyLinkForm, exportName, howManyHidden, lowerPanel, mapPanZoom, markSaved, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unlessDragged, withDocument, withMedia)
+module OpenFile exposing (Draft, Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), centreLayoutOn, closePanel, emptyLinkForm, exportName, foldSideBranches, howManyHidden, lowerPanel, mapPanZoom, markSaved, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unfold, unlessDragged, useLayout, withDocument, withMedia)
 
 import Branch exposing (Branch(..))
 import Camera
@@ -9,12 +9,14 @@ import Document exposing (Document, LinkProblem, Relative(..))
 import Format.Archive as Archive
 import History exposing (History)
 import Layout exposing (Layout)
+import Layout.Block exposing (Chip, LaidOut)
+import Layout.Hourglass as Hourglass
+import Layout.Staircase as Staircase
 import Media exposing (Media)
 import PanZoom exposing (PanZoom)
 import Set exposing (Set)
 import Sheet
 import Tree exposing (FamilyId, Lineage, PersonId, Tree)
-import TreeLayout exposing (Stub)
 
 
 type alias OpenFile =
@@ -32,12 +34,9 @@ type alias OpenFile =
     , hiddenBranches : List Branch
     , branchToggles : List Chart.BranchToggle.Toggle
     , layoutStyle : LayoutStyle
-
-    -- Who the hourglass is drawn around: the one it first picked, unless
-    -- someone else was chosen.
-    , hourglassCentre : Maybe PersonId
+    , layoutCentre : Maybe PersonId
     , unfolded : Set FamilyId
-    , stubs : List Stub
+    , chips : List Chip
     , openPanel : Maybe OpenPanel
 
     -- As last imported or exported, to tell whether there are changes to lose.
@@ -48,12 +47,11 @@ type alias OpenFile =
     }
 
 
-{-| The hourglasses are prototypes, kept beside the rows by birth year to
-compare them.
--}
 type LayoutStyle
     = Rows
-    | Hourglass TreeLayout.Shape
+    | Hourglass
+    | SidewaysHourglass
+    | PackedStaircase
 
 
 type alias OpenPanel =
@@ -131,9 +129,9 @@ open name ( document, media ) =
     , hiddenBranches = []
     , branchToggles = Chart.BranchToggle.all { whole = tree, hidden = [], layout = layout }
     , layoutStyle = Rows
-    , hourglassCentre = Nothing
+    , layoutCentre = Nothing
     , unfolded = Set.empty
-    , stubs = []
+    , chips = []
     , openPanel = Nothing
     , savedTree = tree
     , unsaved = False
@@ -362,79 +360,85 @@ relayout file =
         shown : Tree
         shown =
             Branch.hideAll file.hiddenBranches focused
+
+        centre : Maybe PersonId
+        centre =
+            centreToLayoutAround shown file
+
+        togglesFor : Layout -> List Chart.BranchToggle.Toggle
+        togglesFor layout =
+            Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = layout }
+
+        ( laidOut, toggles ) =
+            case ( file.layoutStyle, centre ) of
+                ( Hourglass, Just person ) ->
+                    ( Hourglass.downwards (Chart.Card.sizeOf file.tree) file.unfolded person shown, [] )
+
+                ( SidewaysHourglass, Just person ) ->
+                    ( Hourglass.sideways (Chart.Card.sizeOf file.tree) file.unfolded person shown, [] )
+
+                ( PackedStaircase, Just person ) ->
+                    let
+                        staircase : LaidOut
+                        staircase =
+                            Staircase.layout (Chart.Card.sizeOf file.tree) person shown
+                    in
+                    ( staircase, togglesFor staircase.layout |> Chart.BranchToggle.keepingShown person focused )
+
+                _ ->
+                    let
+                        rows : Layout
+                        rows =
+                            layoutOf file.tree shown
+                    in
+                    ( { layout = rows, chips = [] }, togglesFor rows )
     in
-    case ( file.layoutStyle, hourglassCentre shown file ) of
-        ( Hourglass shape, Just centre ) ->
-            let
-                hourglass : TreeLayout.Hourglass
-                hourglass =
-                    TreeLayout.layout shape (Chart.Card.sizeOf file.tree) file.unfolded centre shown
-            in
-            { file
-                | layout = hourglass.layout
-                , stubs = hourglass.stubs
-                , hourglassCentre = Just centre
-                , generationCount = Layout.generationCount file.tree
-                , branchToggles =
-                    if shape == TreeLayout.PackedStaircase then
-                        Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = hourglass.layout }
-                            |> List.filter (keepsCentre (lineUpFrom centre focused) focused)
+    { file
+        | layout = laidOut.layout
+        , chips = laidOut.chips
+        , layoutCentre =
+            if centre == Nothing then
+                file.layoutCentre
 
-                    else
-                        []
-            }
-
-        _ ->
-            let
-                layout : Layout
-                layout =
-                    layoutOf file.tree shown
-            in
-            { file
-                | layout = layout
-                , stubs = []
-                , generationCount = Layout.generationCount file.tree
-                , branchToggles = Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = layout }
-            }
+            else
+                centre
+        , generationCount = Layout.generationCount file.tree
+        , branchToggles = toggles
+    }
 
 
-{-| The centre, their partners and all their ancestors.
--}
-lineUpFrom : PersonId -> Tree -> Set PersonId
-lineUpFrom centre tree =
-    let
-        couple : List PersonId
-        couple =
-            centre :: List.concatMap .partners (Tree.familiesAsPartner centre tree)
-    in
-    List.foldl (\id -> Set.union (Tree.ancestorsOf id tree)) (Set.fromList couple) couple
+centreToLayoutAround : Tree -> OpenFile -> Maybe PersonId
+centreToLayoutAround shown file =
+    if file.layoutStyle == Rows then
+        Nothing
+
+    else
+        case [ Maybe.map .on file.focus, file.layoutCentre ] |> List.filterMap identity |> List.filter (\id -> Dict.member id shown.people) of
+            chosen :: _ ->
+                Just chosen
+
+            [] ->
+                Tree.youngestWithLongestAncestry shown
 
 
-{-| Whether hiding the branch of `toggle` leaves the centre in the
-staircase: hiding the ancestors of someone off the `line` up from the
-centre would cut the centre away.
--}
-keepsCentre : Set PersonId -> Tree -> Chart.BranchToggle.Toggle -> Bool
-keepsCentre line tree toggle =
-    case toggle.branch of
-        AncestorsOf id ->
-            Set.member id line
-
-        DescendantsOf familyId ->
-            tree.families
-                |> List.filter (\family -> family.id == familyId)
-                |> List.concatMap .children
-                |> List.all (\child -> not (Set.member child line))
+useLayout : LayoutStyle -> OpenFile -> OpenFile
+useLayout style file =
+    relayout { file | layoutStyle = style }
 
 
-hourglassCentre : Tree -> OpenFile -> Maybe PersonId
-hourglassCentre shown file =
-    case List.filter (\id -> Dict.member id shown.people) (List.filterMap identity [ Maybe.map .on file.focus, file.hourglassCentre ]) of
-        chosen :: _ ->
-            Just chosen
+centreLayoutOn : PersonId -> OpenFile -> OpenFile
+centreLayoutOn id file =
+    relayout { file | layoutCentre = Just id, focus = Nothing, unfolded = Set.empty }
 
-        [] ->
-            TreeLayout.mainPerson shown
+
+unfold : FamilyId -> OpenFile -> OpenFile
+unfold family file =
+    relayout { file | unfolded = Set.insert family file.unfolded }
+
+
+foldSideBranches : OpenFile -> OpenFile
+foldSideBranches file =
+    relayout { file | unfolded = Set.empty }
 
 
 focusedTree : OpenFile -> Tree

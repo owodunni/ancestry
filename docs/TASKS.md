@@ -109,6 +109,9 @@ than the current layout (62–69k px).
 - [ ] Line style for children born outside marriage.
 - [ ] More chart styles: ancestor fan, hourglass, lifetime timeline, lineage
       scroll.
+- [ ] Hourglass prototype: the centre's children are centred under the
+      couple without checking the parents' unfolded brothers and sisters
+      in the row below; pack them by outline if they overlap.
 - [ ] Right-to-left names and layout; patronymic names; non-Gregorian
       calendars.
 - [ ] Print: print stylesheet, page size choice, multi-page split, SVG/PDF
