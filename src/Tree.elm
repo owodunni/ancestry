@@ -21,6 +21,7 @@ module Tree exposing
     , familiesAsPartner
     , firstKnown
     , focus
+    , focusWithin
     , fullName
     , joinKnown
     , joinsSomeone
@@ -316,11 +317,22 @@ type Lineage
 keep their partners, so that children still hang from a couple.
 -}
 focus : Lineage -> PersonId -> Tree -> Tree
-focus lineage id tree =
+focus =
+    focusWithin Nothing
+
+
+{-| No further away than so many generations, if given.
+-}
+focusWithin : Maybe Int -> Lineage -> PersonId -> Tree -> Tree
+focusWithin generations lineage id tree =
     let
         descendants : Set PersonId
         descendants =
-            descendantsOf id tree
+            reachWithin generations .partners .children id tree
+
+        ancestors : Set PersonId
+        ancestors =
+            reachWithin generations .children .partners id tree
 
         descendantsAndPartners : Set PersonId
         descendantsAndPartners =
@@ -333,13 +345,13 @@ focus lineage id tree =
         kept =
             case lineage of
                 Ancestors ->
-                    ancestorsOf id tree
+                    ancestors
 
                 Descendants ->
                     descendantsAndPartners
 
                 Both ->
-                    Set.union (ancestorsOf id tree) descendantsAndPartners
+                    Set.union ancestors descendantsAndPartners
     in
     keepOnly (\member -> Set.member member kept) tree
 
@@ -419,26 +431,31 @@ relativesOf =
 
 
 reach : (Family -> List PersonId) -> (Family -> List PersonId) -> PersonId -> Tree -> Set PersonId
-reach from to start tree =
-    let
-        go : List PersonId -> Set PersonId -> Set PersonId
-        go frontier seen =
-            case frontier of
-                [] ->
-                    seen
+reach =
+    reachWithin Nothing
 
-                id :: rest ->
-                    let
-                        next : List PersonId
-                        next =
-                            tree.families
-                                |> List.filter (from >> List.member id)
-                                |> List.concatMap to
-                                |> List.filter (\other -> not (Set.member other seen))
-                    in
-                    go (next ++ rest) (List.foldl Set.insert seen next)
+
+reachWithin : Maybe Int -> (Family -> List PersonId) -> (Family -> List PersonId) -> PersonId -> Tree -> Set PersonId
+reachWithin mostSteps from to start tree =
+    let
+        go : Maybe Int -> Set PersonId -> Set PersonId -> Set PersonId
+        go stepsLeft frontier seen =
+            if Set.isEmpty frontier || stepsLeft == Just 0 then
+                seen
+
+            else
+                let
+                    next : Set PersonId
+                    next =
+                        tree.families
+                            |> List.filter (from >> List.any (\id -> Set.member id frontier))
+                            |> List.concatMap to
+                            |> List.filter (\id -> not (Set.member id seen))
+                            |> Set.fromList
+                in
+                go (Maybe.map (\steps -> steps - 1) stepsLeft) next (Set.union seen next)
     in
-    go [ start ] (Set.singleton start)
+    go mostSteps (Set.singleton start) (Set.singleton start)
 
 
 {-| `inLoops`: people who are their own ancestor or descend from someone who

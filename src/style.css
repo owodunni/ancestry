@@ -314,7 +314,7 @@
   /* The chart as it will be saved, on a sheet of its own size. Scaled as one
      drawing, so that the preview is exactly what is saved. */
   .picture-preview {
-    @apply flex h-[45dvh] overflow-auto max-md:h-[32dvh] rounded-lg border border-rule bg-band;
+    @apply flex h-[38dvh] overflow-auto max-md:h-[26dvh] rounded-lg border border-rule bg-band;
   }
 
   .picture-sheet {
@@ -337,8 +337,42 @@
     transform: scale(var(--picture-scale, 0));
   }
 
+  .picture-on-paper {
+    @apply absolute origin-top-left;
+  }
+
+  /* Where the sheets of paper meet once joined. */
+  .picture-joins {
+    @apply absolute inset-0 grid;
+  }
+
+  .picture-join {
+    outline: calc(1px / var(--picture-scale, 1)) dashed #888;
+  }
+
   .picture-copy {
     @apply fixed top-0 right-full;
+  }
+
+  .picture-page {
+    @apply relative overflow-hidden;
+  }
+
+  .picture-pane {
+    @apply absolute overflow-hidden;
+  }
+
+  /* The line to cut along. */
+  .picture-pane--to-trim {
+    outline: 0.25pt solid #999;
+  }
+
+  .picture-page-place {
+    @apply absolute font-sans text-[#666];
+    left: 10mm;
+    bottom: 4mm;
+    font-size: 7pt;
+    line-height: 1;
   }
 
   .card-line {
@@ -471,5 +505,13 @@
 
   .picture-copy .picture-sheet {
     background: none;
+  }
+
+  .picture-copy .picture-joins {
+    @apply hidden;
+  }
+
+  .picture-page:not(:last-child) {
+    break-after: page;
   }
 }

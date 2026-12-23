@@ -117,10 +117,17 @@ than the current layout (62–69k px).
 - [x] Save the chart as a PDF or an SVG from the File menu: a dialog with a
       preview, white, paper or dark colours whatever the page looks like,
       with or without the background (`src/View/SavePicture.elm`). The PDF
-      comes from the browser's print window, one page the size of the tree;
-      the SVG is plain shapes and text with its fonts and photos inside
-      (`src/svgDrawing.ts`).
-- [ ] Print: print stylesheet, page size choice, multi-page split.
+      comes from the browser's print window; the SVG is plain shapes and
+      text with its fonts and photos inside (`src/svgDrawing.ts`).
+- [x] Print on standard paper: A0 to A4 and US sizes, on one sheet or
+      split over several to trim and join, turned the way that shows the
+      chart largest, saying how small the text gets (`src/Paper.elm`). For
+      a big tree: only someone's ancestors or descendants, up to so many
+      generations away, and cards with only names and dates.
+- [ ] Print: a stylesheet for printing the page itself, without the dialog.
+- [ ] Print: cut between cards rather than through them, and fold a very
+      wide tree into strips below each other (a thousand people in rows
+      need 75 sheets of A4 side by side to be readable).
 
 ## Files
 

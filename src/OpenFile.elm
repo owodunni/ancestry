@@ -1,4 +1,4 @@
-module OpenFile exposing (Draft, Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), centreLayoutOn, closePanel, emptyLinkForm, exportName, foldSideBranches, howManyHidden, lowerPanel, mapPanZoom, markSaved, nameWithoutExtension, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unfold, unlessDragged, useLayout, withDocument, withMedia)
+module OpenFile exposing (Draft, Drawing, Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), centreLayoutOn, closePanel, emptyLinkForm, exportName, foldSideBranches, howManyHidden, lowerPanel, mapPanZoom, markSaved, nameWithoutExtension, open, peopleToPicture, pictureCentre, pictureOf, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unfold, unlessDragged, useLayout, withDocument, withMedia)
 
 import Branch exposing (Branch(..))
 import Camera
@@ -14,6 +14,7 @@ import Layout.Hourglass as Hourglass
 import Layout.Staircase as Staircase
 import Media exposing (Media)
 import PanZoom exposing (PanZoom)
+import Picture
 import Set exposing (Set)
 import Sheet
 import Tree exposing (FamilyId, Lineage, PersonId, Tree)
@@ -365,33 +366,28 @@ relayout file =
         centre =
             centreToLayoutAround shown file
 
-        togglesFor : Layout -> List Chart.BranchToggle.Toggle
-        togglesFor layout =
-            Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = layout }
+        laidOut : LaidOut
+        laidOut =
+            layOut file centre file.tree shown
 
-        ( laidOut, toggles ) =
+        toggles : List Chart.BranchToggle.Toggle
+        toggles =
             case ( file.layoutStyle, centre ) of
-                ( Hourglass, Just person ) ->
-                    ( Hourglass.downwards (Chart.Card.sizeOf file.tree) file.unfolded person shown, [] )
+                ( Hourglass, Just _ ) ->
+                    []
 
-                ( SidewaysHourglass, Just person ) ->
-                    ( Hourglass.sideways (Chart.Card.sizeOf file.tree) file.unfolded person shown, [] )
+                ( SidewaysHourglass, Just _ ) ->
+                    []
 
                 ( PackedStaircase, Just person ) ->
-                    let
-                        staircase : LaidOut
-                        staircase =
-                            Staircase.layout (Chart.Card.sizeOf file.tree) person shown
-                    in
-                    ( staircase, togglesFor staircase.layout |> Chart.BranchToggle.keepingShown person focused )
+                    allToggles |> Chart.BranchToggle.keepingShown person focused
 
                 _ ->
-                    let
-                        rows : Layout
-                        rows =
-                            layoutOf file.tree shown
-                    in
-                    ( { layout = rows, chips = [] }, togglesFor rows )
+                    allToggles
+
+        allToggles : List Chart.BranchToggle.Toggle
+        allToggles =
+            Chart.BranchToggle.all { whole = focused, hidden = file.hiddenBranches, layout = laidOut.layout }
     in
     { file
         | layout = laidOut.layout
@@ -405,6 +401,108 @@ relayout file =
         , generationCount = Layout.generationCount file.tree
         , branchToggles = toggles
     }
+
+
+{-| `wholeTree` sizes the cards, so that a card shows the same facts whether
+or not the people they mention are shown.
+-}
+layOut : OpenFile -> Maybe PersonId -> Tree -> Tree -> LaidOut
+layOut { layoutStyle, unfolded } centre wholeTree shown =
+    case ( layoutStyle, centre ) of
+        ( Hourglass, Just person ) ->
+            Hourglass.downwards (Chart.Card.sizeOf wholeTree) unfolded person shown
+
+        ( SidewaysHourglass, Just person ) ->
+            Hourglass.sideways (Chart.Card.sizeOf wholeTree) unfolded person shown
+
+        ( PackedStaircase, Just person ) ->
+            Staircase.layout (Chart.Card.sizeOf wholeTree) person shown
+
+        _ ->
+            { layout = layoutOf wholeTree shown, chips = [] }
+
+
+type alias Drawing =
+    { tree : Tree
+    , layout : Layout
+    , chips : List Chip
+    }
+
+
+{-| The chart as it is, or laid out afresh for fewer people or smaller cards.
+-}
+pictureOf : Picture.Options -> OpenFile -> Drawing
+pictureOf { people, cards } file =
+    let
+        relatives : Maybe ( PersonId, Tree )
+        relatives =
+            Maybe.map2
+                (\lineage person -> ( person, Tree.focusWithin people.generationsAway lineage person (peopleToPicture file) ))
+                people.lineage
+                (pictureCentre people file)
+
+        redrawn : (Tree -> Tree) -> Drawing
+        redrawn simplify =
+            let
+                shown : Tree
+                shown =
+                    relatives |> Maybe.map Tuple.second |> Maybe.withDefault (Branch.hideAll file.hiddenBranches (focusedTree file))
+
+                centre : Maybe PersonId
+                centre =
+                    case relatives of
+                        Just ( person, _ ) ->
+                            Just person
+
+                        Nothing ->
+                            centreToLayoutAround shown file
+
+                { layout, chips } =
+                    layOut file centre (simplify file.tree) (simplify shown)
+            in
+            { tree = simplify file.treeWithPhotos, layout = layout, chips = chips }
+    in
+    case ( cards, relatives ) of
+        ( Picture.FullCards, Nothing ) ->
+            { tree = file.treeWithPhotos, layout = file.layout, chips = file.chips }
+
+        ( Picture.FullCards, Just _ ) ->
+            redrawn identity
+
+        ( Picture.SmallCards, _ ) ->
+            redrawn Picture.namesAndDatesOnly
+
+
+{-| Whose relatives can be chosen: a focus on someone else does not matter,
+but branches hidden by hand stay hidden.
+-}
+peopleToPicture : OpenFile -> Tree
+peopleToPicture file =
+    Branch.hideAll file.hiddenBranches file.tree
+
+
+pictureCentre : Picture.People -> OpenFile -> Maybe PersonId
+pictureCentre { relativesOf } file =
+    let
+        tree : Tree
+        tree =
+            peopleToPicture file
+    in
+    [ relativesOf, selectedPerson file, Maybe.map .on file.focus, file.layoutCentre ]
+        |> List.filterMap identity
+        |> List.filter (\id -> Dict.member id tree.people)
+        |> List.head
+        |> orElse (\() -> Tree.youngestWithLongestAncestry tree)
+
+
+orElse : (() -> Maybe a) -> Maybe a -> Maybe a
+orElse fallback value =
+    case value of
+        Just _ ->
+            value
+
+        Nothing ->
+            fallback ()
 
 
 centreToLayoutAround : Tree -> OpenFile -> Maybe PersonId
@@ -451,9 +549,6 @@ focusedTree { focus, tree } =
             tree
 
 
-{-| Cards are sized from the whole tree, so that a card shows the same facts
-whether or not the people they mention are hidden.
--}
 layoutOf : Tree -> Tree -> Layout
 layoutOf wholeTree =
     Layout.layout (Chart.Card.sizeOf wholeTree)

@@ -163,7 +163,7 @@ dialog { pull, onSheet, onClose } open =
     Html.node "dialog"
         [ Attr.id dialogId
         , Attr.attribute "aria-labelledby" titleId
-        , Attr.class "sheet-dialog mx-auto mt-auto mb-0 max-h-[80dvh] w-full max-w-none flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] text-ink shadow-lg backdrop:bg-black/40 open:flex md:m-auto md:max-w-md md:has-[.picture-preview]:max-w-3xl md:rounded-2xl md:border print:hidden"
+        , Attr.class "sheet-dialog mx-auto mt-auto mb-0 max-h-[80dvh] has-[.picture-preview]:max-h-[92dvh] w-full max-w-none flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] text-ink shadow-lg backdrop:bg-black/40 open:flex md:m-auto md:max-w-md md:has-[.picture-preview]:max-w-3xl md:rounded-2xl md:border print:hidden"
         , followingThePull Raised pull
         , Events.on "close" (Decode.succeed onClose)
         , onBackdropClick onClose
@@ -171,7 +171,7 @@ dialog { pull, onSheet, onClose } open =
         (case open of
             Just { title, contents } ->
                 [ handle onSheet "Close" []
-                , Html.div [ Attr.class "min-h-0 overflow-y-auto overscroll-contain px-5 pb-7 md:p-6" ]
+                , Html.div [ Attr.class "min-h-0 overflow-y-auto overscroll-contain px-5 pb-7 has-[.picture-preview]:pb-0 md:p-6 md:has-[.picture-preview]:pb-0" ]
                     (Html.div [ Attr.class "mb-3 flex min-h-11 items-center justify-between" ]
                         [ Html.h2 [ Attr.id titleId, Attr.class "min-w-0 font-serif text-2xl/tight font-bold wrap-anywhere" ] [ Html.text title ]
                         , Ui.closeButton { label = "Close", class = "max-md:hidden", onClick = onClose }

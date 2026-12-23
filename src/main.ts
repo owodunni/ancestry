@@ -18,7 +18,11 @@ import {
 import { Elm } from "./Main.elm";
 import { forgetUnusedMedia, loadMedia, storeMedia } from "./mediaStore.ts";
 import { resizePhoto } from "./photos.ts";
-import { definePicturePreview, savePicture } from "./picture.ts";
+import {
+  definePicturePreview,
+  printPicture,
+  savePictureAsSvg,
+} from "./picture.ts";
 import {
   keepConnected,
   joinRoom,
@@ -168,8 +172,12 @@ app.ports.copyToClipboard.subscribe((text) => {
   });
 });
 
-app.ports.savePicture.subscribe(({ format, name }) => {
-  void savePicture(format, name);
+app.ports.savePictureAsSvg.subscribe((name) => {
+  void savePictureAsSvg(name);
+});
+
+app.ports.printPicture.subscribe(({ name, pages }) => {
+  printPicture(name, pages);
 });
 
 // Closes at once, though the message to close can arrive after Elm has

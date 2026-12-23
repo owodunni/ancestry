@@ -39,9 +39,16 @@ declare module "*.elm" {
           readonly joinedRoom: { send: (link: string) => void };
           readonly receivedFromRoom: { send: (text: string) => void };
           readonly dialogClosed: { send: (nothing: null) => void };
-          readonly savePicture: Subscription<{
-            format: "PDF" | "SVG";
+          readonly savePictureAsSvg: Subscription<string>;
+          readonly printPicture: Subscription<{
             name: string;
+            pages: {
+              pageWidth: number;
+              pageHeight: number;
+              trim: number;
+              columns: number;
+              rows: number;
+            };
           }>;
           readonly showDialog: Subscription<boolean>;
           readonly loadDriveScripts: Subscription<null>;
