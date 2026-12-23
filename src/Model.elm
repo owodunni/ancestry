@@ -14,6 +14,7 @@ import Media exposing (Media)
 import OpenFile exposing (LayoutStyle, OpenFile)
 import PanZoom
 import PersonDetail exposing (Detail)
+import Picture
 import Random
 import Session exposing (Session)
 import Sheet
@@ -35,6 +36,7 @@ type alias Model =
     , seed : Random.Seed
     , roomLink : Maybe String
     , driveStatus : Drive.Status
+    , pictureLook : Picture.Look
     }
 
 
@@ -60,6 +62,8 @@ type Msg
     | SendToDrive String Bytes
     | ExportedToDrive Drive.SavedFile
     | DownloadArchive String Bytes
+    | ChangePictureLook Picture.Look
+    | SavePicture Picture.Format
     | DownloadUnopenedSession
     | DismissUnopenedSession
     | Select PersonId
@@ -126,6 +130,7 @@ type Dialog
     = FileMenu
     | ImportFrom
     | ExportTo
+    | PictureOptions Picture.Format
     | ShareLink
     | ConfirmNewTree
     | ConfirmImport String ( Document, Media )
@@ -159,6 +164,7 @@ init =
     , seed = Random.initialSeed 0
     , roomLink = Nothing
     , driveStatus = Drive.NotSetUp
+    , pictureLook = Picture.initialLook
     }
 
 

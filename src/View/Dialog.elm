@@ -4,8 +4,10 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Model exposing (Dialog(..), Model, Msg(..))
+import Picture exposing (Format(..))
 import Ui exposing (icon, textButton)
 import View.Places as Places exposing (Place)
+import View.SavePicture
 
 
 contents : Model -> Dialog -> { title : String, contents : List (Html Msg) }
@@ -19,6 +21,11 @@ contents model dialog =
 
         ExportTo ->
             { title = "Export to", contents = viewPlaces (Places.toExportTo model) }
+
+        PictureOptions format ->
+            { title = Picture.titleOf format
+            , contents = model.file |> Maybe.map (View.SavePicture.view model.pictureLook format) |> Maybe.withDefault []
+            }
 
         ConfirmNewTree ->
             { title = "Start a new tree?", contents = confirmLosingChanges "Start a new tree" StartNewTree }
@@ -43,10 +50,12 @@ fileMenu model =
                 ]
                 [ Html.span [ Attr.class "text-gold" ] [ icon iconPath ], Html.text label ]
     in
-    [ Html.div [ Attr.class "grid grid-cols-4 gap-2" ]
+    [ Html.div [ Attr.class "grid grid-cols-3 gap-2" ]
         [ tile Places.newIcon "New…" NewTree False
         , tile Places.importIcon "Import…" (OpenDialog ImportFrom) False
         , tile Places.exportIcon "Export…" (OpenDialog ExportTo) (model.file == Nothing)
+        , tile Places.pdfIcon "Save as PDF…" (OpenDialog (PictureOptions Pdf)) (Places.nothingToDraw model)
+        , tile Places.svgIcon "Save as SVG…" (OpenDialog (PictureOptions Svg)) (Places.nothingToDraw model)
         , tile Places.shareIcon "Share" (OpenDialog ShareLink) (Places.nothingToShare model)
         ]
     ]

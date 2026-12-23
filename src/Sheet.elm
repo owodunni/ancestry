@@ -163,7 +163,7 @@ dialog { pull, onSheet, onClose } open =
     Html.node "dialog"
         [ Attr.id dialogId
         , Attr.attribute "aria-labelledby" titleId
-        , Attr.class "sheet-dialog mx-auto mt-auto mb-0 max-h-[80dvh] w-full max-w-none flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] text-ink shadow-lg backdrop:bg-black/40 open:flex md:m-auto md:max-w-md md:rounded-2xl md:border print:hidden"
+        , Attr.class "sheet-dialog mx-auto mt-auto mb-0 max-h-[80dvh] w-full max-w-none flex-col rounded-t-2xl border-t border-rule bg-panel font-sans text-[15px] text-ink shadow-lg backdrop:bg-black/40 open:flex md:m-auto md:max-w-md md:has-[.picture-preview]:max-w-3xl md:rounded-2xl md:border print:hidden"
         , followingThePull Raised pull
         , Events.on "close" (Decode.succeed onClose)
         , onBackdropClick onClose

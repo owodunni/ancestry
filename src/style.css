@@ -3,55 +3,94 @@
 @source "./**/*.elm";
 
 /* The theme: every colour and font the page uses. Utilities such as
-   bg-paper, text-ink and font-serif come from these. Change a colour here
-   and it changes everywhere, dark mode included. */
-@theme {
-  --color-paper: #f4efe4;
-  --color-band: #ece5d6;
-  --color-card: #fdfbf6;
-  --color-card-featured: #fffaf0;
-  --color-panel: #efe8da;
-  --color-ink: #2b2620;
-  --color-ink-soft: #4f463b;
-  --color-rule: #d6cab4;
-  --color-line: #8a7c66;
-  --color-gold: #8a6212;
-  --color-unknown: #9a3f1c;
-  --color-photo: #d9cfbd;
-
-  /* Each surname keeps one of these wherever it appears. */
-  --color-surname-1: #a0522d;
-  --color-surname-2: #1f6f7a;
-  --color-surname-3: #3d6aa8;
-  --color-surname-4: #2f7a4b;
-  --color-surname-5: #7a3e6e;
-  --color-surname-6: #6b6b1f;
+   bg-paper, text-ink and font-serif come from these. Inline, so that a theme
+   class can change the colours for a part of the page. */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-band: var(--band);
+  --color-card: var(--card);
+  --color-card-featured: var(--card-featured);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-rule: var(--rule);
+  --color-line: var(--line);
+  --color-gold: var(--gold);
+  --color-unknown: var(--unknown);
+  --color-photo: var(--photo);
+  --color-surname-1: var(--surname-1);
+  --color-surname-2: var(--surname-2);
+  --color-surname-3: var(--surname-3);
+  --color-surname-4: var(--surname-4);
+  --color-surname-5: var(--surname-5);
+  --color-surname-6: var(--surname-6);
 
   --font-serif: "EB Garamond", Georgia, serif;
   --font-sans: Inter, system-ui, sans-serif;
 }
 
+/* Change a colour here and it changes everywhere. Each surname keeps one of
+   the surname colours wherever it appears. */
+:root,
+.theme-white,
+.theme-paper {
+  --paper: #f4efe4;
+  --band: #ece5d6;
+  --card: #fdfbf6;
+  --card-featured: #fffaf0;
+  --panel: #efe8da;
+  --ink: #2b2620;
+  --ink-soft: #4f463b;
+  --rule: #d6cab4;
+  --line: #8a7c66;
+  --gold: #8a6212;
+  --unknown: #9a3f1c;
+  --photo: #d9cfbd;
+  --surname-1: #a0522d;
+  --surname-2: #1f6f7a;
+  --surname-3: #3d6aa8;
+  --surname-4: #2f7a4b;
+  --surname-5: #7a3e6e;
+  --surname-6: #6b6b1f;
+}
+
+.theme-white {
+  --paper: #ffffff;
+  --band: #f5f5f3;
+  --card: #ffffff;
+  --card-featured: #ffffff;
+  --rule: #d4d2cd;
+}
+
+@utility dark-colours {
+  --paper: #1d1a16;
+  --band: #242019;
+  --card: #29251f;
+  --card-featured: #312a1d;
+  --panel: #24201b;
+  --ink: #efe8da;
+  --ink-soft: #c2b8a6;
+  --rule: #4a4236;
+  --line: #8a7c66;
+  --gold: #d9a94a;
+  --unknown: #e38a63;
+  --photo: #4a4236;
+  --surname-1: #e09a72;
+  --surname-2: #6cc0cb;
+  --surname-3: #8fb2e6;
+  --surname-4: #7dc597;
+  --surname-5: #d08cc2;
+  --surname-6: #c4c46a;
+}
+
+.theme-dark {
+  @apply dark-colours;
+}
+
 /* Print stays on paper colours. */
 @media screen and (prefers-color-scheme: dark) {
   :root {
-    --color-paper: #1d1a16;
-    --color-band: #242019;
-    --color-card: #29251f;
-    --color-card-featured: #312a1d;
-    --color-panel: #24201b;
-    --color-ink: #efe8da;
-    --color-ink-soft: #c2b8a6;
-    --color-rule: #4a4236;
-    --color-line: #8a7c66;
-    --color-gold: #d9a94a;
-    --color-unknown: #e38a63;
-    --color-photo: #4a4236;
-    --color-surname-1: #e09a72;
-    --color-surname-2: #6cc0cb;
-    --color-surname-3: #8fb2e6;
-    --color-surname-4: #7dc597;
-    --color-surname-5: #d08cc2;
-    --color-surname-6: #c4c46a;
+    @apply dark-colours;
   }
 }
 
@@ -115,7 +154,7 @@
 
   .connector {
     fill: none;
-    stroke: var(--color-line);
+    stroke: var(--line);
     stroke-width: min(calc(1.5px / var(--settled-zoom)), 14px);
     stroke-linejoin: round;
   }
@@ -124,49 +163,49 @@
      can be told apart where they run side by side. Written out in full so
      that Tailwind keeps the colours. */
   .line-1 {
-    stroke: var(--color-surname-1);
+    stroke: var(--surname-1);
   }
   .line-2 {
-    stroke: var(--color-surname-2);
+    stroke: var(--surname-2);
   }
   .line-3 {
-    stroke: var(--color-surname-3);
+    stroke: var(--surname-3);
   }
   .line-4 {
-    stroke: var(--color-surname-4);
+    stroke: var(--surname-4);
   }
   .line-5 {
-    stroke: var(--color-surname-5);
+    stroke: var(--surname-5);
   }
   .line-6 {
-    stroke: var(--color-surname-6);
+    stroke: var(--surname-6);
   }
 
   .house-1 {
-    --house: var(--color-surname-1);
+    --house: var(--surname-1);
   }
   .house-2 {
-    --house: var(--color-surname-2);
+    --house: var(--surname-2);
   }
   .house-3 {
-    --house: var(--color-surname-3);
+    --house: var(--surname-3);
   }
   .house-4 {
-    --house: var(--color-surname-4);
+    --house: var(--surname-4);
   }
   .house-5 {
-    --house: var(--color-surname-5);
+    --house: var(--surname-5);
   }
   .house-6 {
-    --house: var(--color-surname-6);
+    --house: var(--surname-6);
   }
 
   .card {
     @apply absolute flex cursor-pointer items-start gap-2.5 overflow-hidden rounded-[3px] border border-rule bg-card px-3 py-2.5 text-left text-sm/[18px];
-    --ribbon: inset 4px 0 0 var(--house, var(--color-line));
+    --ribbon: inset 4px 0 0 var(--house, var(--line));
     box-shadow:
       var(--ribbon),
-      0 1px 0 var(--color-rule);
+      0 1px 0 var(--rule);
   }
 
   .card:hover {
@@ -177,14 +216,14 @@
     @apply border-gold bg-card-featured;
     box-shadow:
       var(--ribbon),
-      inset 0 0 0 3px var(--color-card-featured),
-      inset 0 0 0 4px var(--color-gold),
+      inset 0 0 0 3px var(--card-featured),
+      inset 0 0 0 4px var(--gold),
       0 2px 6px rgb(60 40 10 / 0.18);
   }
 
   .card--sparse {
     @apply px-2.5 py-1.5;
-    --ribbon: inset 2px 0 0 var(--house, var(--color-line));
+    --ribbon: inset 2px 0 0 var(--house, var(--line));
     box-shadow: var(--ribbon);
   }
 
@@ -193,8 +232,8 @@
     @apply z-1;
     box-shadow:
       var(--ribbon),
-      0 0 0 3px var(--color-paper),
-      0 0 0 5px var(--color-ink);
+      0 0 0 3px var(--paper),
+      0 0 0 5px var(--ink);
   }
 
   /* Hangs below the edge two partners share. Toggles start below it. */
@@ -268,9 +307,38 @@
 
   @keyframes beckon {
     50% {
-      box-shadow: 0 0 0 6px
-        color-mix(in srgb, var(--color-gold) 18%, transparent);
+      box-shadow: 0 0 0 6px color-mix(in srgb, var(--gold) 18%, transparent);
     }
+  }
+
+  /* The chart as it will be saved, on a sheet of its own size. Scaled as one
+     drawing, so that the preview is exactly what is saved. */
+  .picture-preview {
+    @apply flex h-[45dvh] overflow-auto max-md:h-[32dvh] rounded-lg border border-rule bg-band;
+  }
+
+  .picture-sheet {
+    @apply relative m-auto shrink-0 overflow-hidden font-serif text-ink;
+    width: calc(var(--picture-width) * var(--picture-scale, 0) * 1px);
+    height: calc(var(--picture-height) * var(--picture-scale, 0) * 1px);
+    background: #fff;
+    print-color-adjust: exact;
+  }
+
+  .picture-preview--see-through .picture-sheet {
+    background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  }
+
+  .picture {
+    @apply absolute top-0 left-0 origin-top-left;
+    --settled-zoom: 1;
+    width: calc(var(--picture-width) * 1px);
+    height: calc(var(--picture-height) * 1px);
+    transform: scale(var(--picture-scale, 0));
+  }
+
+  .picture-copy {
+    @apply fixed top-0 right-full;
   }
 
   .card-line {
@@ -349,7 +417,7 @@
      screen readers but is not drawn. */
   .chart--shape .card {
     @apply border-transparent;
-    background: var(--house, var(--color-line));
+    background: var(--house, var(--line));
     box-shadow: none;
   }
 
@@ -362,7 +430,7 @@
   }
 
   .chart--shape .card.is-selected {
-    outline: calc(3px / var(--settled-zoom)) solid var(--color-ink);
+    outline: calc(3px / var(--settled-zoom)) solid var(--ink);
   }
 }
 
@@ -383,8 +451,25 @@
     @apply static transform-none!;
   }
 
-  .bands,
+  #chart .bands,
   .branch-toggle {
     @apply hidden;
+  }
+
+  /* While a picture is being saved as a PDF, it is all there is to print. */
+  body:has(> .picture-copy) {
+    background: none;
+
+    > :not(.picture-copy) {
+      display: none;
+    }
+  }
+
+  .picture-copy {
+    position: static;
+  }
+
+  .picture-copy .picture-sheet {
+    background: none;
   }
 }

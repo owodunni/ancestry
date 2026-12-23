@@ -1,5 +1,6 @@
-module View.Places exposing (Place, exportIcon, importIcon, newIcon, nothingToShare, shareIcon, toExportTo, toImportFrom)
+module View.Places exposing (Place, exportIcon, importIcon, newIcon, nothingToDraw, nothingToShare, pdfIcon, shareIcon, svgIcon, toExportTo, toImportFrom)
 
+import Dict
 import Drive
 import Model exposing (Model, Msg(..))
 
@@ -47,6 +48,11 @@ nothingToShare model =
     model.file == Nothing && model.roomLink == Nothing
 
 
+nothingToDraw : Model -> Bool
+nothingToDraw =
+    .file >> Maybe.map (.layout >> .boxes >> Dict.isEmpty) >> Maybe.withDefault True
+
+
 newIcon : String
 newIcon =
     "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 7v6M7 10h6"
@@ -60,6 +66,16 @@ importIcon =
 exportIcon : String
 exportIcon =
     "M10 12V3M6 7l4-4 4 4M4 14v3h12v-3"
+
+
+pdfIcon : String
+pdfIcon =
+    "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15M8 10h4M8 13h4"
+
+
+svgIcon : String
+svgIcon =
+    "M3 4h14v12H3zM3 13.5l4-4 4 4 2.5-2.5 3.5 3.5M13 7.5v.1"
 
 
 shareIcon : String

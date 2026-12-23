@@ -54,7 +54,7 @@ async function contentName(blob: Blob): Promise<string> {
   ).join("");
 }
 
-function asDataUrl(blob: Blob): Promise<string> {
+export function asDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (): void => {
