@@ -26,6 +26,7 @@ import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto, i
 import OpenFile exposing (Draft, Focus, LinkForm, OpenFile, OpenPanel, Panel(..))
 import PanZoom exposing (PanZoom)
 import PersonDetail exposing (Detail(..))
+import Picture
 import Process
 import Random
 import Room
@@ -138,6 +139,9 @@ port joinedRoom : (String -> msg) -> Sub msg
 
 
 port receivedFromRoom : (String -> msg) -> Sub msg
+
+
+port savePicture : { format : String, name : String } -> Cmd msg
 
 
 port showDialog : Bool -> Cmd msg
@@ -334,6 +338,16 @@ updateModel msg model =
                 )
                 { model | driveStatus = Drive.Saved saved }
             , Cmd.none
+            )
+
+        ChangePictureLook look ->
+            ( { model | pictureLook = look }, Cmd.none )
+
+        SavePicture format ->
+            ( model
+            , model.file
+                |> Maybe.map (\file -> savePicture { format = Picture.formatName format, name = OpenFile.nameWithoutExtension file.name })
+                |> Maybe.withDefault Cmd.none
             )
 
         DownloadUnopenedSession ->

@@ -114,8 +114,13 @@ than the current layout (62–69k px).
       in the row below; pack them by outline if they overlap.
 - [ ] Right-to-left names and layout; patronymic names; non-Gregorian
       calendars.
-- [ ] Print: print stylesheet, page size choice, multi-page split, SVG/PDF
-      export.
+- [x] Save the chart as a PDF or an SVG from the File menu: a dialog with a
+      preview, white, paper or dark colours whatever the page looks like,
+      with or without the background (`src/View/SavePicture.elm`). The PDF
+      comes from the browser's print window, one page the size of the tree;
+      the SVG is plain shapes and text with its fonts and photos inside
+      (`src/svgDrawing.ts`).
+- [ ] Print: print stylesheet, page size choice, multi-page split.
 
 ## Files
 

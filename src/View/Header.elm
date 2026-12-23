@@ -7,6 +7,7 @@ import Html.Events as Events
 import Menu
 import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..), UnopenedSession)
 import OpenFile exposing (OpenFile, Panel(..))
+import Picture exposing (Format(..))
 import Session
 import Tree
 import Ui exposing (boolAttribute, icon, iconButton, problemAlert, textButton, viewMaybe)
@@ -61,6 +62,8 @@ viewFileMenu model =
         [ item Places.newIcon "New tree…" False (Menu.Choose NewTree)
         , item Places.importIcon "Import from" False (Menu.Expand ImportSubmenu (List.map placeItem (Places.toImportFrom model)))
         , item Places.exportIcon "Export to" noTree (Menu.Expand ExportSubmenu (List.map placeItem (Places.toExportTo model)))
+        , item Places.pdfIcon "Save as PDF…" (Places.nothingToDraw model) (Menu.Choose (OpenDialog (PictureOptions Pdf)))
+        , item Places.svgIcon "Save as SVG…" (Places.nothingToDraw model) (Menu.Choose (OpenDialog (PictureOptions Svg)))
         , item "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 9v5M10 6.2v.1" "About this tree" noTree (Menu.Choose ShowTreePanel)
         ]
 

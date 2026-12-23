@@ -1,4 +1,4 @@
-module Chart exposing (Config, ZoomDetail(..), view, zoomDetail)
+module Chart exposing (Config, ZoomDetail(..), view, viewPicture, zoomDetail)
 
 import Branch exposing (Branch)
 import Camera exposing (Camera)
@@ -82,6 +82,29 @@ view config =
             ]
             -- Lazy so that panning and zooming leave the cards alone.
             [ Html.Lazy.lazy8 viewDrawing config.onSelect config.onToggleBranch config.onChip config.tree config.layout config.branchToggles config.chips config.selected ]
+        ]
+
+
+{-| The chart at full size with every detail, and nothing to press.
+-}
+viewPicture :
+    { tree : Tree
+    , layout : Layout
+    , chips : List Chip
+    , background : Bool
+    , onSelect : PersonId -> msg
+    , onToggleBranch : Branch -> msg
+    , onChip : ChipAction -> msg
+    }
+    -> Html msg
+viewPicture { tree, layout, chips, background, onSelect, onToggleBranch, onChip } =
+    Html.div [ Attr.class "absolute inset-0" ]
+        [ if background then
+            viewBandsAcrossTheView Camera.initial layout.bands
+
+          else
+            Html.text ""
+        , Html.Lazy.lazy8 viewDrawing onSelect onToggleBranch onChip tree layout [] chips Nothing
         ]
 
 

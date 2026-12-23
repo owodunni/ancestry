@@ -18,6 +18,7 @@ import {
 import { Elm } from "./Main.elm";
 import { forgetUnusedMedia, loadMedia, storeMedia } from "./mediaStore.ts";
 import { resizePhoto } from "./photos.ts";
+import { definePicturePreview, savePicture } from "./picture.ts";
 import {
   keepConnected,
   joinRoom,
@@ -48,6 +49,8 @@ function unlessStorageFails<T>(use: () => T): T | null {
 }
 
 const googleKeys = keysBuiltIntoPage();
+
+definePicturePreview();
 
 const app = Elm.Main.init({
   node: document.getElementById("app"),
@@ -163,6 +166,10 @@ app.ports.copyToClipboard.subscribe((text) => {
   navigator.clipboard.writeText(text).catch(() => {
     // The link is still there to select and copy by hand.
   });
+});
+
+app.ports.savePicture.subscribe(({ format, name }) => {
+  void savePicture(format, name);
 });
 
 // Closes at once, though the message to close can arrive after Elm has

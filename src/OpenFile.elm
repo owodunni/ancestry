@@ -1,4 +1,4 @@
-module OpenFile exposing (Draft, Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), centreLayoutOn, closePanel, emptyLinkForm, exportName, foldSideBranches, howManyHidden, lowerPanel, mapPanZoom, markSaved, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unfold, unlessDragged, useLayout, withDocument, withMedia)
+module OpenFile exposing (Draft, Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), centreLayoutOn, closePanel, emptyLinkForm, exportName, foldSideBranches, howManyHidden, lowerPanel, mapPanZoom, markSaved, nameWithoutExtension, open, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unfold, unlessDragged, useLayout, withDocument, withMedia)
 
 import Branch exposing (Branch(..))
 import Camera
@@ -480,11 +480,14 @@ howManyHidden file =
 
 exportName : String -> String
 exportName name =
-    (case List.reverse (String.indexes "." name) of
+    nameWithoutExtension name ++ Archive.extension
+
+
+nameWithoutExtension : String -> String
+nameWithoutExtension name =
+    case List.reverse (String.indexes "." name) of
         lastDot :: _ ->
             String.left lastDot name
 
         [] ->
             name
-    )
-        ++ Archive.extension
