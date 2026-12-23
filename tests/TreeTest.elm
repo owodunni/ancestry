@@ -49,8 +49,27 @@ suite =
                     |> .people
                     |> Dict.keys
                     |> Expect.equal [ "albert", "david", "ellen", "grace", "ingrid", "johan", "lily", "margaret", "maria", "raymond", "thomas" ]
+        , Test.test "focusing within a generation stops at parents, children and their partners" <|
+            \() ->
+                Tree.focusWithin (Just 1) Both "margaret" Sample.tree
+                    |> .people
+                    |> Dict.keys
+                    |> Expect.equal [ "albert", "david", "grace", "ingrid", "margaret", "raymond", "samuel" ]
         , Test.describe "focusing on anyone in any tree"
-            [ Test.fuzz anyFocus "keeps them" <|
+            [ Test.fuzz2 anyFocus (Fuzz.intRange 0 5) "one generation further loses no one" <|
+                \( chosen, ( tree, id ) ) generations ->
+                    let
+                        within : Int -> Set PersonId
+                        within most =
+                            Tree.focusWithin (Just most) chosen id tree |> .people |> Dict.keys |> Set.fromList
+                    in
+                    Set.diff (within generations) (within (generations + 1))
+                        |> Expect.equal Set.empty
+            , Test.fuzz anyFocus "within more generations than there are people is everyone" <|
+                \( chosen, ( tree, id ) ) ->
+                    Tree.focusWithin (Just (Dict.size tree.people)) chosen id tree
+                        |> Expect.equal (Tree.focus chosen id tree)
+            , Test.fuzz anyFocus "keeps them" <|
                 \( chosen, ( tree, id ) ) ->
                     Tree.focus chosen id tree
                         |> Tree.person id

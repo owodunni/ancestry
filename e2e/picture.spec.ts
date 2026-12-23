@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import {
   collectErrors,
@@ -21,12 +21,6 @@ async function savedSvg(page: Page): Promise<string> {
   return readFile(await file.path(), "utf8");
 }
 
-async function backgroundOf(locator: Locator): Promise<string> {
-  return locator.evaluate(
-    (element) => getComputedStyle(element).backgroundColor,
-  );
-}
-
 test("the picture is white by default on a dark page, and takes the colours chosen", async ({
   page,
 }) => {
@@ -39,16 +33,19 @@ test("the picture is white by default on a dark page, and takes the colours chos
   const picture = preview.locator(".picture");
   await expect(preview.locator(".picture-sheet")).toBeInViewport({ ratio: 1 });
   await expect(picture.locator(".card")).toHaveCount(15);
-  expect(await backgroundOf(picture)).toBe("rgb(255, 255, 255)");
+  await expect(picture).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expectAccessible(page);
 
   await page.getByLabel("Colours").selectOption("Dark");
-  expect(await backgroundOf(picture)).toBe("rgb(29, 26, 22)");
+  await expect(picture).toHaveCSS("background-color", "rgb(29, 26, 22)");
   await page.getByLabel("Colours").selectOption("Paper");
-  expect(await backgroundOf(picture)).toBe("rgb(244, 239, 228)");
+  await expect(picture).toHaveCSS("background-color", "rgb(244, 239, 228)");
   await page.getByLabel("Background").uncheck();
-  expect(await backgroundOf(picture)).toBe("rgba(0, 0, 0, 0)");
-  expect(await backgroundOf(page.locator("body"))).toBe("rgb(29, 26, 22)");
+  await expect(picture).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(29, 26, 22)",
+  );
   expect(errors).toEqual([]);
 });
 
@@ -88,38 +85,136 @@ test("saves an SVG that needs nothing but itself, looking as chosen", async ({
   await expect(page.locator("image").first()).toBeVisible();
 });
 
-test("saves a PDF of the whole picture on one page of its own size, then leaves the page as it was", async ({
-  page,
-}) => {
+const millimetresPerPoint = 25.4 / 72;
+
+async function printedPages(page: Page): Promise<[number, number][]> {
+  await page.getByRole("button", { name: "Save as PDF" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-printed", "hartley");
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
+  expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(
+    pdf.match(/\/MediaBox/g)?.length ?? 0,
+  );
+  return [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map(
+    ([, width, height]) => [
+      Math.round(Number(width) * millimetresPerPoint),
+      Math.round(Number(height) * millimetresPerPoint),
+    ],
+  );
+}
+
+async function rememberPrinting(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.print = (): void => {
       document.documentElement.dataset["printed"] = document.title;
     };
   });
+}
+
+test("prints the whole picture on one sheet of A4, then leaves the page as it was", async ({
+  page,
+}) => {
+  await rememberPrinting(page);
   await openHartley(page);
   await openOptions(page, "PDF");
-  const picture = page.locator("picture-preview .picture");
-  const { width, height } = await picture.evaluate((element: HTMLElement) => ({
-    width: element.offsetWidth,
-    height: element.offsetHeight,
-  }));
 
-  await page.getByRole("button", { name: "Save as PDF" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-printed", "hartley");
-  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
-
-  expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
-  const [, points = ""] = /\/MediaBox \[0 0 ([^\]]+)\]/.exec(pdf) ?? [];
-  const [pageWidth = 0, pageHeight = 0] = points
-    .split(" ")
-    .map((side) => (Number(side) * 96) / 72);
-  expect(Math.abs(pageWidth - width)).toBeLessThan(2);
-  expect(Math.abs(pageHeight - height)).toBeLessThan(2);
+  expect(await printedPages(page)).toEqual([[297, 210]]);
 
   await expect(page.locator(".picture-copy")).toHaveCount(0);
   await expect(page).toHaveTitle("Ancestry");
   await expect(page.getByRole("dialog", { name: "Save as PDF" })).toBeVisible();
 });
+
+test("every paper size prints one page, with nothing spilling onto a second", async ({
+  page,
+}) => {
+  await rememberPrinting(page);
+  await openHartley(page);
+  await openOptions(page, "PDF");
+  await page.getByLabel("Colours").selectOption("Dark");
+
+  const paper = page.getByLabel("Paper size");
+  for (const [size, long, short] of [
+    ["A3", 420, 297],
+    ["A2", 594, 420],
+    ["A1", 841, 594],
+    ["A0", 1189, 841],
+    ["US Letter", 279, 216],
+    ["US Legal", 356, 216],
+    ["US Tabloid", 432, 279],
+  ] as const) {
+    await paper.selectOption(size);
+    expect(await printedPages(page), size).toEqual([[long, short]]);
+  }
+});
+
+test("splits the picture over several sheets that together show everyone", async ({
+  page,
+}) => {
+  await rememberPrinting(page);
+  await openHartley(page);
+  await openOptions(page, "PDF");
+  await expect(page.getByLabel("Sheets")).toBeVisible();
+  // Both before the page is redrawn: neither may undo the other.
+  await page.evaluate(() => {
+    const choose = (label: string, option: string): void => {
+      const select = [...document.querySelectorAll("dialog label")]
+        .find((element) => element.firstChild?.textContent === label)
+        ?.querySelector("select");
+      const chosen = [...(select?.options ?? [])].find(
+        ({ text }) => text === option,
+      );
+      if (select && chosen) {
+        select.value = chosen.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    };
+    choose("Sheets", "Up to 4");
+    choose("Colours", "Dark");
+  });
+  await expect(page.getByText(/^4 sheets, A4 landscape/)).toBeVisible();
+  await expect(page.locator(".picture-sheet")).toHaveClass(/theme-dark/);
+  await expectAccessible(page);
+
+  await page.getByRole("button", { name: "Save as PDF" }).click();
+  const names = await page
+    .locator(".picture-page")
+    .evaluateAll((sheets) =>
+      sheets.map((sheet) =>
+        [...sheet.querySelectorAll(".card")].map((card) =>
+          card.getAttribute("title"),
+        ),
+      ),
+    );
+  expect(names).toHaveLength(4);
+  expect(new Set(names.flat()).size).toBe(15);
+  expect(Math.max(...names.map((onSheet) => onSheet.length))).toBeLessThan(15);
+
+  const pages = await printedPages(page);
+  expect(pages).toEqual(Array(4).fill([297, 210]));
+});
+
+test("limits the picture to someone's nearest relatives", async ({ page }) => {
+  await openHartley(page);
+  await openOptions(page, "PDF");
+  const cards = page.locator("picture-preview .card");
+  await page.getByLabel("People").selectOption("Ancestors of…");
+  await page
+    .getByRole("combobox", { name: "Person" })
+    .selectOption({ label: await labelOf(page, "Margaret") });
+  await expect(cards).toHaveCount(7);
+  await page.getByLabel("Generations away").selectOption("Up to 1");
+  await expect(cards).toHaveCount(3);
+  await page.getByLabel("Cards").selectOption("Names and dates only");
+  await expect(cards.locator("img")).toHaveCount(0);
+});
+
+async function labelOf(page: Page, name: string): Promise<string> {
+  return page
+    .getByRole("combobox", { name: "Person" })
+    .locator("option", { hasText: name })
+    .first()
+    .innerText();
+}
 
 test("on a phone the options open as a sheet, with the preview and the button in view", async ({
   page,

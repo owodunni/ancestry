@@ -25,6 +25,7 @@ import Media exposing (Media)
 import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto, init)
 import OpenFile exposing (Draft, Focus, LinkForm, OpenFile, OpenPanel, Panel(..))
 import PanZoom exposing (PanZoom)
+import Paper
 import PersonDetail exposing (Detail(..))
 import Picture
 import Process
@@ -141,7 +142,10 @@ port joinedRoom : (String -> msg) -> Sub msg
 port receivedFromRoom : (String -> msg) -> Sub msg
 
 
-port savePicture : { format : String, name : String } -> Cmd msg
+port savePictureAsSvg : String -> Cmd msg
+
+
+port printPicture : { name : String, pages : Paper.Arrangement } -> Cmd msg
 
 
 port showDialog : Bool -> Cmd msg
@@ -340,15 +344,14 @@ updateModel msg model =
             , Cmd.none
             )
 
-        ChangePictureLook look ->
-            ( { model | pictureLook = look }, Cmd.none )
+        ChoosePictureOption choice ->
+            ( { model | pictureOptions = Picture.choose choice model.pictureOptions }, Cmd.none )
 
-        SavePicture format ->
-            ( model
-            , model.file
-                |> Maybe.map (\file -> savePicture { format = Picture.formatName format, name = OpenFile.nameWithoutExtension file.name })
-                |> Maybe.withDefault Cmd.none
-            )
+        PrintPicture pages ->
+            ( model, sendPicture (\name -> printPicture { name = name, pages = pages }) model )
+
+        SavePictureAsSvg ->
+            ( model, sendPicture savePictureAsSvg model )
 
         DownloadUnopenedSession ->
             ( model
@@ -1090,3 +1093,10 @@ viewTree sheetPull file =
         [ View.ChartArea.view file
         , viewMaybe (View.Panel.view sheetPull file) file.openPanel
         ]
+
+
+sendPicture : (String -> Cmd Msg) -> Model -> Cmd Msg
+sendPicture send model =
+    model.file
+        |> Maybe.map (.name >> OpenFile.nameWithoutExtension >> send)
+        |> Maybe.withDefault Cmd.none

@@ -13,6 +13,7 @@ import MarriageDetail
 import Media exposing (Media)
 import OpenFile exposing (LayoutStyle, OpenFile)
 import PanZoom
+import Paper
 import PersonDetail exposing (Detail)
 import Picture
 import Random
@@ -36,7 +37,7 @@ type alias Model =
     , seed : Random.Seed
     , roomLink : Maybe String
     , driveStatus : Drive.Status
-    , pictureLook : Picture.Look
+    , pictureOptions : Picture.Options
     }
 
 
@@ -62,8 +63,9 @@ type Msg
     | SendToDrive String Bytes
     | ExportedToDrive Drive.SavedFile
     | DownloadArchive String Bytes
-    | ChangePictureLook Picture.Look
-    | SavePicture Picture.Format
+    | ChoosePictureOption Picture.Choice
+    | PrintPicture Paper.Arrangement
+    | SavePictureAsSvg
     | DownloadUnopenedSession
     | DismissUnopenedSession
     | Select PersonId
@@ -164,7 +166,7 @@ init =
     , seed = Random.initialSeed 0
     , roomLink = Nothing
     , driveStatus = Drive.NotSetUp
-    , pictureLook = Picture.initialLook
+    , pictureOptions = Picture.initialOptions
     }
 
 

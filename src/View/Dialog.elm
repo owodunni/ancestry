@@ -24,7 +24,7 @@ contents model dialog =
 
         PictureOptions format ->
             { title = Picture.titleOf format
-            , contents = model.file |> Maybe.map (View.SavePicture.view model.pictureLook format) |> Maybe.withDefault []
+            , contents = model.file |> Maybe.map (View.SavePicture.view model.pictureOptions format) |> Maybe.withDefault []
             }
 
         ConfirmNewTree ->
