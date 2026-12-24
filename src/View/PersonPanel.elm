@@ -15,11 +15,11 @@ view : Tree -> Maybe Focus -> LayoutStyle -> Person -> List (Html Msg)
 view tree focus layoutStyle p =
     let
         focusButton : Lineage -> String -> Html Msg
-        focusButton lineage label =
+        focusButton shownLineage label =
             let
                 pressed : Bool
                 pressed =
-                    focus == Just (Focus p.id lineage)
+                    Maybe.map (\{ on, lineage } -> ( on, lineage )) focus == Just ( p.id, shownLineage )
             in
             Html.button
                 [ Attr.type_ "button"
@@ -33,7 +33,7 @@ view tree focus layoutStyle p =
                         ShowWholeTree
 
                      else
-                        FocusOn p.id lineage
+                        FocusOn p.id shownLineage
                     )
                 ]
                 [ Html.text label ]

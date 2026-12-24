@@ -3,12 +3,11 @@ module View.ChartArea exposing (chartId, view)
 import Camera exposing (Point)
 import Chart
 import Dict
-import History exposing (History)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
-import Model exposing (Msg(..))
+import Model exposing (Dialog(..), Msg(..))
 import OpenFile exposing (Focus, LayoutStyle(..), OpenFile)
 import PanZoom
 import Sheet
@@ -18,7 +17,7 @@ import View.Controls as Controls
 
 
 view : OpenFile -> Html Msg
-view ({ treeWithPhotos, history, layout, focus, panZoom } as file) =
+view ({ treeWithPhotos, layout, focus, panZoom } as file) =
     Html.div [ Attr.class "relative flex max-h-full min-h-0 min-w-0 flex-[999_1_560px]" ]
         [ Html.section
             ([ Attr.id chartId
@@ -49,7 +48,7 @@ view ({ treeWithPhotos, history, layout, focus, panZoom } as file) =
 
           else
             Html.text ""
-        , viewToolbar (Maybe.map .height file.openPanel) history file.layoutStyle panZoom.camera.zoom
+        , viewToolbar file
         , case List.filterMap identity [ Maybe.andThen (whoseLineage treeWithPhotos) focus, OpenFile.howManyHidden file ] of
             [] ->
                 Html.text ""
@@ -64,20 +63,35 @@ chartId =
     "chart"
 
 
-viewToolbar : Maybe Sheet.Height -> History -> LayoutStyle -> Float -> Html Msg
-viewToolbar panelOnPhone history layoutStyle zoom =
+viewToolbar : OpenFile -> Html Msg
+viewToolbar { openPanel, history, layoutStyle, focus, treeWithPhotos, panZoom } =
     let
+        panelOnPhone : Maybe Sheet.Height
+        panelOnPhone =
+            Maybe.map .height openPanel
+
+        zoom : Float
+        zoom =
+            panZoom.camera.zoom
+
+        smallButton : Bool -> String -> String -> List (Html.Attribute Msg) -> Html Msg
+        smallButton active label path attributes =
+            iconButton
+                ([ Attr.class "relative min-h-9! min-w-9! rounded-md after:absolute after:-inset-x-0.5 after:-inset-y-1 after:content-['']"
+                 , Attr.classList [ ( "bg-ink text-paper", active ) ]
+                 , Attr.attribute "aria-label" label
+                 , Attr.title label
+                 ]
+                    ++ attributes
+                )
+                [ icon path ]
+
         layoutButton : LayoutStyle -> String -> String -> Html Msg
         layoutButton style label path =
-            iconButton
-                [ Events.onClick (UseLayout style)
-                , Attr.class "relative min-h-9! min-w-9! rounded-md after:absolute after:-inset-x-0.5 after:-inset-y-1 after:content-['']"
-                , Attr.classList [ ( "bg-ink text-paper", style == layoutStyle ) ]
-                , Attr.attribute "aria-label" label
-                , Attr.title label
-                , Attr.attribute "aria-pressed" (boolAttribute (style == layoutStyle))
-                ]
-                [ icon path ]
+            smallButton (style == layoutStyle)
+                label
+                path
+                [ Events.onClick (UseLayout style), Attr.attribute "aria-pressed" (boolAttribute (style == layoutStyle)) ]
     in
     Html.div
         [ Attr.id "chart-toolbar"
@@ -95,11 +109,19 @@ viewToolbar panelOnPhone history layoutStyle zoom =
             , iconButton [ Events.onClick Redo, Attr.disabled (List.isEmpty history.future), Attr.attribute "aria-label" "Redo", Attr.attribute "aria-keyshortcuts" "Control+Shift+Z Meta+Shift+Z Control+Y" ]
                 [ icon "M12 4l4 4-4 4M16 8H8a4 4 0 0 0 0 8h3" ]
             ]
-        , Html.div [ Attr.class "flex gap-1 p-1 max-md:absolute max-md:bottom-full max-md:-left-px max-md:mb-2 max-md:rounded-lg max-md:border max-md:border-rule max-md:bg-card max-md:shadow-sm", Attr.attribute "role" "group", Attr.attribute "aria-label" "Layout" ]
-            [ layoutButton Rows "Rows by birth year" "M3 4h6v4H3zM11 4h6v4h-6zM3 12h4v4H3zM8 12h4v4H8zM13 12h4v4h-4z"
-            , layoutButton Hourglass "Hourglass (prototype)" "M4 3h12l-6 7 6 7H4l6-7z"
-            , layoutButton SidewaysHourglass "Sideways hourglass (prototype)" "M3 4v12l7-6 7 6V4l-7 6z"
-            , layoutButton PackedStaircase "Packed staircase (prototype)" "M2 16h5v-4h-5zM8 11h4v-4h-4zM13 6h5v-4h-5z"
+        , Html.div [ Attr.class "flex divide-x divide-rule max-md:absolute max-md:bottom-full max-md:-left-px max-md:mb-2 max-md:rounded-lg max-md:border max-md:border-rule max-md:bg-card max-md:shadow-sm" ]
+            [ Html.div [ Attr.class "flex gap-1 p-1", Attr.attribute "role" "group", Attr.attribute "aria-label" "Layout" ]
+                [ layoutButton Rows "Rows by birth year" "M3 4h6v4H3zM11 4h6v4h-6zM3 12h4v4H3zM8 12h4v4H8zM13 12h4v4h-4z"
+                , layoutButton Hourglass "Hourglass (prototype)" "M4 3h12l-6 7 6 7H4l6-7z"
+                , layoutButton SidewaysHourglass "Sideways hourglass (prototype)" "M3 4v12l7-6 7 6V4l-7 6z"
+                , layoutButton PackedStaircase "Packed staircase (prototype)" "M2 16h5v-4h-5zM8 11h4v-4h-4zM13 6h5v-4h-5z"
+                ]
+            , Html.div [ Attr.class "p-1" ]
+                [ smallButton (focus /= Nothing)
+                    "Filter"
+                    "M3 5h14M6 10h8M9 15h2"
+                    [ Events.onClick (OpenDialog Filter), Attr.disabled (Dict.isEmpty treeWithPhotos.people), Attr.attribute "aria-haspopup" "dialog" ]
+                ]
             ]
         , Html.div [ Attr.class "flex items-center", Attr.attribute "role" "group", Attr.attribute "aria-label" "Zoom" ]
             [ iconButton [ Events.onClick (ZoomBy (1 / 1.5)), Attr.disabled (zoom <= Camera.minZoom), Attr.attribute "aria-label" "Zoom out" ] [ Html.text "−" ]
@@ -112,7 +134,7 @@ viewToolbar panelOnPhone history layoutStyle zoom =
 
 
 whoseLineage : Tree -> Focus -> Maybe String
-whoseLineage tree { on, lineage } =
+whoseLineage tree { on, lineage, generationsAway } =
     Tree.person on tree
         |> Maybe.map
             (\p ->
@@ -127,6 +149,16 @@ whoseLineage tree { on, lineage } =
 
                             Both ->
                                 "ancestors and descendants"
+                       )
+                    ++ (case generationsAway of
+                            Just 1 ->
+                                ", up to 1 generation away"
+
+                            Just most ->
+                                ", up to " ++ String.fromInt most ++ " generations away"
+
+                            Nothing ->
+                                ""
                        )
             )
 

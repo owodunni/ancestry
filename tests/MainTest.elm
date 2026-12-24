@@ -313,14 +313,14 @@ suite =
                         [ labelledButton "Undo" >> Query.has [ Selector.disabled True ]
                         , labelledButton "Redo" >> Query.has [ Selector.disabled True ]
                         ]
-        , Test.test "the toolbar over the chart adds a person, undoes, redoes, switches layout and zooms" <|
+        , Test.test "the toolbar over the chart adds a person, undoes, redoes, switches layout, filters and zooms" <|
             \() ->
                 page opened
                     |> Query.find [ Selector.id "chart-toolbar" ]
                     |> Query.findAll [ Selector.tag "button" ]
                     |> Expect.all
                         (List.indexedMap (\index label -> Query.index index >> Query.has [ attribute "aria-label" label ])
-                            [ "Add person", "Undo", "Redo", "Rows by birth year", "Hourglass (prototype)", "Sideways hourglass (prototype)", "Packed staircase (prototype)", "Zoom out", "Zoom in" ]
+                            [ "Add person", "Undo", "Redo", "Rows by birth year", "Hourglass (prototype)", "Sideways hourglass (prototype)", "Packed staircase (prototype)", "Filter", "Zoom out", "Zoom in" ]
                         )
         , Test.test "the toolbar undoes the last change" <|
             \() ->

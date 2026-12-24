@@ -1,4 +1,4 @@
-module OpenFile exposing (Draft, Drawing, Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), centreLayoutOn, closePanel, emptyLinkForm, exportName, foldSideBranches, howManyHidden, lowerPanel, mapPanZoom, markSaved, nameWithoutExtension, open, peopleToPicture, pictureCentre, pictureOf, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unfold, unlessDragged, useLayout, withDocument, withMedia)
+module OpenFile exposing (Draft, Drawing, FilterChoice(..), Focus, LayoutStyle(..), LinkForm, OpenFile, OpenPanel, Panel(..), centreLayoutOn, chooseFilter, closePanel, emptyLinkForm, exportName, foldSideBranches, howManyHidden, lowerPanel, mapPanZoom, markSaved, nameWithoutExtension, open, pictureOf, refocus, relayout, select, selectForEditing, selectedPerson, showPanel, toggleBranchKeepingCardInPlace, unfold, unlessDragged, useLayout, withDocument, withMedia)
 
 import Branch exposing (Branch(..))
 import Camera
@@ -13,6 +13,7 @@ import Layout.Block exposing (Chip, LaidOut)
 import Layout.Hourglass as Hourglass
 import Layout.Staircase as Staircase
 import Media exposing (Media)
+import NameSearch
 import PanZoom exposing (PanZoom)
 import Picture
 import Set exposing (Set)
@@ -32,6 +33,9 @@ type alias OpenFile =
     , layout : Layout
     , generationCount : Int
     , focus : Maybe Focus
+
+    -- What is typed to find someone else to filter by, until they are chosen.
+    , filterSearch : Maybe NameSearch.Search
     , hiddenBranches : List Branch
     , branchToggles : List Chart.BranchToggle.Toggle
     , layoutStyle : LayoutStyle
@@ -74,7 +78,16 @@ type Panel
 type alias Focus =
     { on : PersonId
     , lineage : Lineage
+    , generationsAway : Maybe Int
     }
+
+
+{-| One at a time, so that two made before the page is redrawn both count.
+-}
+type FilterChoice
+    = ChooseLineage (Maybe Lineage)
+    | ChooseRelativesOf PersonId
+    | ChooseGenerationsAway (Maybe Int)
 
 
 type alias Draft =
@@ -85,8 +98,7 @@ type alias Draft =
 
 type alias LinkForm =
     { relative : Relative
-    , typedName : String
-    , highlightedSuggestion : Int
+    , search : NameSearch.Search
     , other : Maybe PersonId
     , problem : Maybe LinkProblem
     }
@@ -94,7 +106,7 @@ type alias LinkForm =
 
 emptyLinkForm : LinkForm
 emptyLinkForm =
-    { relative = Spouse, typedName = "", highlightedSuggestion = 0, other = Nothing, problem = Nothing }
+    { relative = Spouse, search = NameSearch.startingWith "", other = Nothing, problem = Nothing }
 
 
 selectedPerson : OpenFile -> Maybe PersonId
@@ -127,6 +139,7 @@ open name ( document, media ) =
     , layout = layout
     , generationCount = Layout.generationCount tree
     , focus = Nothing
+    , filterSearch = Nothing
     , hiddenBranches = []
     , branchToggles = Chart.BranchToggle.all { whole = tree, hidden = [], layout = layout }
     , layoutStyle = Rows
@@ -335,20 +348,69 @@ toggleBranchKeepingCardInPlace branch file =
 
         ( dx, dy ) =
             Maybe.withDefault ( 0, 0 ) cardMoved
-
-        selectedIsHidden : Bool
-        selectedIsHidden =
-            Maybe.map (\id -> Dict.member id file.layout.boxes && not (Dict.member id toggled.layout.boxes)) (selectedPerson file)
-                |> Maybe.withDefault False
     in
     toggled
         |> mapPanZoom (\panZoom -> { panZoom | camera = Camera.panBy (-dx * panZoom.camera.zoom) (-dy * panZoom.camera.zoom) panZoom.camera })
-        |> (if selectedIsHidden then
-                closePanel
+        |> closePanelOfSomeoneHiddenSince file
 
-            else
-                identity
-           )
+
+closePanelOfSomeoneHiddenSince : OpenFile -> OpenFile -> OpenFile
+closePanelOfSomeoneHiddenSince before after =
+    let
+        isHiddenNow : PersonId -> Bool
+        isHiddenNow id =
+            Dict.member id before.layout.boxes && not (Dict.member id after.layout.boxes)
+    in
+    if Maybe.map isHiddenNow (selectedPerson after) == Just True then
+        closePanel after
+
+    else
+        after
+
+
+refocus : Maybe Focus -> OpenFile -> OpenFile
+refocus focus file =
+    let
+        refocused : OpenFile
+        refocused =
+            { file | focus = focus, filterSearch = Nothing }
+
+        hiddenBranches : List Branch
+        hiddenBranches =
+            case focus of
+                Just { on } ->
+                    Branch.withoutThoseHiding on (focusedTree refocused) file.hiddenBranches
+
+                Nothing ->
+                    file.hiddenBranches
+    in
+    relayout { refocused | hiddenBranches = hiddenBranches }
+        |> closePanelOfSomeoneHiddenSince file
+
+
+chooseFilter : FilterChoice -> OpenFile -> OpenFile
+chooseFilter choice file =
+    case choice of
+        ChooseLineage Nothing ->
+            refocus Nothing file
+
+        ChooseLineage (Just lineage) ->
+            refocus
+                (case file.focus of
+                    Just focus ->
+                        Just { focus | lineage = lineage }
+
+                    Nothing ->
+                        firstIn file.tree [ selectedPerson file, file.layoutCentre ]
+                            |> Maybe.map (\person -> { on = person, lineage = lineage, generationsAway = Nothing })
+                )
+                file
+
+        ChooseRelativesOf person ->
+            refocus (Maybe.map (\focus -> { focus | on = person }) file.focus) file
+
+        ChooseGenerationsAway generations ->
+            refocus (Maybe.map (\focus -> { focus | generationsAway = generations }) file.focus) file
 
 
 relayout : OpenFile -> OpenFile
@@ -430,52 +492,21 @@ type alias Drawing =
 
 
 pictureOf : Picture.Options -> OpenFile -> Drawing
-pictureOf { people, cards } file =
-    let
-        simplify : Tree -> Tree
-        simplify =
-            case cards of
-                Picture.FullCards ->
-                    identity
-
-                Picture.SmallCards ->
-                    Picture.namesAndDatesOnly
-
-        redrawn : Maybe PersonId -> Tree -> Drawing
-        redrawn centre shown =
-            let
-                { layout, chips } =
-                    layOut file centre (simplify file.tree) (simplify shown)
-            in
-            { tree = simplify file.treeWithPhotos, layout = layout, chips = chips }
-    in
-    case ( Maybe.map2 Tuple.pair people.lineage (pictureCentre people file), cards ) of
-        ( Just ( lineage, person ), _ ) ->
-            redrawn (Just person) (Tree.focusWithin people.generationsAway lineage person (peopleToPicture file))
-
-        ( Nothing, Picture.FullCards ) ->
+pictureOf { cards } file =
+    case cards of
+        Picture.FullCards ->
             { tree = file.treeWithPhotos, layout = file.layout, chips = file.chips }
 
-        ( Nothing, Picture.SmallCards ) ->
+        Picture.SmallCards ->
             let
                 shown : Tree
                 shown =
                     Branch.hideAll file.hiddenBranches (focusedTree file)
+
+                { layout, chips } =
+                    layOut file (centreToLayoutAround shown file) (Picture.namesAndDatesOnly file.tree) (Picture.namesAndDatesOnly shown)
             in
-            redrawn (centreToLayoutAround shown file) shown
-
-
-{-| Whose relatives can be chosen: a focus on someone else does not matter,
-but branches hidden by hand stay hidden.
--}
-peopleToPicture : OpenFile -> Tree
-peopleToPicture file =
-    Branch.hideAll file.hiddenBranches file.tree
-
-
-pictureCentre : Picture.People -> OpenFile -> Maybe PersonId
-pictureCentre { relativesOf } file =
-    firstIn (peopleToPicture file) [ relativesOf, selectedPerson file, Maybe.map .on file.focus, file.layoutCentre ]
+            { tree = Picture.namesAndDatesOnly file.treeWithPhotos, layout = layout, chips = chips }
 
 
 firstIn : Tree -> List (Maybe PersonId) -> Maybe PersonId
@@ -520,8 +551,8 @@ foldSideBranches file =
 focusedTree : OpenFile -> Tree
 focusedTree { focus, tree } =
     case focus of
-        Just { on, lineage } ->
-            Tree.focus lineage on tree
+        Just { on, lineage, generationsAway } ->
+            Tree.focusWithin generationsAway lineage on tree
 
         Nothing ->
             tree

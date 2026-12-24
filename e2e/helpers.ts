@@ -87,6 +87,24 @@ export async function openHartley(page: Page): Promise<void> {
   await importFile(page, hartley);
 }
 
+export async function openFilter(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Filter" }).click();
+}
+
+export async function filterToAncestorsOfMargaret(page: Page): Promise<void> {
+  await page
+    .getByRole("combobox", { name: "People" })
+    .selectOption("Ancestors of…");
+  const person = page.getByRole("combobox", { name: "Person" });
+  await person.click();
+  await person.pressSequentially("marg");
+  await expect(page.getByRole("option", { name: /^Margaret/ })).toBeInViewport({
+    ratio: 1,
+  });
+  await person.press("Enter");
+  await expect(person).toHaveValue("Margaret Okafor");
+}
+
 export async function editPerson(page: Page, name: RegExp): Promise<void> {
   await page.getByRole("button", { name }).click();
   await page.getByRole("button", { name: "Edit details" }).click();

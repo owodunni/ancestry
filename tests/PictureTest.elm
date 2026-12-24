@@ -4,6 +4,7 @@ import Document exposing (Relative(..))
 import Expect
 import Html.Attributes as Attr
 import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..))
+import OpenFile exposing (FilterChoice(..))
 import Page exposing (attribute, button, cardIds, dialog, menuItem, opened, step)
 import Paper exposing (Paper(..), Sheets(..))
 import Picture exposing (Cards(..), Choice(..), Format(..), Theme(..))
@@ -153,30 +154,19 @@ suite =
                             |> Query.has [ Selector.containing [ Selector.text "too small to read easily" ] ]
                     ]
                     ()
-        , Test.test "draws only the chosen person's ancestors, no further than chosen" <|
+        , Test.test "draws only the people the chart is filtered to, whatever the cards" <|
             \() ->
                 let
-                    ancestors : Maybe Int -> Query.Single Msg
-                    ancestors generationsAway =
-                        with [ ChooseLineage (Just Ancestors), ChooseRelativesOf (Just "margaret"), ChooseGenerationsAway generationsAway ]
-                            |> preview
+                    filtered : Model
+                    filtered =
+                        margaretsAncestors |> step (ChooseFilter (ChooseGenerationsAway (Just 1)))
                 in
                 Expect.all
-                    [ \() -> ancestors Nothing |> showsAsManyCardsAs margaretsAncestors
-                    , \() -> ancestors (Just 1) |> showsCards 3
+                    [ preview >> showsCards 3
+                    , step (ChoosePictureOption (ChooseCards SmallCards)) >> preview >> showsCards 3
+                    , pdf >> Query.hasNot [ Selector.text "People" ]
                     ]
-                    ()
-        , Test.test "starts from the selected person when choosing whose relatives" <|
-            \() ->
-                with [ ChooseLineage (Just Ancestors) ]
-                    |> step (Select "margaret")
-                    |> preview
-                    |> showsAsManyCardsAs margaretsAncestors
-        , Test.test "a picture of fewer people leaves the chart alone" <|
-            \() ->
-                with [ ChooseLineage (Just Ancestors), ChooseRelativesOf (Just "margaret") ]
-                    |> cardIds
-                    |> Expect.equal (cardIds opened)
+                    filtered
         , Test.test "small cards show everyone with only names and dates" <|
             \() ->
                 with [ ChooseCards SmallCards ]
