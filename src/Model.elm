@@ -11,7 +11,7 @@ import Json.Decode as Decode
 import Layout.Block exposing (ChipAction)
 import MarriageDetail
 import Media exposing (Media)
-import OpenFile exposing (LayoutStyle, OpenFile)
+import OpenFile exposing (FilterChoice, LayoutStyle, OpenFile)
 import PanZoom
 import Paper
 import PersonDetail exposing (Detail)
@@ -105,6 +105,7 @@ type Msg
     | JoinedRoom String
     | ReceivedFromRoom String
     | FocusOn PersonId Lineage
+    | ChooseFilter FilterChoice
     | ShowWholeTree
     | ToggleBranch Branch
     | UseLayout LayoutStyle
@@ -133,6 +134,7 @@ type Dialog
     | ImportFrom
     | ExportTo
     | PictureOptions Picture.Format
+    | Filter
     | ShareLink
     | ConfirmNewTree
     | ConfirmImport String ( Document, Media )

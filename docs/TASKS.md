@@ -82,7 +82,9 @@ than the current layout (62–69k px).
       camera (one CSS transform) instead of CSS zoom and scrolling. Drag or
       wheel to pan, Ctrl+wheel or pinch to zoom around the pointer; cards
       change detail and text redraws sharp only once a gesture settles.
-- [x] Focus on a person; choose ancestors, descendants or both.
+- [x] Focus on a person; choose ancestors, descendants or both. "Filter" in
+      the toolbar opens a sheet to choose the person, whose relatives, and
+      up to how many generations away (`src/View/Filter.elm`).
 - [x] Hide branches: a minus on the line above someone married hides the
       family they came from, one below a couple hides their descendants, and
       a plus shows them again (`src/Branch.elm`). Choosing someone hidden
@@ -122,8 +124,8 @@ than the current layout (62–69k px).
 - [x] Print on standard paper: A0 to A4 and US sizes, on one sheet or
       split over several to trim and join, turned the way that shows the
       chart largest, saying how small the text gets (`src/Paper.elm`). For
-      a big tree: only someone's ancestors or descendants, up to so many
-      generations away, and cards with only names and dates.
+      a big tree: only the people the chart is filtered to, and cards with
+      only names and dates.
 - [ ] Print: a stylesheet for printing the page itself, without the dialog.
 - [ ] Print: cut between cards rather than through them, and fold a very
       wide tree into strips below each other (a thousand people in rows

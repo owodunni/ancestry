@@ -1,7 +1,6 @@
 module View.SavePicture exposing (view)
 
 import Chart
-import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -11,7 +10,6 @@ import Model exposing (Msg(..))
 import OpenFile exposing (Drawing, OpenFile)
 import Paper exposing (Arrangement, Sheets(..))
 import Picture exposing (Cards(..), Choice(..), Format(..), Options, Theme(..))
-import Tree exposing (Lineage(..), Person, PersonId, Tree)
 import Ui exposing (px)
 import View.Controls as Controls
 
@@ -59,9 +57,8 @@ viewPreviewAndOptions options format file =
         , Html.p [ Attr.class "mt-2 text-sm text-ink-soft", Attr.attribute "aria-live" "polite" ] [ Html.text explanation ]
         , Html.div [ Attr.class "mt-3 grid grid-cols-2 items-end gap-3 md:grid-cols-3" ]
             (paperChoices
-                ++ choice "Cards" options.cards ChooseCards [ ( "As on the chart", FullCards ), ( "Names and dates only", SmallCards ) ]
-                :: peopleControls options file
-                ++ [ choice "Colours" options.theme ChooseTheme [ ( "White", White ), ( "Paper", Paper ), ( "Dark", Dark ) ]
+                ++ [ choice "Cards" options.cards ChooseCards [ ( "As on the chart", FullCards ), ( "Names and dates only", SmallCards ) ]
+                   , choice "Colours" options.theme ChooseTheme [ ( "White", White ), ( "Paper", Paper ), ( "Dark", Dark ) ]
                    , Controls.checkboxRow "Background" options.background (ChoosePictureOption << ShowBackground)
                    ]
             )
@@ -88,43 +85,6 @@ saveButton format action =
         , Events.onClick action
         ]
         [ Html.text (Picture.titleOf format) ]
-
-
-peopleControls : Options -> OpenFile -> List (Html Msg)
-peopleControls { people } file =
-    choice "People"
-        people.lineage
-        ChooseLineage
-        [ ( "Everyone on the chart", Nothing )
-        , ( "Ancestors of…", Just Ancestors )
-        , ( "Descendants of…", Just Descendants )
-        , ( "Ancestors and descendants of…", Just Both )
-        ]
-        :: (if people.lineage == Nothing then
-                []
-
-            else
-                [ choice "Person" (OpenFile.pictureCentre people file) ChooseRelativesOf (everyoneByName (OpenFile.peopleToPicture file))
-                , choice "Generations away"
-                    people.generationsAway
-                    ChooseGenerationsAway
-                    (( "All", Nothing )
-                        :: (List.range 1 (max (file.generationCount - 1) (Maybe.withDefault 1 people.generationsAway))
-                                |> List.map (\generations -> ( "Up to " ++ String.fromInt generations, Just generations ))
-                           )
-                    )
-                ]
-           )
-
-
-everyoneByName : Tree -> List ( String, Maybe PersonId )
-everyoneByName tree =
-    let
-        named : Person -> ( String, Maybe PersonId )
-        named p =
-            ( Tree.fullName p ++ ", " ++ Tree.lifespan p, Just p.id )
-    in
-    Dict.values tree.people |> List.map named |> List.sortBy Tuple.first
 
 
 paperControls : Options -> Size -> List (Html Msg)
@@ -179,7 +139,7 @@ howItPrints options arrangement =
             "The small text prints at " ++ points ++ "."
 
           else
-            "The small text prints at " ++ points ++ ", too small to read easily: try more sheets, bigger paper, fewer people or smaller cards."
+            "The small text prints at " ++ points ++ ", too small to read easily: try more sheets, bigger paper, smaller cards, or fewer people with Filter on the chart."
         , "Next, pick a printer or “Save as PDF” in the print window."
         ]
 

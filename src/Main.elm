@@ -632,7 +632,10 @@ updateModel msg model =
                     ( model, Cmd.none )
 
         FocusOn id lineage ->
-            refocus (Just (Focus id lineage)) model
+            refocus (Just { on = id, lineage = lineage, generationsAway = Nothing }) model
+
+        ChooseFilter choice ->
+            ( mapFile (OpenFile.chooseFilter choice) model, zoomToFit )
 
         ShowWholeTree ->
             refocus Nothing (mapFile (\file -> { file | hiddenBranches = [] }) model)
@@ -857,7 +860,7 @@ zoomToFit =
 
 refocus : Maybe Focus -> Model -> ( Model, Cmd Msg )
 refocus focus model =
-    ( mapFile (\file -> OpenFile.relayout { file | focus = focus }) model, zoomToFit )
+    ( mapFile (OpenFile.refocus focus) model, zoomToFit )
 
 
 export : (String -> Bytes -> Msg) -> OpenFile -> Cmd Msg

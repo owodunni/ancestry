@@ -6,6 +6,7 @@ import Html.Events as Events
 import Model exposing (Dialog(..), Model, Msg(..))
 import Picture exposing (Format(..))
 import Ui exposing (icon, textButton)
+import View.Filter
 import View.Places as Places exposing (Place)
 import View.SavePicture
 
@@ -26,6 +27,9 @@ contents model dialog =
             { title = Picture.titleOf format
             , contents = model.file |> Maybe.map (View.SavePicture.view model.pictureOptions format) |> Maybe.withDefault []
             }
+
+        Filter ->
+            { title = "Filter", contents = model.file |> Maybe.map View.Filter.view |> Maybe.withDefault [] }
 
         ConfirmNewTree ->
             { title = "Start a new tree?", contents = confirmLosingChanges "Start a new tree" StartNewTree }

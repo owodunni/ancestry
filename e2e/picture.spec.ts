@@ -3,8 +3,10 @@ import { readFile } from "node:fs/promises";
 import {
   collectErrors,
   expectAccessible,
+  filterToAncestorsOfMargaret,
   hartley,
   importFile,
+  openFilter,
   openHartley,
 } from "./helpers.ts";
 
@@ -203,18 +205,17 @@ test("splits the picture over several sheets that together show everyone", async
   expect(pages).toEqual(Array(4).fill([297, 210]));
 });
 
-test("limits the picture to someone's nearest relatives", async ({ page }) => {
+test("draws only the people the chart is filtered to", async ({ page }) => {
   await openHartley(page);
+  await openFilter(page);
+  await filterToAncestorsOfMargaret(page);
+  await page.getByLabel("Generations away").selectOption("Up to 1");
+  await page.keyboard.press("Escape");
   await openOptions(page, "PDF");
   const cards = page.locator("picture-preview .card");
-  await page.getByLabel("People").selectOption("Ancestors of…");
-  const person = page.getByRole("combobox", { name: "Person" });
-  const margaret = person.locator("option", { hasText: "Margaret" }).first();
-  await person.selectOption({ label: await margaret.innerText() });
-  await expect(cards).toHaveCount(7);
-  await page.getByLabel("Generations away").selectOption("Up to 1");
   await expect(cards).toHaveCount(3);
   await page.getByLabel("Cards").selectOption("Names and dates only");
+  await expect(cards).toHaveCount(3);
   await expect(cards.locator("img")).toHaveCount(0);
 });
 

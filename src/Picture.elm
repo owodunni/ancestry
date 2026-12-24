@@ -1,8 +1,8 @@
-module Picture exposing (Cards(..), Choice(..), Format(..), Options, People, Theme(..), choose, initialOptions, namesAndDatesOnly, themeClass, titleOf)
+module Picture exposing (Cards(..), Choice(..), Format(..), Options, Theme(..), choose, initialOptions, namesAndDatesOnly, themeClass, titleOf)
 
 import Dict
 import Paper exposing (Paper, Sheets)
-import Tree exposing (Death(..), Lineage, Person, PersonId, Tree)
+import Tree exposing (Death(..), Person, Tree)
 
 
 type Format
@@ -13,7 +13,6 @@ type Format
 type alias Options =
     { theme : Theme
     , background : Bool
-    , people : People
     , cards : Cards
     , paper : Paper
     , sheets : Sheets
@@ -24,16 +23,6 @@ type Theme
     = White
     | Paper
     | Dark
-
-
-{-| `lineage = Nothing` is everyone; the rest is kept for when one is chosen
-again.
--}
-type alias People =
-    { lineage : Maybe Lineage
-    , relativesOf : Maybe PersonId
-    , generationsAway : Maybe Int
-    }
 
 
 type Cards
@@ -47,7 +36,6 @@ initialOptions : Options
 initialOptions =
     { theme = White
     , background = True
-    , people = { lineage = Nothing, relativesOf = Nothing, generationsAway = Nothing }
     , cards = FullCards
     , paper = Paper.A4
     , sheets = Paper.UpTo 1
@@ -72,31 +60,19 @@ themeClass theme =
 type Choice
     = ChooseTheme Theme
     | ShowBackground Bool
-    | ChooseLineage (Maybe Lineage)
-    | ChooseRelativesOf (Maybe PersonId)
-    | ChooseGenerationsAway (Maybe Int)
     | ChooseCards Cards
     | ChoosePaper Paper
     | ChooseSheets Sheets
 
 
 choose : Choice -> Options -> Options
-choose choice ({ people } as options) =
+choose choice options =
     case choice of
         ChooseTheme theme ->
             { options | theme = theme }
 
         ShowBackground background ->
             { options | background = background }
-
-        ChooseLineage lineage ->
-            { options | people = { people | lineage = lineage } }
-
-        ChooseRelativesOf person ->
-            { options | people = { people | relativesOf = person } }
-
-        ChooseGenerationsAway generations ->
-            { options | people = { people | generationsAway = generations } }
 
         ChooseCards cards ->
             { options | cards = cards }
