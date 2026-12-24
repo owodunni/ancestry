@@ -102,34 +102,46 @@ async function printedPages(page: Page): Promise<[number, number][]> {
   );
 }
 
-async function rememberPrinting(page: Page): Promise<void> {
+async function openPdfOptionsWithoutPrinting(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.print = (): void => {
       document.documentElement.dataset["printed"] = document.title;
     };
   });
-}
-
-test("prints the whole picture on one sheet of A4, then leaves the page as it was", async ({
-  page,
-}) => {
-  await rememberPrinting(page);
   await openHartley(page);
   await openOptions(page, "PDF");
+}
+
+test("prints the whole picture on one sheet of A4, and leaves the page as it was once closed", async ({
+  page,
+}) => {
+  await openPdfOptionsWithoutPrinting(page);
 
   expect(await printedPages(page)).toEqual([[297, 210]]);
 
+  await page.keyboard.press("Escape");
   await expect(page.locator(".picture-copy")).toHaveCount(0);
   await expect(page).toHaveTitle("Ancestry");
-  await expect(page.getByRole("dialog", { name: "Save as PDF" })).toBeVisible();
+});
+
+test("prints again, even when the browser is late to say that it printed", async ({
+  page,
+}) => {
+  await openPdfOptionsWithoutPrinting(page);
+  await printedPages(page);
+  await page.getByLabel("Paper size").selectOption("A3");
+  await page.getByRole("button", { name: "Save as PDF" }).click();
+  await page.evaluate(() => dispatchEvent(new Event("afterprint")));
+
+  await expect(page.locator(".picture-page")).toHaveCount(1);
+  await expect(page).toHaveTitle("hartley");
+  expect(await printedPages(page)).toEqual([[420, 297]]);
 });
 
 test("every paper size prints one page, with nothing spilling onto a second", async ({
   page,
 }) => {
-  await rememberPrinting(page);
-  await openHartley(page);
-  await openOptions(page, "PDF");
+  await openPdfOptionsWithoutPrinting(page);
   await page.getByLabel("Colours").selectOption("Dark");
 
   const paper = page.getByLabel("Paper size");
@@ -150,9 +162,7 @@ test("every paper size prints one page, with nothing spilling onto a second", as
 test("splits the picture over several sheets that together show everyone", async ({
   page,
 }) => {
-  await rememberPrinting(page);
-  await openHartley(page);
-  await openOptions(page, "PDF");
+  await openPdfOptionsWithoutPrinting(page);
   await expect(page.getByLabel("Sheets")).toBeVisible();
   // Both before the page is redrawn: neither may undo the other.
   await page.evaluate(() => {
@@ -198,23 +208,15 @@ test("limits the picture to someone's nearest relatives", async ({ page }) => {
   await openOptions(page, "PDF");
   const cards = page.locator("picture-preview .card");
   await page.getByLabel("People").selectOption("Ancestors of…");
-  await page
-    .getByRole("combobox", { name: "Person" })
-    .selectOption({ label: await labelOf(page, "Margaret") });
+  const person = page.getByRole("combobox", { name: "Person" });
+  const margaret = person.locator("option", { hasText: "Margaret" }).first();
+  await person.selectOption({ label: await margaret.innerText() });
   await expect(cards).toHaveCount(7);
   await page.getByLabel("Generations away").selectOption("Up to 1");
   await expect(cards).toHaveCount(3);
   await page.getByLabel("Cards").selectOption("Names and dates only");
   await expect(cards.locator("img")).toHaveCount(0);
 });
-
-async function labelOf(page: Page, name: string): Promise<string> {
-  return page
-    .getByRole("combobox", { name: "Person" })
-    .locator("option", { hasText: name })
-    .first()
-    .innerText();
-}
 
 test("on a phone the options open as a sheet, with the preview and the button in view", async ({
   page,

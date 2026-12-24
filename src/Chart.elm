@@ -85,27 +85,25 @@ view config =
         ]
 
 
-{-| The chart at full size with every detail, and nothing to press.
+{-| At full size, with nothing to press.
 -}
-viewPicture :
-    { tree : Tree
-    , layout : Layout
-    , chips : List Chip
-    , background : Bool
-    , onSelect : PersonId -> msg
-    , onToggleBranch : Branch -> msg
-    , onChip : ChipAction -> msg
-    }
-    -> Html msg
-viewPicture { tree, layout, chips, background, onSelect, onToggleBranch, onChip } =
+viewPicture : { background : Bool } -> { tree : Tree, layout : Layout, chips : List Chip } -> Html ()
+viewPicture { background } { tree, layout, chips } =
     Html.div [ Attr.class "absolute inset-0" ]
         [ if background then
             viewBandsAcrossTheView Camera.initial layout.bands
 
           else
             Html.text ""
-        , Html.Lazy.lazy8 viewDrawing onSelect onToggleBranch onChip tree layout [] chips Nothing
+        , Html.Lazy.lazy8 viewDrawing doNothing doNothing doNothing tree layout [] chips Nothing
         ]
+
+
+{-| At the top level, as lazy only skips redrawing for the same function.
+-}
+doNothing : a -> ()
+doNothing _ =
+    ()
 
 
 viewDrawing : (PersonId -> msg) -> (Branch -> msg) -> (ChipAction -> msg) -> Tree -> Layout -> List Chart.BranchToggle.Toggle -> List Chip -> Maybe PersonId -> Html msg

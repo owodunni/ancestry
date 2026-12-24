@@ -429,48 +429,40 @@ type alias Drawing =
     }
 
 
-{-| The chart as it is, or laid out afresh for fewer people or smaller cards.
--}
 pictureOf : Picture.Options -> OpenFile -> Drawing
 pictureOf { people, cards } file =
     let
-        relatives : Maybe ( PersonId, Tree )
-        relatives =
-            Maybe.map2
-                (\lineage person -> ( person, Tree.focusWithin people.generationsAway lineage person (peopleToPicture file) ))
-                people.lineage
-                (pictureCentre people file)
+        simplify : Tree -> Tree
+        simplify =
+            case cards of
+                Picture.FullCards ->
+                    identity
 
-        redrawn : (Tree -> Tree) -> Drawing
-        redrawn simplify =
+                Picture.SmallCards ->
+                    Picture.namesAndDatesOnly
+
+        redrawn : Maybe PersonId -> Tree -> Drawing
+        redrawn centre shown =
             let
-                shown : Tree
-                shown =
-                    relatives |> Maybe.map Tuple.second |> Maybe.withDefault (Branch.hideAll file.hiddenBranches (focusedTree file))
-
-                centre : Maybe PersonId
-                centre =
-                    case relatives of
-                        Just ( person, _ ) ->
-                            Just person
-
-                        Nothing ->
-                            centreToLayoutAround shown file
-
                 { layout, chips } =
                     layOut file centre (simplify file.tree) (simplify shown)
             in
             { tree = simplify file.treeWithPhotos, layout = layout, chips = chips }
     in
-    case ( cards, relatives ) of
-        ( Picture.FullCards, Nothing ) ->
+    case ( Maybe.map2 Tuple.pair people.lineage (pictureCentre people file), cards ) of
+        ( Just ( lineage, person ), _ ) ->
+            redrawn (Just person) (Tree.focusWithin people.generationsAway lineage person (peopleToPicture file))
+
+        ( Nothing, Picture.FullCards ) ->
             { tree = file.treeWithPhotos, layout = file.layout, chips = file.chips }
 
-        ( Picture.FullCards, Just _ ) ->
-            redrawn identity
-
-        ( Picture.SmallCards, _ ) ->
-            redrawn Picture.namesAndDatesOnly
+        ( Nothing, Picture.SmallCards ) ->
+            let
+                shown : Tree
+                shown =
+                    Branch.hideAll file.hiddenBranches (focusedTree file)
+            in
+            redrawn (centreToLayoutAround shown file) shown
 
 
 {-| Whose relatives can be chosen: a focus on someone else does not matter,
@@ -483,26 +475,17 @@ peopleToPicture file =
 
 pictureCentre : Picture.People -> OpenFile -> Maybe PersonId
 pictureCentre { relativesOf } file =
-    let
-        tree : Tree
-        tree =
-            peopleToPicture file
-    in
-    [ relativesOf, selectedPerson file, Maybe.map .on file.focus, file.layoutCentre ]
-        |> List.filterMap identity
-        |> List.filter (\id -> Dict.member id tree.people)
-        |> List.head
-        |> orElse (\() -> Tree.youngestWithLongestAncestry tree)
+    firstIn (peopleToPicture file) [ relativesOf, selectedPerson file, Maybe.map .on file.focus, file.layoutCentre ]
 
 
-orElse : (() -> Maybe a) -> Maybe a -> Maybe a
-orElse fallback value =
-    case value of
-        Just _ ->
-            value
+firstIn : Tree -> List (Maybe PersonId) -> Maybe PersonId
+firstIn tree candidates =
+    case candidates |> List.filterMap identity |> List.filter (\id -> Dict.member id tree.people) of
+        chosen :: _ ->
+            Just chosen
 
-        Nothing ->
-            fallback ()
+        [] ->
+            Tree.youngestWithLongestAncestry tree
 
 
 centreToLayoutAround : Tree -> OpenFile -> Maybe PersonId
@@ -511,12 +494,7 @@ centreToLayoutAround shown file =
         Nothing
 
     else
-        case [ Maybe.map .on file.focus, file.layoutCentre ] |> List.filterMap identity |> List.filter (\id -> Dict.member id shown.people) of
-            chosen :: _ ->
-                Just chosen
-
-            [] ->
-                Tree.youngestWithLongestAncestry shown
+        firstIn shown [ Maybe.map .on file.focus, file.layoutCentre ]
 
 
 useLayout : LayoutStyle -> OpenFile -> OpenFile

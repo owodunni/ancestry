@@ -17,21 +17,33 @@ import Tree exposing (Lineage(..))
 suite : Test
 suite =
     let
+        options : Format -> Model -> Query.Single Msg
+        options format =
+            step (OpenDialog (PictureOptions format)) >> dialog
+
         preview : Model -> Query.Single Msg
         preview =
-            step (OpenDialog (PictureOptions Svg)) >> dialog >> Query.find [ Selector.tag "picture-preview" ]
+            options Svg >> Query.find [ Selector.tag "picture-preview" ]
 
         pdf : Model -> Query.Single Msg
         pdf =
-            step (OpenDialog (PictureOptions Pdf)) >> dialog
+            options Pdf
 
         with : List Picture.Choice -> Model
         with =
             List.foldl (ChoosePictureOption >> step) opened
 
-        cardCount : Model -> Int
-        cardCount =
-            cardIds >> List.length
+        showsAsManyCardsAs : Model -> Query.Single Msg -> Expect.Expectation
+        showsAsManyCardsAs model =
+            showsCards (List.length (cardIds model))
+
+        showsCards : Int -> Query.Single Msg -> Expect.Expectation
+        showsCards count =
+            Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal count)
+
+        margaretsAncestors : Model
+        margaretsAncestors =
+            step (FocusOn "margaret" Ancestors) opened
     in
     Test.describe "Saving a picture of the chart"
         [ Test.test "is in the File menu, once there is someone to draw" <|
@@ -68,8 +80,7 @@ suite =
         , Test.test "the look is chosen in the dialog, and kept for the next picture" <|
             \() ->
                 Expect.all
-                    [ step (OpenDialog (PictureOptions Pdf))
-                        >> dialog
+                    [ pdf
                         >> Query.find [ Selector.attribute (Attr.type_ "checkbox") ]
                         >> Event.simulate (Event.check False)
                         >> Event.expect (ChoosePictureOption (ShowBackground False))
@@ -86,11 +97,11 @@ suite =
                 let
                     focused : Model
                     focused =
-                        opened |> step (FocusOn "margaret" Ancestors) |> step (Select "margaret")
+                        margaretsAncestors |> step (Select "margaret")
                 in
                 preview focused
                     |> Expect.all
-                        [ Query.findAll [ Selector.class "card" ] >> Query.count (Expect.equal (List.length (cardIds focused)))
+                        [ showsAsManyCardsAs focused
                         , Query.hasNot [ Selector.class "is-selected" ]
                         , Query.hasNot [ Selector.class "is-faded" ]
                         , Query.hasNot [ Selector.class "branch-toggle" ]
@@ -145,15 +156,14 @@ suite =
         , Test.test "draws only the chosen person's ancestors, no further than chosen" <|
             \() ->
                 let
-                    ancestors : Maybe Int -> Query.Multiple Msg
+                    ancestors : Maybe Int -> Query.Single Msg
                     ancestors generationsAway =
                         with [ ChooseLineage (Just Ancestors), ChooseRelativesOf (Just "margaret"), ChooseGenerationsAway generationsAway ]
                             |> preview
-                            |> Query.findAll [ Selector.class "card" ]
                 in
                 Expect.all
-                    [ \() -> ancestors Nothing |> Query.count (Expect.equal (cardCount (step (FocusOn "margaret" Ancestors) opened)))
-                    , \() -> ancestors (Just 1) |> Query.count (Expect.equal 3)
+                    [ \() -> ancestors Nothing |> showsAsManyCardsAs margaretsAncestors
+                    , \() -> ancestors (Just 1) |> showsCards 3
                     ]
                     ()
         , Test.test "starts from the selected person when choosing whose relatives" <|
@@ -161,8 +171,7 @@ suite =
                 with [ ChooseLineage (Just Ancestors) ]
                     |> step (Select "margaret")
                     |> preview
-                    |> Query.findAll [ Selector.class "card" ]
-                    |> Query.count (Expect.equal (cardCount (step (FocusOn "margaret" Ancestors) opened)))
+                    |> showsAsManyCardsAs margaretsAncestors
         , Test.test "a picture of fewer people leaves the chart alone" <|
             \() ->
                 with [ ChooseLineage (Just Ancestors), ChooseRelativesOf (Just "margaret") ]
@@ -173,7 +182,7 @@ suite =
                 with [ ChooseCards SmallCards ]
                     |> preview
                     |> Expect.all
-                        [ Query.findAll [ Selector.class "card--sparse" ] >> Query.count (Expect.equal (cardCount opened))
+                        [ Query.findAll [ Selector.class "card--sparse" ] >> Query.count (Expect.equal (List.length (cardIds opened)))
                         , Query.hasNot [ Selector.tag "img" ]
                         ]
         ]

@@ -3,8 +3,8 @@
 @source "./**/*.elm";
 
 /* The theme: every colour and font the page uses. Utilities such as
-   bg-paper, text-ink and font-serif come from these. Inline, so that a theme
-   class can change the colours for a part of the page. */
+   bg-paper, text-ink and font-serif come from these. Inline, so
+   that a theme class can change the colours for a part of the page. */
 @theme inline {
   --color-paper: var(--paper);
   --color-band: var(--band);
@@ -29,8 +29,7 @@
   --font-sans: Inter, system-ui, sans-serif;
 }
 
-/* Change a colour here and it changes everywhere. Each surname keeps one of
-   the surname colours wherever it appears. */
+/* Each surname keeps one of the surname colours wherever it appears. */
 :root,
 .theme-white,
 .theme-paper {
@@ -311,16 +310,16 @@
     }
   }
 
-  /* The chart as it will be saved, on a sheet of its own size. Scaled as one
-     drawing, so that the preview is exactly what is saved. */
+  /* Scaled as one drawing, so that the preview is exactly what is saved. */
   .picture-preview {
     @apply flex h-[38dvh] overflow-auto max-md:h-[26dvh] rounded-lg border border-rule bg-band;
+    --picture-scale: 0;
   }
 
   .picture-sheet {
     @apply relative m-auto shrink-0 overflow-hidden font-serif text-ink;
-    width: calc(var(--picture-width) * var(--picture-scale, 0) * 1px);
-    height: calc(var(--picture-height) * var(--picture-scale, 0) * 1px);
+    width: calc(var(--picture-width) * var(--picture-scale) * 1px);
+    height: calc(var(--picture-height) * var(--picture-scale) * 1px);
     background: #fff;
     print-color-adjust: exact;
   }
@@ -334,24 +333,24 @@
     --settled-zoom: 1;
     width: calc(var(--picture-width) * 1px);
     height: calc(var(--picture-height) * 1px);
-    transform: scale(var(--picture-scale, 0));
+    transform: scale(var(--picture-scale));
   }
 
   .picture-on-paper {
     @apply absolute origin-top-left;
   }
 
-  /* Where the sheets of paper meet once joined. */
   .picture-joins {
     @apply absolute inset-0 grid;
   }
 
   .picture-join {
-    outline: calc(1px / var(--picture-scale, 1)) dashed #888;
+    outline: calc(1px / var(--picture-scale)) dashed #888;
   }
 
   .picture-copy {
     @apply fixed top-0 right-full;
+    --picture-scale: 1;
   }
 
   .picture-page {
@@ -362,7 +361,6 @@
     @apply absolute overflow-hidden;
   }
 
-  /* The line to cut along. */
   .picture-pane--to-trim {
     outline: 0.25pt solid #999;
   }

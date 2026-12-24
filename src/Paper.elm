@@ -1,7 +1,6 @@
 module Paper exposing (Arrangement, Paper(..), Sheets(..), all, arrange, assembledSize, isReadable, isSideways, name, sheetCount, smallTextInPoints)
 
-{-| Fits a chart on standard paper: one sheet, or several to trim and join.
-Paper is measured in millimetres, charts in CSS pixels.
+{-| Paper is measured in millimetres, charts in CSS pixels.
 -}
 
 import Layout exposing (Size)
@@ -23,8 +22,7 @@ type Sheets
     | EnoughToRead
 
 
-{-| `trim` is what to cut off each side of a sheet before joining it to the
-others: nothing when there is only one.
+{-| `trim`: what to cut off each side of a sheet before joining it.
 -}
 type alias Arrangement =
     { pageWidth : Float
@@ -121,7 +119,7 @@ smallestReadableScale =
     6 / smallTextInPointsAtFullSize
 
 
-{-| Matches the text of `.card` in style.css, 14 pixels.
+{-| 14 pixels, as `.card` in style.css.
 -}
 smallTextInPointsAtFullSize : Float
 smallTextInPointsAtFullSize =
@@ -149,8 +147,7 @@ isSideways { pageWidth, pageHeight } =
     pageWidth > pageHeight
 
 
-{-| The way to lay out the sheets that shows the chart largest, with no more
-sheets than that takes.
+{-| Shows the chart as large as possible, on no more sheets than that takes.
 -}
 arrange : Paper -> Sheets -> Size -> Arrangement
 arrange paper sheets chart =
@@ -176,17 +173,17 @@ arrange paper sheets chart =
         order : ( Size, ( Int, Int ) ) -> ( Float, Float, Float )
         order ( page, ( columns, rows ) ) =
             let
-                fitting : Float
-                fitting =
-                    scaleToFill page chart ( columns, rows )
-
                 scale : Float
                 scale =
-                    min largestScale fitting
+                    (onGrid page chart ( columns, rows )).scale
 
                 count : Float
                 count =
                     toFloat (columns * rows)
+
+                fitting : Float
+                fitting =
+                    scaleToFill page chart ( columns, rows )
             in
             -- The last turns the paper the way of a chart small enough to fit either way.
             case sheets of
@@ -239,7 +236,7 @@ scaleToFill page chart ( columns, rows ) =
         (toFloat rows * printable page.height / chart.height)
 
 
-{-| Of the sheets once trimmed and joined, in CSS pixels.
+{-| In CSS pixels, once trimmed and joined.
 -}
 assembledSize : Arrangement -> Size
 assembledSize { pageWidth, pageHeight, trim, columns, rows } =

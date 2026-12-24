@@ -25,8 +25,8 @@ export function truncationOf(
   return {
     right:
       right -
-      (parseFloat(style.borderRightWidth) || 0) -
-      (parseFloat(style.paddingRight) || 0),
+      parseFloat(style.borderRightWidth) -
+      parseFloat(style.paddingRight),
     bottom,
     cutsLines: clamps && element.scrollHeight > element.clientHeight + 1,
     cutsWithinLine: element.scrollWidth > element.clientWidth,

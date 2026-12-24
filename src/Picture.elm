@@ -1,8 +1,5 @@
 module Picture exposing (Cards(..), Choice(..), Format(..), Options, People, Theme(..), choose, initialOptions, namesAndDatesOnly, themeClass, titleOf)
 
-{-| A picture of the chart to save: as a PDF, by way of printing, or an SVG.
--}
-
 import Dict
 import Paper exposing (Paper, Sheets)
 import Tree exposing (Death(..), Lineage, Person, PersonId, Tree)
@@ -29,8 +26,8 @@ type Theme
     | Dark
 
 
-{-| Without a lineage, everyone on the chart. The rest is kept meanwhile, for
-when one is chosen again.
+{-| `lineage = Nothing` is everyone; the rest is kept for when one is chosen
+again.
 -}
 type alias People =
     { lineage : Maybe Lineage
@@ -57,18 +54,6 @@ initialOptions =
     }
 
 
-formatName : Format -> String
-formatName format =
-    case format of
-        Pdf ->
-            "PDF"
-
-        Svg ->
-            "SVG"
-
-
-{-| Written out in full so that Tailwind finds them.
--}
 themeClass : Theme -> String
 themeClass theme =
     case theme of
@@ -125,7 +110,12 @@ choose choice ({ people } as options) =
 
 titleOf : Format -> String
 titleOf format =
-    "Save as " ++ formatName format
+    case format of
+        Pdf ->
+            "Save as PDF"
+
+        Svg ->
+            "Save as SVG"
 
 
 {-| With so little known about them, everyone gets the smallest card.
