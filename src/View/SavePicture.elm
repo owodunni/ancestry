@@ -6,7 +6,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Lazy
-import Layout exposing (Size)
+import Layout exposing (Layout, Size)
 import Model exposing (Msg(..))
 import OpenFile exposing (Drawing, OpenFile)
 import Paper exposing (Arrangement, Sheets(..))
@@ -29,68 +29,55 @@ viewPreviewAndOptions options format file =
         drawing =
             OpenFile.pictureOf options file
 
-        size : Size
-        size =
-            { width = drawing.layout.width, height = drawing.layout.height }
+        { onPaper, explanation, paperChoices, save } =
+            case format of
+                Pdf ->
+                    let
+                        size : Size
+                        size =
+                            sizeOf drawing.layout
 
-        arrangement : Arrangement
-        arrangement =
-            Paper.arrange options.paper options.sheets size
+                        arrangement : Arrangement
+                        arrangement =
+                            Paper.arrange options.paper options.sheets size
+                    in
+                    { onPaper = Just arrangement
+                    , explanation = howItPrints options arrangement
+                    , paperChoices = paperControls options size
+                    , save = PrintPicture arrangement
+                    }
+
+                Svg ->
+                    { onPaper = Nothing
+                    , explanation = "Downloads a drawing that stays sharp at any size."
+                    , paperChoices = []
+                    , save = SavePictureAsSvg
+                    }
     in
     Html.div []
-        [ viewPreview options
-            drawing
-            (case format of
-                Pdf ->
-                    Just arrangement
-
-                Svg ->
-                    Nothing
-            )
-        , note
-            (case format of
-                Pdf ->
-                    howItPrints options arrangement
-
-                Svg ->
-                    "Downloads a drawing that stays sharp at any size."
-            )
+        [ viewPreview options drawing onPaper
+        , Html.p [ Attr.class "mt-2 text-sm text-ink-soft", Attr.attribute "aria-live" "polite" ] [ Html.text explanation ]
         , Html.div [ Attr.class "mt-3 grid grid-cols-2 items-end gap-3 md:grid-cols-3" ]
-            ((case format of
-                Pdf ->
-                    paperControls options size
-
-                Svg ->
-                    []
-             )
-                ++ Controls.labelled "Cards"
-                    (Controls.select { chosen = options.cards, onChoose = ChoosePictureOption << ChooseCards }
-                        [ ( "As on the chart", FullCards ), ( "Names and dates only", SmallCards ) ]
-                    )
+            (paperChoices
+                ++ choice "Cards" options.cards ChooseCards [ ( "As on the chart", FullCards ), ( "Names and dates only", SmallCards ) ]
                 :: peopleControls options file
-                ++ [ Controls.labelled "Colours"
-                        (Controls.select { chosen = options.theme, onChoose = ChoosePictureOption << ChooseTheme }
-                            [ ( "White", White ), ( "Paper", Paper ), ( "Dark", Dark ) ]
-                        )
+                ++ [ choice "Colours" options.theme ChooseTheme [ ( "White", White ), ( "Paper", Paper ), ( "Dark", Dark ) ]
                    , Controls.checkboxRow "Background" options.background (ChoosePictureOption << ShowBackground)
                    ]
             )
         , Html.div [ Attr.class "sticky bottom-0 mt-1 flex justify-end bg-panel pt-3 pb-5" ]
-            [ saveButton format
-                (case format of
-                    Pdf ->
-                        PrintPicture arrangement
-
-                    Svg ->
-                        SavePictureAsSvg
-                )
-            ]
+            [ saveButton format save ]
         ]
 
 
-note : String -> Html Msg
-note text =
-    Html.p [ Attr.class "mt-2 text-sm text-ink-soft", Attr.attribute "aria-live" "polite" ] [ Html.text text ]
+sizeOf : Layout -> Size
+sizeOf { width, height } =
+    { width = width, height = height }
+
+
+choice : String -> a -> (a -> Choice) -> List ( String, a ) -> Html Msg
+choice label chosen choose =
+    Controls.select { chosen = chosen, onChoose = ChoosePictureOption << choose } >> Controls.labelled label
 
 
 saveButton : Format -> Msg -> Html Msg
@@ -105,29 +92,26 @@ saveButton format action =
 
 peopleControls : Options -> OpenFile -> List (Html Msg)
 peopleControls { people } file =
-    Controls.labelled "People"
-        (Controls.select { chosen = people.lineage, onChoose = ChoosePictureOption << ChooseLineage }
-            [ ( "Everyone on the chart", Nothing )
-            , ( "Ancestors of…", Just Ancestors )
-            , ( "Descendants of…", Just Descendants )
-            , ( "Ancestors and descendants of…", Just Both )
-            ]
-        )
+    choice "People"
+        people.lineage
+        ChooseLineage
+        [ ( "Everyone on the chart", Nothing )
+        , ( "Ancestors of…", Just Ancestors )
+        , ( "Descendants of…", Just Descendants )
+        , ( "Ancestors and descendants of…", Just Both )
+        ]
         :: (if people.lineage == Nothing then
                 []
 
             else
-                [ Controls.labelled "Person"
-                    (Controls.select { chosen = OpenFile.pictureCentre people file, onChoose = ChoosePictureOption << ChooseRelativesOf }
-                        (everyoneByName (OpenFile.peopleToPicture file))
-                    )
-                , Controls.labelled "Generations away"
-                    (Controls.select { chosen = people.generationsAway, onChoose = ChoosePictureOption << ChooseGenerationsAway }
-                        (( "All", Nothing )
-                            :: (List.range 1 (max (file.generationCount - 1) (Maybe.withDefault 1 people.generationsAway))
-                                    |> List.map (\generations -> ( "Up to " ++ String.fromInt generations, Just generations ))
-                               )
-                        )
+                [ choice "Person" (OpenFile.pictureCentre people file) ChooseRelativesOf (everyoneByName (OpenFile.peopleToPicture file))
+                , choice "Generations away"
+                    people.generationsAway
+                    ChooseGenerationsAway
+                    (( "All", Nothing )
+                        :: (List.range 1 (max (file.generationCount - 1) (Maybe.withDefault 1 people.generationsAway))
+                                |> List.map (\generations -> ( "Up to " ++ String.fromInt generations, Just generations ))
+                           )
                     )
                 ]
            )
@@ -150,16 +134,13 @@ paperControls options size =
         sheetsToRead =
             Paper.arrange options.paper EnoughToRead size |> Paper.sheetCount
     in
-    [ Controls.labelled "Paper size"
-        (Controls.select { chosen = options.paper, onChoose = ChoosePictureOption << ChoosePaper }
-            (List.map (\paper -> ( Paper.name paper, paper )) Paper.all)
-        )
-    , Controls.labelled "Sheets"
-        (Controls.select { chosen = options.sheets, onChoose = ChoosePictureOption << ChooseSheets }
-            (( "One", UpTo 1 )
-                :: ( "Enough to read easily (" ++ String.fromInt sheetsToRead ++ ")", EnoughToRead )
-                :: List.map (\most -> ( "Up to " ++ String.fromInt most, UpTo most )) [ 2, 4, 6, 9, 12, 16, 24 ]
-            )
+    [ choice "Paper size" options.paper ChoosePaper (List.map (\paper -> ( Paper.name paper, paper )) Paper.all)
+    , choice "Sheets"
+        options.sheets
+        ChooseSheets
+        (( "One", UpTo 1 )
+            :: ( "Enough to read easily (" ++ String.fromInt sheetsToRead ++ ")", EnoughToRead )
+            :: List.map (\most -> ( "Up to " ++ String.fromInt most, UpTo most )) [ 2, 4, 6, 9, 12, 16, 24 ]
         )
     ]
 
@@ -203,27 +184,18 @@ howItPrints options arrangement =
         ]
 
 
-{-| `picture-preview` is defined in picture.ts: it sets `--picture-scale` to
-fit the picture, and saves what it shows.
+{-| `picture-preview` is defined in picture.ts, which sets `--picture-scale`.
 -}
 viewPreview : Options -> Drawing -> Maybe Arrangement -> Html Msg
-viewPreview options { tree, layout, chips } onPaper =
+viewPreview options drawing onPaper =
     let
         chart : Html Msg
         chart =
-            Chart.viewPicture
-                { tree = tree
-                , layout = layout
-                , chips = chips
-                , background = options.background
-                , onSelect = doNothing
-                , onToggleBranch = doNothing
-                , onChip = doNothing
-                }
+            Chart.viewPicture { background = options.background } drawing |> Html.map (always NoOp)
 
         size : Size
         size =
-            onPaper |> Maybe.map Paper.assembledSize |> Maybe.withDefault { width = layout.width, height = layout.height }
+            onPaper |> Maybe.map Paper.assembledSize |> Maybe.withDefault (sizeOf drawing.layout)
     in
     Html.node "picture-preview"
         [ Attr.class "picture-preview"
@@ -243,7 +215,7 @@ viewPreview options { tree, layout, chips } onPaper =
             [ Html.div [ Attr.class "picture", Attr.classList [ ( "bg-paper", options.background ) ] ]
                 (case onPaper of
                     Just arrangement ->
-                        [ centredOnPaper size layout.width layout.height arrangement.scale chart, viewJoins arrangement ]
+                        [ centredOnPaper arrangement drawing.layout chart, viewJoins arrangement ]
 
                     Nothing ->
                         [ chart ]
@@ -252,8 +224,17 @@ viewPreview options { tree, layout, chips } onPaper =
         ]
 
 
-centredOnPaper : Size -> Float -> Float -> Float -> Html Msg -> Html Msg
-centredOnPaper paper width height scale chart =
+centredOnPaper : Arrangement -> Layout -> Html Msg -> Html Msg
+centredOnPaper arrangement { width, height } chart =
+    let
+        paper : Size
+        paper =
+            Paper.assembledSize arrangement
+
+        scale : Float
+        scale =
+            arrangement.scale
+    in
     Html.div
         [ Attr.class "picture-on-paper"
         , Attr.style "width" (px width)
@@ -276,11 +257,3 @@ viewJoins arrangement =
             , Attr.style "grid-template-columns" ("repeat(" ++ String.fromInt arrangement.columns ++ ", 1fr)")
             ]
             (List.repeat (Paper.sheetCount arrangement) (Html.div [ Attr.class "picture-join" ] []))
-
-
-{-| At the top level so that it is the same function on every redraw, which
-keeps the drawing lazy.
--}
-doNothing : a -> Msg
-doNothing _ =
-    NoOp

@@ -1,4 +1,4 @@
-import { asDataUrl } from "./photos.ts";
+import { fetchAsDataUrl } from "./photos.ts";
 
 export interface FontUse {
   readonly families: string;
@@ -6,7 +6,6 @@ export interface FontUse {
   readonly style: string;
 }
 
-/** The characters drawn in each font. */
 export class FontsUsed {
   readonly #uses = new Map<string, FontUse & { characters: Set<number> }>();
 
@@ -89,26 +88,22 @@ function coversAnyOf(characters: Set<number>, unicodeRange: string): boolean {
 // Without the font, whatever opens the drawing falls back to a similar one.
 async function withFontInside({ style, baseUrl }: FontFace): Promise<string> {
   const source = /url\("?([^")]+)"?\)/.exec(style.getPropertyValue("src"))?.[1];
-  if (source === undefined) {
+  const font =
+    source === undefined
+      ? null
+      : await fetchAsDataUrl(new URL(source, baseUrl));
+  if (font === null) {
     return "";
   }
-  try {
-    const answer = await fetch(new URL(source, baseUrl));
-    if (!answer.ok) {
-      return "";
-    }
-    const descriptors = [
-      "font-family",
-      "font-weight",
-      "font-style",
-      "unicode-range",
-    ]
-      .map((name) => [name, style.getPropertyValue(name)] as const)
-      .filter(([, value]) => value !== "")
-      .map(([name, value]) => `${name}: ${value};`)
-      .join(" ");
-    return `@font-face { ${descriptors} src: url("${await asDataUrl(await answer.blob())}"); }`;
-  } catch {
-    return "";
-  }
+  const descriptors = [
+    "font-family",
+    "font-weight",
+    "font-style",
+    "unicode-range",
+  ]
+    .map((name) => [name, style.getPropertyValue(name)] as const)
+    .filter(([, value]) => value !== "")
+    .map(([name, value]) => `${name}: ${value};`)
+    .join(" ");
+  return `@font-face { ${descriptors} src: url("${font}"); }`;
 }

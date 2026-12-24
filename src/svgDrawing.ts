@@ -1,10 +1,8 @@
-// Draws a part of the page as an SVG of plain shapes, text and images, which
-// drawing programs open too, unlike an SVG with HTML inside. It reads what
-// the browser has laid out, so any chart style looks as it does on the page.
-// It knows only the CSS that the chart uses.
+// Plain shapes, text and images, which drawing programs open too, unlike an
+// SVG with HTML inside. Knows only the CSS that the chart uses.
 
 import { FontsUsed } from "./embeddedFonts.ts";
-import { asDataUrl } from "./photos.ts";
+import { fetchAsDataUrl } from "./photos.ts";
 import { textLines, truncationOf, type Truncation } from "./textLines.ts";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
@@ -36,28 +34,27 @@ export async function drawAsSvg(
     fonts: new FontsUsed(),
     photos: await photosIn(picture),
   };
-  const svg = shape("svg", {
-    width,
-    height,
-    viewBox: `0 0 ${String(width)} ${String(height)}`,
-  });
-  const titleElement = shape("title", {});
-  titleElement.textContent = title;
   const drawn = drawElement(picture, null, drawing);
-  const fontFaces = shape("style", {});
-  fontFaces.textContent = await drawing.fonts.embedded();
-  svg.append(titleElement, fontFaces, ...drawn);
+  const svg = shape(
+    "svg",
+    { width, height, viewBox: `0 0 ${String(width)} ${String(height)}` },
+    shape("title", {}, title),
+    shape("style", {}, await drawing.fonts.embedded()),
+    ...drawn,
+  );
   return new XMLSerializer().serializeToString(svg);
 }
 
 function shape(
   name: string,
   attributes: Record<string, string | number>,
+  ...children: (SVGElement | string)[]
 ): SVGElement {
   const element = document.createElementNS(svgNamespace, name);
   for (const [attribute, value] of Object.entries(attributes)) {
     element.setAttribute(attribute, String(value));
   }
+  element.append(...children);
   return element;
 }
 
@@ -72,15 +69,7 @@ async function photosIn(picture: HTMLElement): Promise<Map<Element, string>> {
 
 // A photo on a site that does not let others read it stays a link.
 async function embeddedPhoto(url: string): Promise<string> {
-  if (url.startsWith("data:")) {
-    return url;
-  }
-  try {
-    const answer = await fetch(url);
-    return answer.ok ? await asDataUrl(await answer.blob()) : url;
-  } catch {
-    return url;
-  }
+  return url.startsWith("data:") ? url : ((await fetchAsDataUrl(url)) ?? url);
 }
 
 function drawElement(
@@ -119,6 +108,10 @@ function boxOf(element: Element, { origin }: Drawing): Box {
   };
 }
 
+function placeOf({ left, top, right, bottom }: Box): Record<string, number> {
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 function inPaintingOrder(parent: Element): (Element | Text)[] {
   const level = (node: Element | Text): number =>
     node instanceof Text ? 0 : Number(getComputedStyle(node).zIndex) || 0;
@@ -131,14 +124,11 @@ function inPaintingOrder(parent: Element): (Element | Text)[] {
 
 function copyOfSvg(original: SVGSVGElement, box: Box): SVGElement {
   const copy = shape("svg", {
-    x: box.left,
-    y: box.top,
-    width: box.right - box.left,
-    height: box.bottom - box.top,
+    ...placeOf(box),
     viewBox: original.getAttribute("viewBox") ?? "",
   });
   for (const part of original.children) {
-    const partCopy = document.createElementNS(svgNamespace, part.tagName);
+    const partCopy = shape(part.tagName, {});
     for (const name of ["d", "cx", "cy", "r"]) {
       const value = part.getAttribute(name);
       if (value !== null) {
@@ -164,17 +154,12 @@ function drawPhoto(
   clipCount += 1;
   const id = `photo-${String(clipCount)}`;
   const outline = outlineOf(box, radiiOf(style, box));
-  const clip = shape("clipPath", { id });
-  clip.append(shape("path", { d: outline }));
   return [
     shape("path", { d: outline, fill: style.backgroundColor }),
-    clip,
+    shape("clipPath", { id }, shape("path", { d: outline })),
     shape("image", {
       href,
-      x: box.left,
-      y: box.top,
-      width: box.right - box.left,
-      height: box.bottom - box.top,
+      ...placeOf(box),
       preserveAspectRatio: "xMidYMid slice",
       "clip-path": `url(#${id})`,
     }),
@@ -196,35 +181,31 @@ function drawText(
       },
       line.text,
     );
-    const element = shape("text", {
-      x: line.left - origin.x,
-      y: line.baseline - origin.y,
-      fill: style.color,
-      "font-family": style.fontFamily,
-      "font-size": style.fontSize,
-      "font-weight": style.fontWeight,
-      "font-style": style.fontStyle,
-      ...(style.fontVariantNumeric !== "normal" && {
-        style: `font-variant-numeric: ${style.fontVariantNumeric}`,
-      }),
-    });
-    element.textContent = line.text;
-    return element;
+    return shape(
+      "text",
+      {
+        x: line.left - origin.x,
+        y: line.baseline - origin.y,
+        fill: style.color,
+        "font-family": style.fontFamily,
+        "font-size": style.fontSize,
+        "font-weight": style.fontWeight,
+        "font-style": style.fontStyle,
+        ...(style.fontVariantNumeric !== "normal" && {
+          style: `font-variant-numeric: ${style.fontVariantNumeric}`,
+        }),
+      },
+      line.text,
+    );
   });
 }
 
 function drawBox(box: Box, style: CSSStyleDeclaration): SVGElement[] {
   const radii = radiiOf(style, box);
   const shadows = shadowsOf(style);
-  const border = parseFloat(style.borderBottomWidth) || 0;
-  const insideBorder = resized(
-    box,
-    -border,
-    -(parseFloat(style.borderTopWidth) || 0),
-  );
-  const innerRadii = radii.map((radius) =>
-    Math.max(0, radius - border),
-  ) as unknown as Radii;
+  const border = parseFloat(style.borderBottomWidth);
+  const insideBorder = resized(box, -border, -parseFloat(style.borderTopWidth));
+  const innerRadii = radiiOf(style, box, border);
 
   return [
     ...shadows
@@ -266,7 +247,6 @@ function drawBox(box: Box, style: CSSStyleDeclaration): SVGElement[] {
   ];
 }
 
-/** All sides alike, or none at the top. */
 function drawBorder(
   box: Box,
   radii: Radii,
@@ -274,12 +254,10 @@ function drawBorder(
   style: CSSStyleDeclaration,
 ): SVGElement {
   const topIsOpen = parseFloat(style.borderTopWidth) === 0;
-  const middle = resized(box, -width / 2, topIsOpen ? 0 : -width / 2);
-  const line = topIsOpen
-    ? { ...middle, bottom: box.bottom - width / 2 }
-    : middle;
+  const middle = resized(box, -width / 2, -width / 2);
+  const line = topIsOpen ? { ...middle, top: box.top } : middle;
   return shape("path", {
-    d: topIsOpen ? outlineBelow(line, radii) : outlineOf(line, radii),
+    d: topIsOpen ? outlineOpenAtTop(line, radii) : outlineOf(line, radii),
     fill: "none",
     stroke: style.borderBottomColor,
     "stroke-width": width,
@@ -302,7 +280,7 @@ interface Shadow {
   readonly inset: boolean;
 }
 
-/** The last one first, as each is painted over the ones after it. */
+/** Last first: each is painted over the ones after it. */
 function shadowsOf(style: CSSStyleDeclaration): Shadow[] {
   return [
     ...style.boxShadow.matchAll(
@@ -347,10 +325,10 @@ function overlap(a: Box, b: Box): Box {
   };
 }
 
-function radiiOf(style: CSSStyleDeclaration, box: Box): Radii {
+function radiiOf(style: CSSStyleDeclaration, box: Box, inset = 0): Radii {
   const largest = Math.min(box.right - box.left, box.bottom - box.top) / 2;
   const radius = (value: string): number =>
-    Math.min(largest, parseFloat(value) || 0);
+    Math.max(0, Math.min(largest, parseFloat(value)) - inset);
   return [
     radius(style.borderTopLeftRadius),
     radius(style.borderTopRightRadius),
@@ -379,7 +357,7 @@ function outlineOf(
   );
 }
 
-function outlineBelow(
+function outlineOpenAtTop(
   { left, top, right, bottom }: Box,
   [, , bottomRight, bottomLeft]: Radii,
 ): string {

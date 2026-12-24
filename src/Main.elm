@@ -881,6 +881,13 @@ focusOn id =
     Dom.focus id |> Task.attempt (\_ -> NoOp)
 
 
+sendPicture : (String -> Cmd Msg) -> Model -> Cmd Msg
+sendPicture send model =
+    model.file
+        |> Maybe.map (.name >> OpenFile.nameWithoutExtension >> send)
+        |> Maybe.withDefault Cmd.none
+
+
 editPerson : PersonId -> (Person -> Person) -> Model -> Model
 editPerson id change =
     editAndRecord (\tieBreaker -> Document.updatePerson tieBreaker id change)
@@ -1093,10 +1100,3 @@ viewTree sheetPull file =
         [ View.ChartArea.view file
         , viewMaybe (View.Panel.view sheetPull file) file.openPanel
         ]
-
-
-sendPicture : (String -> Cmd Msg) -> Model -> Cmd Msg
-sendPicture send model =
-    model.file
-        |> Maybe.map (.name >> OpenFile.nameWithoutExtension >> send)
-        |> Maybe.withDefault Cmd.none

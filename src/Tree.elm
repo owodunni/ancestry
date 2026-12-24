@@ -321,18 +321,16 @@ focus =
     focusWithin Nothing
 
 
-{-| No further away than so many generations, if given.
--}
 focusWithin : Maybe Int -> Lineage -> PersonId -> Tree -> Tree
-focusWithin generations lineage id tree =
+focusWithin mostGenerationsAway lineage id tree =
     let
         descendants : Set PersonId
         descendants =
-            reachWithin generations .partners .children id tree
+            reachWithin mostGenerationsAway .partners .children id tree
 
         ancestors : Set PersonId
         ancestors =
-            reachWithin generations .children .partners id tree
+            reachWithin mostGenerationsAway .children .partners id tree
 
         descendantsAndPartners : Set PersonId
         descendantsAndPartners =

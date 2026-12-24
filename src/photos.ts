@@ -54,7 +54,19 @@ async function contentName(blob: Blob): Promise<string> {
   ).join("");
 }
 
-export function asDataUrl(blob: Blob): Promise<string> {
+/** Null when the site does not answer, or does not let others read it. */
+export async function fetchAsDataUrl(
+  url: string | URL,
+): Promise<string | null> {
+  try {
+    const answer = await fetch(url);
+    return answer.ok ? await asDataUrl(await answer.blob()) : null;
+  } catch {
+    return null;
+  }
+}
+
+function asDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (): void => {
