@@ -23,6 +23,7 @@ import Layout.Block exposing (ChipAction(..))
 import MarriageDetail
 import Media exposing (Media)
 import Model exposing (Dialog(..), Model, Msg(..), OpenMenu(..), ResizedPhoto, init)
+import NameSearch
 import OpenFile exposing (Draft, Focus, LinkForm, OpenFile, OpenPanel, Panel(..))
 import PanZoom exposing (PanZoom)
 import Paper
@@ -254,6 +255,7 @@ updateModel msg model =
 
         OpenDialog dialog ->
             ( { model | openMenu = Nothing, openDialog = Just dialog, sheetPull = Nothing }
+                |> mapFile (\file -> { file | filterSearch = Nothing })
             , case dialog of
                 ImportFrom ->
                     Drive.loadDriveScripts ()
@@ -539,10 +541,12 @@ updateModel msg model =
             changeLinkForm (\form -> { form | relative = relative, problem = Nothing }) model
 
         TypeLinkName typedName ->
-            changeLinkForm (\form -> { form | typedName = typedName, highlightedSuggestion = 0, other = Nothing, problem = Nothing }) model
+            changeLinkForm (\form -> { form | search = NameSearch.startingWith typedName, other = Nothing, problem = Nothing }) model
 
         HighlightLinkSuggestion index ->
-            changeLinkForm (\form -> { form | highlightedSuggestion = index }) model
+            changeLinkForm
+                (\({ search } as form) -> { form | search = { search | highlightedSuggestion = index } })
+                model
 
         ChooseLinkPerson other ->
             let
@@ -550,7 +554,7 @@ updateModel msg model =
                 otherName =
                     model.file |> Maybe.andThen (.tree >> Tree.person other) |> Maybe.map Tree.fullName
             in
-            changeLinkForm (\form -> { form | other = Just other, typedName = Maybe.withDefault form.typedName otherName, problem = Nothing }) model
+            changeLinkForm (\form -> { form | other = Just other, search = Maybe.map NameSearch.startingWith otherName |> Maybe.withDefault form.search, problem = Nothing }) model
 
         Link id relative other ->
             let
@@ -636,6 +640,25 @@ updateModel msg model =
 
         ChooseFilter choice ->
             ( mapFile (OpenFile.chooseFilter choice) model, zoomToFit )
+
+        TypeFilterName typedName ->
+            changeFile (\file -> { file | filterSearch = Just (NameSearch.startingWith typedName) }) model
+
+        HighlightFilterSuggestion index ->
+            changeFile
+                (\file -> { file | filterSearch = Maybe.map (\search -> { search | highlightedSuggestion = index }) file.filterSearch })
+                model
+
+        LeaveFilterName ->
+            changeFile
+                (\file ->
+                    if Maybe.map (.typedName >> String.trim) file.filterSearch == Just "" then
+                        { file | filterSearch = Nothing }
+
+                    else
+                        file
+                )
+                model
 
         ShowWholeTree ->
             refocus Nothing (mapFile (\file -> { file | hiddenBranches = [] }) model)

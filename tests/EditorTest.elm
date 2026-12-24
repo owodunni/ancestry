@@ -9,7 +9,7 @@ import MarriageDetail exposing (Detail(..))
 import Media
 import Model exposing (Model, Msg(..))
 import OpenFile
-import Page exposing (addRelativeGroup, alert, attribute, button, card, cardPhotoIs, changeTo, changed, copyOf, editingJohan, editingRose, emptyBytes, isEditing, linkPersonField, onePixelGif, opened, page, reload, resized, roomLink, step)
+import Page exposing (addRelativeGroup, alert, attribute, button, card, cardPhotoIs, changeTo, changed, copyOf, editingJohan, editingRose, emptyBytes, isEditing, onePixelGif, opened, page, personCombobox, reload, resized, roomLink, step)
 import PersonDetail exposing (Detail(..))
 import Room
 import Sample
@@ -239,7 +239,7 @@ suite =
                     |> step (TypeLinkName "har")
                     |> page
                     |> Expect.all
-                        [ linkPersonField
+                        [ personCombobox
                             >> Query.has [ attribute "aria-expanded" "true", attribute "aria-activedescendant" "link-suggestion-albert" ]
                         , Query.findAll [ attribute "role" "option" ]
                             >> Expect.all
@@ -267,12 +267,12 @@ suite =
                             |> Event.expect (ChooseLinkPerson "johan")
                     , \() ->
                         page typed
-                            |> linkPersonField
+                            |> personCombobox
                             |> keyDown "ArrowDown"
                             |> Event.expect (HighlightLinkSuggestion 1)
                     , \() ->
                         page (step (HighlightLinkSuggestion 1) typed)
-                            |> linkPersonField
+                            |> personCombobox
                             |> keyDown "Enter"
                             |> Event.expect (ChooseLinkPerson "johan")
                     ]
@@ -285,7 +285,7 @@ suite =
                     |> page
                     |> Query.find [ Selector.tag "fieldset" ]
                     |> Expect.all
-                        [ linkPersonField
+                        [ personCombobox
                             >> Query.has [ Selector.attribute (Attr.value "Johan Lindqvist"), attribute "aria-expanded" "false" ]
                         , Query.findAll [ attribute "role" "option" ] >> Query.count (Expect.equal 0)
                         , button "Link" >> Event.simulate Event.click >> Event.expect (Link "rose" Spouse "johan")

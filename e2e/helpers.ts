@@ -92,10 +92,17 @@ export async function openFilter(page: Page): Promise<void> {
 }
 
 export async function filterToAncestorsOfMargaret(page: Page): Promise<void> {
-  await page.getByLabel("People").selectOption("Ancestors of…");
+  await page
+    .getByRole("combobox", { name: "People" })
+    .selectOption("Ancestors of…");
   const person = page.getByRole("combobox", { name: "Person" });
-  const margaret = person.locator("option", { hasText: "Margaret" }).first();
-  await person.selectOption({ label: await margaret.innerText() });
+  await person.click();
+  await person.pressSequentially("marg");
+  await expect(page.getByRole("option", { name: /^Margaret/ })).toBeInViewport({
+    ratio: 1,
+  });
+  await person.press("Enter");
+  await expect(person).toHaveValue("Margaret Okafor");
 }
 
 export async function editPerson(page: Page, name: RegExp): Promise<void> {

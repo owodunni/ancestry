@@ -5,13 +5,12 @@ import Document exposing (LinkProblem(..), Relative(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
-import Json.Decode as Decode
 import Model exposing (Msg(..))
-import NameSearch
 import OpenFile exposing (LinkForm)
 import Tree exposing (Person, Tree)
-import Ui exposing (boolAttribute, problemAlert, textButton, viewMaybe)
+import Ui exposing (problemAlert, textButton, viewMaybe)
 import View.Controls as Controls
+import View.PersonCombobox as PersonCombobox
 import View.RelativeChoices as RelativeChoices
 
 
@@ -32,7 +31,16 @@ view tree linkForm p =
                     ++ RelativeChoices.childWithNobodyElseKnown tree p
                 )
             )
-        , viewPersonCombobox tree linkForm p
+        , PersonCombobox.view
+            { idPrefix = "link"
+            , people = Dict.remove p.id tree.people |> Dict.values
+            , search = linkForm.search
+            , isChosen = linkForm.other /= Nothing
+            , onType = TypeLinkName
+            , onHighlight = HighlightLinkSuggestion
+            , onChoose = ChooseLinkPerson
+            }
+            []
         , Html.div []
             [ textButton
                 (case linkForm.other of
@@ -45,101 +53,6 @@ view tree linkForm p =
                 "Link"
             ]
         , viewMaybe (linkProblemText >> problemAlert) linkForm.problem
-        ]
-
-
-viewPersonCombobox : Tree -> LinkForm -> Person -> Html Msg
-viewPersonCombobox tree linkForm p =
-    let
-        suggestions : List Person
-        suggestions =
-            if linkForm.other == Nothing then
-                Dict.values tree.people
-                    |> List.filter (\other -> other.id /= p.id)
-                    |> NameSearch.matching linkForm.typedName
-                    |> List.take 8
-
-            else
-                []
-
-        highlighted : Maybe Person
-        highlighted =
-            List.drop linkForm.highlightedSuggestion suggestions |> List.head
-
-        suggestionId : Person -> String
-        suggestionId other =
-            "link-suggestion-" ++ other.id
-
-        keys : String -> Maybe Msg
-        keys key =
-            case key of
-                "ArrowDown" ->
-                    Just (HighlightLinkSuggestion (min (List.length suggestions - 1) (linkForm.highlightedSuggestion + 1)))
-
-                "ArrowUp" ->
-                    Just (HighlightLinkSuggestion (max 0 (linkForm.highlightedSuggestion - 1)))
-
-                "Enter" ->
-                    Maybe.map (.id >> ChooseLinkPerson) highlighted
-
-                _ ->
-                    Nothing
-    in
-    Html.div [ Attr.class "flex flex-col gap-1" ]
-        [ Html.label [ Attr.class "flex flex-col gap-1 text-ink-soft" ]
-            [ Html.text "Person"
-            , Html.input
-                [ Controls.inputClass
-                , Attr.type_ "text"
-                , Attr.placeholder "Type a name…"
-                , Attr.autocomplete False
-                , Attr.attribute "role" "combobox"
-                , Attr.attribute "aria-autocomplete" "list"
-                , Attr.attribute "aria-controls" "link-suggestions"
-                , Attr.attribute "aria-expanded" (boolAttribute (not (List.isEmpty suggestions)))
-                , Attr.attribute "aria-activedescendant" (highlighted |> Maybe.map suggestionId |> Maybe.withDefault "")
-                , Attr.value linkForm.typedName
-                , Events.onInput TypeLinkName
-                , Events.preventDefaultOn "keydown"
-                    (Decode.field "key" Decode.string
-                        |> Decode.andThen
-                            (\key ->
-                                case keys key of
-                                    Just msg ->
-                                        Decode.succeed ( msg, True )
-
-                                    Nothing ->
-                                        Decode.fail "not a key the suggestions use"
-                            )
-                    )
-                ]
-                []
-            ]
-        , Html.ul
-            [ Attr.id "link-suggestions"
-            , Attr.attribute "role" "listbox"
-            , Attr.attribute "aria-label" "People with that name"
-            , Attr.class "flex flex-col overflow-hidden rounded-lg border border-rule bg-card empty:hidden"
-            ]
-            (List.indexedMap
-                (\index other ->
-                    Html.li
-                        [ Attr.id (suggestionId other)
-                        , Attr.attribute "role" "option"
-                        , Attr.attribute "aria-selected" (boolAttribute (index == linkForm.highlightedSuggestion))
-                        , Attr.class "flex min-h-11 cursor-pointer items-center px-3 text-ink aria-selected:bg-band"
-                        , Events.onMouseEnter (HighlightLinkSuggestion index)
-                        , Events.onClick (ChooseLinkPerson other.id)
-                        ]
-                        [ Html.text (Tree.fullName other ++ " (" ++ Tree.lifespan other ++ ")") ]
-                )
-                suggestions
-            )
-        , if linkForm.other == Nothing && not (String.isEmpty (String.trim linkForm.typedName)) && List.isEmpty suggestions then
-            Html.p [ Attr.class "text-ink-soft", Attr.attribute "role" "status" ] [ Html.text "Nobody in the tree has that name." ]
-
-          else
-            Html.text ""
         ]
 
 

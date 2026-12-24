@@ -106,6 +106,9 @@ type Msg
     | ReceivedFromRoom String
     | FocusOn PersonId Lineage
     | ChooseFilter FilterChoice
+    | TypeFilterName String
+    | HighlightFilterSuggestion Int
+    | LeaveFilterName
     | ShowWholeTree
     | ToggleBranch Branch
     | UseLayout LayoutStyle

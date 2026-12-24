@@ -1,6 +1,17 @@
-module NameSearch exposing (matching)
+module NameSearch exposing (Search, matching, startingWith)
 
 import Tree exposing (Person)
+
+
+type alias Search =
+    { typedName : String
+    , highlightedSuggestion : Int
+    }
+
+
+startingWith : String -> Search
+startingWith typedName =
+    { typedName = typedName, highlightedSuggestion = 0 }
 
 
 matching : String -> List Person -> List Person

@@ -44,7 +44,24 @@ for (const [screen, viewport] of [
     ).toBeVisible();
 
     await openFilter(page);
-    await page.getByLabel("People").selectOption("Everyone");
+    const person = sheet.getByRole("combobox", { name: "Person" });
+    await person.click();
+    await expect(person).toHaveValue("");
+    await person.fill("hartley");
+    const suggestions = sheet.getByRole("listbox", {
+      name: "People with that name",
+    });
+    await expect(suggestions.getByRole("option")).toHaveCount(8);
+    await expectAccessible(page);
+    await suggestions.getByRole("option", { name: /^Albert Hartley/ }).click();
+    await expect(person).toHaveValue("Albert Hartley");
+    await expect(
+      page.getByText("Albert Hartley’s ancestors, up to 1 generation away"),
+    ).toBeVisible();
+
+    await page
+      .getByRole("combobox", { name: "People" })
+      .selectOption("Everyone");
     await expect(cards).toHaveCount(15);
     expect(errors).toEqual([]);
   });

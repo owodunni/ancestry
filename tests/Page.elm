@@ -1,4 +1,4 @@
-module Page exposing (addRelativeGroup, alert, attribute, button, cameraOf, card, cardIds, cardPhotoIs, changeTo, changed, copyOf, dialog, editingJohan, editingRose, emptyBytes, hartleyGedcom, isEditing, labelledButton, linkPersonField, menuItem, onePixelGif, opened, origin, page, pullSheet, reload, resized, roomLink, sheetState, sidePanel, startWith, step, zoomOf)
+module Page exposing (addRelativeGroup, alert, attribute, button, cameraOf, card, cardIds, cardPhotoIs, changeTo, changed, copyOf, dialog, editingJohan, editingRose, emptyBytes, hartleyGedcom, isEditing, labelledButton, menuItem, onePixelGif, opened, origin, page, personCombobox, pullSheet, reload, resized, roomLink, sheetState, sidePanel, startWith, step, zoomOf)
 
 import Bytes exposing (Bytes)
 import Bytes.Encode
@@ -167,8 +167,8 @@ labelledButton label =
     Query.find [ Selector.tag "button", attribute "aria-label" label ]
 
 
-linkPersonField : Query.Single msg -> Query.Single msg
-linkPersonField =
+personCombobox : Query.Single msg -> Query.Single msg
+personCombobox =
     Query.find [ attribute "role" "combobox" ]
 
 

@@ -13,6 +13,7 @@ import Layout.Block exposing (Chip, LaidOut)
 import Layout.Hourglass as Hourglass
 import Layout.Staircase as Staircase
 import Media exposing (Media)
+import NameSearch
 import PanZoom exposing (PanZoom)
 import Picture
 import Set exposing (Set)
@@ -32,6 +33,9 @@ type alias OpenFile =
     , layout : Layout
     , generationCount : Int
     , focus : Maybe Focus
+
+    -- What is typed to find someone else to filter by, until they are chosen.
+    , filterSearch : Maybe NameSearch.Search
     , hiddenBranches : List Branch
     , branchToggles : List Chart.BranchToggle.Toggle
     , layoutStyle : LayoutStyle
@@ -94,8 +98,7 @@ type alias Draft =
 
 type alias LinkForm =
     { relative : Relative
-    , typedName : String
-    , highlightedSuggestion : Int
+    , search : NameSearch.Search
     , other : Maybe PersonId
     , problem : Maybe LinkProblem
     }
@@ -103,7 +106,7 @@ type alias LinkForm =
 
 emptyLinkForm : LinkForm
 emptyLinkForm =
-    { relative = Spouse, typedName = "", highlightedSuggestion = 0, other = Nothing, problem = Nothing }
+    { relative = Spouse, search = NameSearch.startingWith "", other = Nothing, problem = Nothing }
 
 
 selectedPerson : OpenFile -> Maybe PersonId
@@ -136,6 +139,7 @@ open name ( document, media ) =
     , layout = layout
     , generationCount = Layout.generationCount tree
     , focus = Nothing
+    , filterSearch = Nothing
     , hiddenBranches = []
     , branchToggles = Chart.BranchToggle.all { whole = tree, hidden = [], layout = layout }
     , layoutStyle = Rows
@@ -369,7 +373,7 @@ refocus focus file =
     let
         refocused : OpenFile
         refocused =
-            { file | focus = focus }
+            { file | focus = focus, filterSearch = Nothing }
 
         hiddenBranches : List Branch
         hiddenBranches =

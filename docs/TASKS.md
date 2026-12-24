@@ -83,8 +83,9 @@ than the current layout (62–69k px).
       wheel to pan, Ctrl+wheel or pinch to zoom around the pointer; cards
       change detail and text redraws sharp only once a gesture settles.
 - [x] Focus on a person; choose ancestors, descendants or both. "Filter" in
-      the toolbar opens a sheet to choose the person, whose relatives, and
-      up to how many generations away (`src/View/Filter.elm`).
+      the toolbar opens a sheet to find the person by typing their name, and
+      choose which relatives, up to how many generations away
+      (`src/View/Filter.elm`).
 - [x] Hide branches: a minus on the line above someone married hides the
       family they came from, one below a couple hides their descendants, and
       a plus shows them again (`src/Branch.elm`). Choosing someone hidden

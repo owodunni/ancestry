@@ -2,9 +2,10 @@ module FilterTest exposing (suite)
 
 import Branch exposing (Branch(..))
 import Expect
+import Html.Attributes as Attr
 import Model exposing (Dialog(..), Model, Msg(..))
 import OpenFile exposing (FilterChoice(..), Focus)
-import Page exposing (cardIds, dialog, labelledButton, opened, page, step)
+import Page exposing (cardIds, dialog, labelledButton, opened, page, personCombobox, step)
 import Test exposing (Test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -26,6 +27,10 @@ suite =
         selected : Model -> Maybe String
         selected =
             .file >> Maybe.andThen OpenFile.selectedPerson
+
+        filterSearchOf : Model -> Maybe String
+        filterSearchOf =
+            .file >> Maybe.andThen .filterSearch >> Maybe.map .typedName
 
         margaretsParents : Model
         margaretsParents =
@@ -57,6 +62,43 @@ suite =
                     |> filteredBy [ ChooseLineage (Just Descendants) ]
                     |> focusOf
                     |> Expect.equal (Just { on = "margaret", lineage = Descendants, generationsAway = Nothing })
+        , Test.test "finds the person by typing their name, the chart staying as it is until one is chosen" <|
+            \() ->
+                let
+                    typed : Model
+                    typed =
+                        margaretsParents |> step (OpenDialog Filter) |> step (TypeFilterName "lindqvist")
+
+                    personFieldShows : String -> Model -> Expect.Expectation
+                    personFieldShows name =
+                        dialog >> personCombobox >> Query.has [ Selector.attribute (Attr.value name) ]
+                in
+                Expect.all
+                    [ \() -> margaretsParents |> step (OpenDialog Filter) |> personFieldShows "Margaret Okafor"
+                    , \() -> typed |> cardIds |> Expect.equal (cardIds margaretsParents)
+                    , \() ->
+                        dialog typed
+                            |> Query.find [ Selector.id "filter-suggestion-johan" ]
+                            |> Event.simulate Event.click
+                            |> Event.expect (ChooseFilter (ChooseRelativesOf "johan"))
+                    , \() -> typed |> filteredBy [ ChooseRelativesOf "johan" ] |> personFieldShows "Johan Lindqvist"
+                    , \() -> typed |> step CloseDialog |> step (OpenDialog Filter) |> personFieldShows "Margaret Okafor"
+                    ]
+                    ()
+        , Test.test "the field empties to type in, and shows who is chosen again when left empty" <|
+            \() ->
+                let
+                    personField : Model -> Query.Single Msg
+                    personField =
+                        step (OpenDialog Filter) >> dialog >> personCombobox
+                in
+                Expect.all
+                    [ personField >> Event.simulate Event.focus >> Event.expect (TypeFilterName "")
+                    , personField >> Event.simulate Event.blur >> Event.expect LeaveFilterName
+                    , step (TypeFilterName "") >> step LeaveFilterName >> filterSearchOf >> Expect.equal Nothing
+                    , step (TypeFilterName "jo") >> step LeaveFilterName >> filterSearchOf >> Expect.equal (Just "jo")
+                    ]
+                    margaretsParents
         , Test.test "shows someone chosen from a hidden branch" <|
             \() ->
                 opened
